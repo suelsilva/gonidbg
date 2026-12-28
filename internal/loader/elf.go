@@ -72,7 +72,12 @@ type Image struct {
 	Soname        string            // DT_SONAME (if present)
 	Needed        []string
 	LoadSpan      uint64 // total virtual span to reserve
-	raw           []byte // cached file image to avoid re-reading on Apply
+
+	// PT_TLS: the initial contents (image-relative) and size of the thread-local
+	// block. TLSMemSz is 0 if there is none.
+	TLSAddr, TLSFileSz, TLSMemSz, TLSAlign uint64
+
+	raw []byte // cached file image to avoid re-reading on Apply
 }
 
 // exportable reports whether a defined dynamic symbol belongs in Exports, i.e.
@@ -127,6 +132,9 @@ func ParseBytes(path string, raw []byte) (*Image, error) {
 
 	var maxEnd uint64
 	for _, p := range f.Progs {
+		if p.Type == elf.PT_TLS {
+			img.TLSAddr, img.TLSFileSz, img.TLSMemSz, img.TLSAlign = p.Vaddr, p.Filesz, p.Memsz, max(p.Align, 1)
+		}
 		if p.Type != elf.PT_LOAD {
 			continue
 		}

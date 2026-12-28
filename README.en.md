@@ -33,6 +33,8 @@ func main() {
 
 ---
 
+See [PARITY.md](PARITY.md) for how far this fork has come compared with unidbg.
+
 ## Contents
 
 - [Why gonidbg?](#why-gonidbg)
@@ -381,6 +383,9 @@ BenchmarkLoadStore-24              189991320         3.21 ns/op      0 B/op     
 | `vm.addFilterFoundClass(...)` | `e.SetFoundClassFilter([]string{"..."})` |
 | APK / DEX class metadata loading | `Config{DexPath: "app.apk"}` or `e.LoadDex("classes.dex")` |
 | `IOResolver` file redirection | `e.AddFile("/guest/path", bytes)` or `Config{FileResolver: fn}` |
+| `AbstractJni` answering common Java methods | Built in, behind your handler; `Config.StrictJNI` and `e.JNIUnanswered()` for the rest |
+| `createDalvikVM(apk)`, `vm.loadLibrary(name)` | `Config{DexPath: "app.apk"}`, `e.LoadAPKLibrary(name)`; `e.VM().App()` and `e.VM().Application()` |
+| `AndroidModule`, `JniGraphics` | Built in; `dvm.NewBitmap` |
 | Signal handlers | Delivered on the guest stack (`SIGSEGV`, `SIGTRAP`, `SIGILL`, `raise`/`kill`), with an editable `ucontext` |
 | `getauxval` / environment / uptime of a given device | `Config.Auxv`, `Config.Env`, `Config.Uptime` |
 | Which classes exist | From `Config.DexPath`, or `Config.FindClass` |

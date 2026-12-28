@@ -35,6 +35,8 @@ type Object struct {
 	Class  *Class
 	Value  any // Go-side payload: string, []byte, []int32, DirectBuffer, *Class, or arbitrary
 	fields map[string]any
+
+	identity int32 // Object.hashCode, once asked for
 }
 
 // SetField stores a field value on this object under the key the JNI layer uses,
@@ -91,6 +93,8 @@ func (c cloner) payload(v any) any {
 		return append([]float64(nil), s...)
 	case []Ref:
 		return append([]Ref(nil), s...)
+	case cloneable:
+		return s.cloneWith(c)
 	default:
 		return v
 	}
@@ -103,7 +107,7 @@ func (c cloner) object(o *Object) *Object {
 	if cp, ok := c[o]; ok {
 		return cp
 	}
-	cp := &Object{Class: o.Class}
+	cp := &Object{Class: o.Class, identity: o.identity}
 	c[o] = cp // before descending: objects can refer to each other in a cycle
 	cp.Value = c.payload(o.Value)
 	if o.fields != nil {
@@ -221,6 +225,16 @@ type VM struct {
 	jni     Jni
 
 	dexLoaded bool
+
+	// The Java library (java.go).
+	host        Host
+	app         App
+	thrown      *Object // by the method being serviced
+	deferred    bool    // the handler fell through to AbstractJni
+	identities  int
+	application *Object
+	loader      *Object
+	assets      *Object
 }
 
 func NewVM() *VM {
@@ -285,15 +299,16 @@ func (vm *VM) Box(o *Object) Ref {
 
 // VMState snapshots the object-handle table.
 type VMState struct {
-	nextRef Ref
-	objs    map[Ref]*Object
+	nextRef    Ref
+	objs       map[Ref]*Object
+	identities int
 }
 
 // Snapshot captures the current object-handle table.
 func (vm *VM) Snapshot() VMState {
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
-	return VMState{nextRef: vm.nextRef, objs: make(cloner, len(vm.objs)).table(vm.objs)}
+	return VMState{nextRef: vm.nextRef, identities: vm.identities, objs: make(cloner, len(vm.objs)).table(vm.objs)}
 }
 
 // Restore rewinds the handle table to a prior Snapshot.
@@ -301,6 +316,8 @@ func (vm *VM) Restore(st VMState) {
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
 	vm.nextRef = st.nextRef
+	vm.identities = st.identities
+	vm.thrown, vm.application, vm.loader, vm.assets = nil, nil, nil, nil
 	vm.objs = make(cloner, len(st.objs)).table(st.objs)
 }
 

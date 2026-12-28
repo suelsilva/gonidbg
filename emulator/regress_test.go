@@ -633,6 +633,9 @@ func TestThreadHandlesAndStackRelease(t *testing.T) {
 		const threads = 300
 		fib := mustSym(t, e, "fib")
 		slot := e.Malloc(16)
+		startThread(t, e, fib, 1) // sets up malloc, which pthread_exit uses
+		runThreads(t, e)
+		e.forgetFiber(e.fibers[0])
 		regionsBefore := len(e.mem.Regions())
 
 		handles := make(map[uint64]bool, threads)

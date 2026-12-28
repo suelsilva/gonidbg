@@ -27,6 +27,10 @@ func (c *Context) revents(fd int32) uint32 {
 		}
 		return pollNval
 	}
+	return c.fileEvents(f)
+}
+
+func (c *Context) fileEvents(f *openFile) uint32 {
 	switch f.kind {
 	case fkPipeR:
 		var ev uint32
@@ -47,8 +51,30 @@ func (c *Context) revents(fd int32) uint32 {
 			return pollIn | pollOut
 		}
 		return pollOut
+	case fkTimer:
+		if t := f.timer; t.count > 0 || t.remaining(c.virtualNow()) == 0 {
+			return pollIn
+		}
+		return 0
+	case fkSignal:
+		if c.pendingIn(f.sigmask) >= 0 {
+			return pollIn
+		}
+		return 0
+	case fkSocket:
+		var ev uint32
+		if len(c.pipes[f.pipeID]) > 0 || f.shutRd {
+			ev = pollIn
+		}
+		if !c.socketOpenTx(f.pipeID) {
+			ev |= pollIn | pollHup
+		}
+		if !f.shutWr {
+			ev |= pollOut
+		}
+		return ev
 	case fkEpoll:
-		if len(c.epollReady(f, 1)) > 0 {
+		if len(c.epollReady(f, 1, false)) > 0 {
 			return pollIn
 		}
 		return 0
@@ -73,7 +99,33 @@ type epollEvent struct {
 type epollItem struct {
 	fd int32
 	epollEvent
+	// EPOLLET: what was last reported, and as of which activity.
+	seen     uint32
+	seenAt   uint64
+	reported bool
 }
+
+const (
+	epollET      = 1 << 31
+	epollOneshot = 1 << 30
+)
+
+// activity changes whenever something happens to a file that an edge-triggered
+// watcher has to hear of, even if it was ready before.
+func (c *Context) activity(f *openFile) uint64 {
+	switch {
+	case f == nil:
+		return 0
+	case f.kind == fkTimer:
+		return uint64(f.timer.next)
+	case f.kind == fkPipeR || f.kind == fkPipeW || f.kind == fkSocket:
+		return c.pipeSeq[f.pipeID] + c.pipeSeq[f.peerPipe]
+	}
+	return f.seq
+}
+
+// wrote records that data went into a pipe's or socket's queue.
+func (c *Context) wrote(queue int) { set(&c.pipeSeq, queue, c.pipeSeq[queue]+1) }
 
 const epollEventSize = 16 // not packed on arm64
 
@@ -104,7 +156,7 @@ func sysEpollCtl(c *Context, a [6]uint64) int64 {
 		if at >= 0 {
 			return -EEXIST
 		}
-		ep.epoll = append(ep.epoll[:len(ep.epoll):len(ep.epoll)], epollItem{fd, ev})
+		ep.epoll = append(ep.epoll[:len(ep.epoll):len(ep.epoll)], epollItem{fd: fd, epollEvent: ev})
 	case 2: // EPOLL_CTL_DEL
 		if at < 0 {
 			return -ENOENT
@@ -115,16 +167,21 @@ func sysEpollCtl(c *Context, a [6]uint64) int64 {
 			return -ENOENT
 		}
 		ep.epoll = append([]epollItem(nil), ep.epoll...)
-		ep.epoll[at].epollEvent = ev
+		ep.epoll[at] = epollItem{fd: fd, epollEvent: ev}
 	default:
 		return -EINVAL
 	}
 	return 0
 }
 
-func (c *Context) epollReady(ep *openFile, limit int) []epollEvent {
+// epollReady is what epoll_wait would report. With take, it is being reported:
+// edge-triggered and one-shot entries remember that.
+func (c *Context) epollReady(ep *openFile, limit int, take bool) []epollEvent {
 	var out []epollEvent
-	for _, it := range ep.epoll {
+	if take {
+		ep.epoll = append([]epollItem(nil), ep.epoll...)
+	}
+	for i, it := range ep.epoll {
 		if c.fdTable()[it.fd] == ep { // an epoll that watches itself through a dup
 			continue
 		}
@@ -132,8 +189,26 @@ func (c *Context) epollReady(ep *openFile, limit int) []epollEvent {
 		if ev&pollNval != 0 { // closed: Linux drops it from the set
 			continue
 		}
-		if ev &= it.events | pollErr | pollHup; ev != 0 && len(out) < limit {
-			out = append(out, epollEvent{ev, it.data})
+		if it.events&^(epollET|epollOneshot) == 0 && it.reported {
+			continue // one-shot, and it was
+		}
+		ev &= it.events | pollErr | pollHup
+		at := c.activity(c.fdTable()[it.fd])
+		if it.events&epollET != 0 && it.reported && at == it.seenAt && ev&^it.seen == 0 {
+			if take {
+				ep.epoll[i].seen = ev
+			}
+			continue
+		}
+		if ev == 0 || len(out) == limit {
+			continue
+		}
+		out = append(out, epollEvent{ev, it.data})
+		if take {
+			ep.epoll[i].seen, ep.epoll[i].seenAt, ep.epoll[i].reported = ev, at, true
+			if it.events&epollOneshot != 0 {
+				ep.epoll[i].events &= epollET | epollOneshot
+			}
 		}
 	}
 	return out
@@ -148,13 +223,16 @@ func sysEpollPwait(c *Context, a [6]uint64) int64 {
 		return -EINVAL
 	}
 	var b []byte
-	ready := c.epollReady(ep, limit)
+	ready := c.epollReady(ep, limit, false)
 	for _, ev := range ready {
 		b = binary.LittleEndian.AppendUint64(b, uint64(ev.events))
 		b = binary.LittleEndian.AppendUint64(b, ev.data)
 	}
 	if len(b) > 0 && c.B.MemWrite(a[1], b) != nil {
 		return -EFAULT
+	}
+	if !c.peeking {
+		c.epollReady(ep, limit, true)
 	}
 	return int64(len(ready))
 }
@@ -252,7 +330,9 @@ func (c *Context) Poll(num uint64, a [6]uint64) (ret int64, again bool) {
 		}
 		return ret, ret == 0
 	}
+	c.peeking = true
 	ret = table[num](c, a)
+	c.peeking = false
 	return ret, ret == 0
 }
 
@@ -293,13 +373,25 @@ func sysIoctl(c *Context, a [6]uint64) int64 {
 		fionclex = 0x5450
 	)
 	switch uint32(a[1]) {
-	case fionbio, fioclex, fionclex:
+	case fionbio:
+		b, err := c.B.MemRead(a[2], 4)
+		if err != nil {
+			return -EFAULT
+		}
+		if f != nil {
+			if f.flags &^= oNONBLOCK; binary.LittleEndian.Uint32(b) != 0 {
+				f.flags |= oNONBLOCK
+			}
+		}
+		return 0
+	case fioclex, fionclex:
+		set(&c.cloexec, fd, uint32(a[1]) == fioclex)
 		return 0
 	case fionread:
 		n := 0
 		switch {
 		case f == nil:
-		case f.kind == fkPipeR || f.kind == fkPipeW:
+		case f.kind == fkPipeR || f.kind == fkPipeW || f.kind == fkSocket:
 			n = len(c.pipes[f.pipeID])
 		case f.kind == fkEvent || f.kind == fkEpoll:
 			return -ENOTTY

@@ -624,11 +624,7 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 				sig = cls.Name + "->" + mr.m.Name + mr.m.Sig
 				args = e.callArgs(b, modeOf(idx, 28), 3, mr.m.Sig)
 			}
-			if o := e.vm.Jni().NewObjectV(e.vm, cls, sig, dvm.NewVaList(e.vm, args)); o != nil {
-				ret = e.local(e.vm.Box(o))
-			} else {
-				ret = e.local(e.vm.NewObject(cls, nil))
-			}
+			ret = e.newObject(cls, sig, dvm.NewVaList(e.vm, args))
 			detail = sig
 		}
 
@@ -753,6 +749,16 @@ const (
 )
 
 func (e *Emulator) dispatchInstanceCall(obj *dvm.Object, sig string, va *dvm.VaList, kind int) (ret uint64, fp bool) {
+	ret, fp = e.handlerInstanceCall(obj, sig, va, kind)
+	return e.answer(ret, fp, sig, kind, func() (any, bool) { return e.vm.CallJava(obj, sig, va) })
+}
+
+func (e *Emulator) dispatchStaticCall(cls *dvm.Class, sig string, va *dvm.VaList, kind int) (ret uint64, fp bool) {
+	ret, fp = e.handlerStaticCall(cls, sig, va, kind)
+	return e.answer(ret, fp, sig, kind, func() (any, bool) { return e.vm.CallJava(nil, sig, va) })
+}
+
+func (e *Emulator) handlerInstanceCall(obj *dvm.Object, sig string, va *dvm.VaList, kind int) (ret uint64, fp bool) {
 	j := e.vm.Jni()
 	switch kind {
 	case ckObject:
@@ -783,7 +789,7 @@ func (e *Emulator) dispatchInstanceCall(obj *dvm.Object, sig string, va *dvm.VaL
 	return 0, false
 }
 
-func (e *Emulator) dispatchStaticCall(cls *dvm.Class, sig string, va *dvm.VaList, kind int) (ret uint64, fp bool) {
+func (e *Emulator) handlerStaticCall(cls *dvm.Class, sig string, va *dvm.VaList, kind int) (ret uint64, fp bool) {
 	j := e.vm.Jni()
 	switch kind {
 	case ckObject:
@@ -1401,6 +1407,11 @@ func (e *Emulator) getField(obj *dvm.Object, sig string, kind int) uint64 {
 	if v, ok := obj.Field(sig); ok {
 		return narrowField(e.fieldBits(v, sig, kind), kind)
 	}
+	ret, _ := e.answer(e.handlerField(obj, sig, kind), false, sig, kind, func() (any, bool) { return e.vm.JavaField(obj, sig) })
+	return ret
+}
+
+func (e *Emulator) handlerField(obj *dvm.Object, sig string, kind int) uint64 {
 	j := e.vm.Jni()
 	switch kind {
 	case fkObject:
@@ -1447,6 +1458,11 @@ func (e *Emulator) getStaticField(cls *dvm.Class, sig string, kind int) uint64 {
 	if raw, ok := e.staticFields[sig]; ok {
 		return narrowField(raw, kind)
 	}
+	ret, _ := e.answer(e.handlerStaticField(cls, sig, kind), false, sig, kind, func() (any, bool) { return e.vm.JavaField(nil, sig) })
+	return ret
+}
+
+func (e *Emulator) handlerStaticField(cls *dvm.Class, sig string, kind int) uint64 {
 	j := e.vm.Jni()
 	switch kind {
 	case fkObject:

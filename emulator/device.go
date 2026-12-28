@@ -1,7 +1,6 @@
 package emulator
 
 import (
-	"bytes"
 	"encoding/binary"
 	"fmt"
 	"maps"
@@ -89,51 +88,15 @@ func uptimeLine(up time.Duration) []byte {
 }
 
 // registerMainThread puts the main thread in libc's list, as its start-up code
-// does. Out of it, raise, pthread_kill and whatever else takes a pthread_t answer
-// that the thread does not exist. The function is a local symbol: a libc that was
-// stripped does without.
-func (e *Emulator) registerMainThread(libc *Module) error {
-	const add = "_Z22__pthread_internal_addP18pthread_internal_t"
+// does.
+func (e *Emulator) registerMainThread(libc *Module) {
 	for _, s := range libc.Img.AddrSyms {
-		if s.Name == add {
-			_, err := e.CallFunc(libc.Base+s.Offset, mainThread)
-			return err
+		if s.Name == "_ZL13g_thread_list" {
+			e.threadList = libc.Base + s.Offset
+			e.listThread(mainThread)
+			return
 		}
 	}
-	return nil
-}
-
-// buildProp looks key up in /system/build.prop, the file the property service
-// of a device loads its ro. properties from.
-func (e *Emulator) buildProp(key string) (string, bool) {
-	raw, err := e.fs.Read("/system/build.prop")
-	if err != nil {
-		return "", false
-	}
-	for line := range bytes.Lines(raw) {
-		if k, v, ok := bytes.Cut(bytes.TrimSpace(line), []byte("=")); ok && string(k) == key {
-			return string(v), true
-		}
-	}
-	return "", false
-}
-
-func (e *Emulator) propertyNames() []string {
-	names := map[string]bool{}
-	for k := range e.props {
-		names[k] = true
-	}
-	for k := range e.cfg.Properties {
-		names[k] = true
-	}
-	if raw, err := e.fs.Read("/system/build.prop"); err == nil {
-		for line := range bytes.Lines(raw) {
-			if k, _, ok := bytes.Cut(bytes.TrimSpace(line), []byte("=")); ok && len(k) > 0 && k[0] != '#' {
-				names[string(k)] = true
-			}
-		}
-	}
-	return slices.Sorted(maps.Keys(names))
 }
 
 const propValueMax = 92

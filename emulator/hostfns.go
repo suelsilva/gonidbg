@@ -1,7 +1,6 @@
 package emulator
 
 import (
-	"bytes"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -27,7 +26,7 @@ func registerHostFns(e *Emulator) {
 	// Cooperative pthread support (backed by scheduler.go fibers).
 	e.hostByName["pthread_create"] = hostPthreadCreate
 	e.hostByName["pthread_join"] = hostPthreadJoin
-	e.hostByName["pthread_detach"] = hostRet0
+	e.hostByName["pthread_detach"] = hostPthreadDetach
 
 	// Dynamic linker API (libdl.so): backed directly by gonidbg's loader & module table.
 	e.hostByName["dlopen"] = hostDlopen
@@ -45,18 +44,11 @@ func registerHostFns(e *Emulator) {
 
 	e.hostByName["dl_iterate_phdr"] = hostDlIteratePhdr
 
-	// A property area that came with the asset root or FileResolver is a device's
-	// own; bionic reads it, unless the host app supplies properties.
-	area, _ := e.fs.Read("/dev/__properties__")
-	if e.cfg.PropertyProvider != nil || len(e.cfg.Properties) > 0 || !bytes.Contains(area, []byte("ro.")) {
-		e.installPropertyFns(func(name string, fn hostFn) { e.hostByName[name] = fn })
-	}
-}
-
-func (e *Emulator) installPropertyFns(install func(string, hostFn)) {
-	install("__system_property_get", hostSystemPropertyGet)
-	install("__system_property_find", hostSystemPropertyFind)
-	install("__system_property_foreach", hostSystemPropertyForeach)
+	e.installNDK()
+	e.loadProperties()
+	e.hostByName["__system_property_get"] = hostSystemPropertyGet
+	e.hostByName["__system_property_find"] = hostSystemPropertyFind
+	e.hostByName["__system_property_foreach"] = hostSystemPropertyForeach
 }
 
 // hostSystemPropertyGet implements __system_property_get(name, value) via
@@ -100,6 +92,12 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 	if m := e.FindModule(base); m != nil {
 		e.dlErr = ""
 		_ = b.RegWrite(emu.RegX0, m.Base)
+		return
+	}
+
+	if ndkLibs[base] {
+		e.dlErr = ""
+		_ = b.RegWrite(emu.RegX0, dlNDKHandle)
 		return
 	}
 
@@ -308,12 +306,13 @@ func hostPthreadCreate(e *Emulator, b emu.Backend) {
 	thr, _ := b.RegRead(emu.RegX0)
 	routine, _ := b.RegRead(emu.RegX2)
 	arg, _ := b.RegRead(emu.RegX3)
-	f := e.newFiber(routine, arg)
+	attr, _ := b.RegRead(emu.RegX1)
+	f := e.newFiber(routine, arg, attr)
 	if e.cfg.Verbose {
 		fmt.Printf("[pthread_create] fiber %d routine=0x%x (%s) arg=0x%x\n", f.id, routine, e.NearestSym(routine), arg)
 	}
 	if thr != 0 {
-		_ = putU64(b, thr, fiberHandle(f.id))
+		_ = putU64(b, thr, f.handle())
 	}
 	_ = b.RegWrite(emu.RegX0, 0)
 }
@@ -326,7 +325,7 @@ func hostPthreadJoin(e *Emulator, b emu.Backend) {
 	retp, _ := b.RegRead(emu.RegX1)
 	var result, rc uint64
 	f := e.fiberByHandle(tid)
-	if f != nil && f.state != fsDone && f != e.slice.fiber {
+	if f != nil && !f.detached && f.state != fsDone && f != e.slice.fiber {
 		if e.canSuspend() {
 			// Suspend the caller; it makes this call again once f is done.
 			pc, _ := b.RegRead(emu.RegPC)
@@ -340,8 +339,12 @@ func hostPthreadJoin(e *Emulator, b emu.Backend) {
 			return
 		}
 	}
+	const esrch, einval = 3, 22
 	switch {
 	case f == nil:
+		rc = esrch
+	case f.detached:
+		rc = einval
 	case f.state == fsDone:
 		result = f.ret
 		e.forgetFiber(f) // joined: nothing can ask about it again
@@ -350,8 +353,27 @@ func hostPthreadJoin(e *Emulator, b emu.Backend) {
 		rc = edeadlk
 		e.logf("[pthread_join] thread %d is blocked for good — returning EDEADLK", f.id)
 	}
-	if retp != 0 {
+	if retp != 0 && rc == 0 {
 		_ = putU64(b, retp, result)
+	}
+	_ = b.RegWrite(emu.RegX0, rc)
+}
+
+func hostPthreadDetach(e *Emulator, b emu.Backend) {
+	h, _ := b.RegRead(emu.RegX0)
+	const esrch, einval = 3, 22
+	rc := uint64(0)
+	switch f := e.fiberByHandle(h); {
+	case f == nil && h != mainThread:
+		rc = esrch
+	case f == nil:
+	case f.detached:
+		rc = einval
+	default:
+		f.detached = true
+		if f.state == fsDone {
+			e.forgetFiber(f)
+		}
 	}
 	_ = b.RegWrite(emu.RegX0, rc)
 }

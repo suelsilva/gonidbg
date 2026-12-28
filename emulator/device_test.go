@@ -2,6 +2,7 @@ package emulator
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,7 +208,20 @@ func TestEnviron(t *testing.T) {
 }
 
 func TestPropertiesFollowBuildProp(t *testing.T) {
-	e := bootDevice(t, func(c *Config) { c.Properties = map[string]string{"ro.test.mine": "yes"} })
+	// With nothing configured at all: this used to be the empty case.
+	e := bootDevice(t, nil)
+	buf := e.WriteScratch(make([]byte, 128))
+	if n := callInt(t, e, "prop", e.WriteCStringAlloc("ro.product.model"), buf); n != 8 {
+		v, _ := e.ReadCStr(buf)
+		t.Errorf("ro.product.model = %q without configuration", v)
+	}
+	if v, ok := e.GetProperty("ro.serialno"); ok {
+		t.Errorf("a serial number is given: %q", v)
+	}
+	e = bootDevice(t, func(c *Config) { c.Properties = map[string]string{"ro.test.mine": "yes", "ro.product.model": "Mine"} })
+	if b, _ := e.fs.Read("/system/build.prop"); !strings.Contains(string(b), "\nro.product.model=Mine\n") || !strings.Contains(string(b), "\nro.build.version.sdk=23\n") {
+		t.Errorf("build.prop does not agree with the properties:\n%s", b)
+	}
 	out := e.WriteScratch(make([]byte, 128))
 	for _, tc := range []struct{ key, want string }{
 		{"ro.build.version.sdk", "23"}, {"ro.test.mine", "yes"}, {"ro.test.none", ""},

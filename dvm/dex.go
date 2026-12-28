@@ -31,17 +31,23 @@ func (vm *VM) LoadDexFile(filePath string) (int, error) {
 		return 0, err
 	}
 	if len(data) >= 4 && string(data[:4]) == "PK\x03\x04" {
-		return vm.LoadApk(data)
+		n, err := vm.LoadApk(data)
+		if vm.app.PackageName != "" {
+			vm.app.APKPath = filePath
+		}
+		return n, err
 	}
 	return vm.LoadDex(data)
 }
 
-// LoadApk parses every classes*.dex entry inside an in-memory APK/ZIP archive.
+// LoadApk parses every classes*.dex entry inside an in-memory APK/ZIP archive, and
+// takes from its manifest and signature what App describes.
 func (vm *VM) LoadApk(apkBytes []byte) (int, error) {
 	zr, err := zip.NewReader(bytes.NewReader(apkBytes), int64(len(apkBytes)))
 	if err != nil {
 		return 0, fmt.Errorf("dex: open apk zip: %w", err)
 	}
+	vm.loadApp(apkBytes, zr)
 	total, found := 0, 0
 	for _, f := range zr.File {
 		base := path.Base(f.Name)

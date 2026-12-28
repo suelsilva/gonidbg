@@ -142,10 +142,22 @@ const (
 	ENOSYS  = 38
 
 	ENOTEMPTY = 39
+
+	ENOTSOCK        = 88
+	EMSGSIZE        = 90
+	ENOPROTOOPT     = 92
+	ESOCKTNOSUPPORT = 94
+	EOPNOTSUPP      = 95
+	EAFNOSUPPORT    = 97
+	EISCONN         = 106
+	ECHILD          = 10
+	EINTR           = 4
 )
 
 // appUID is the uid and gid the guest runs as, u0_a0.
 const appUID = 10000
+
+const oCLOEXEC = 0x80000
 
 // maxRWLen is Linux's MAX_RW_COUNT.
 const maxRWLen = 0x7ffff000
@@ -163,6 +175,10 @@ const (
 	fkPipeW
 	fkEvent
 	fkEpoll
+	fkTimer
+	fkSignal
+	fkSocket
+	fkTaskName
 )
 
 // Context is the state a syscall handler operates on.
@@ -188,6 +204,21 @@ type Context struct {
 	// HasThread reports whether tid is a live thread other than the main one.
 	HasThread func(tid int) bool
 
+	// Skipped is the time the scheduler jumped over, for timers.
+	Skipped func() time.Duration
+
+	pipeSeq  map[int]uint64 // writes to each pipe or socket queue
+	peeking  bool           // Poll is only looking
+	timers   map[int]timer  // POSIX timers by id
+	timerID  int
+	modes    map[uint64]uint32           // chmod, by inode
+	times    map[uint64][2]time.Duration // access and modification, by inode
+	cloexec  map[int32]bool
+	cwd      string // "" is /
+	umask    *uint32
+	nice     int
+	affinity byte // 0: every core
+
 	booted time.Time     // host time the emulator booted, for the clocks that count from there
 	slept  time.Duration // sleeps added to a pinned clock (AdvanceClock)
 	brkCur uint64        // current program break (0 = uninitialized)
@@ -198,7 +229,6 @@ type Context struct {
 	ExitCode    int
 
 	files      map[int32]*openFile
-	nextFd     int32
 	pipes      map[int][]byte
 	nextPipeID int
 	nextOrphan int               // numbers orphanPrefix keys
@@ -236,17 +266,25 @@ func (c *Context) randRead(buf []byte) error {
 }
 
 type openFile struct {
-	path     string
-	data     []byte // read-only snapshot (VFS files)
-	pos      int64
-	flags    uint32
-	kind     int
-	pipeID   int
-	eventVal uint64
-	epoll    []epollItem // fkEpoll; replaced, never modified in place
-	ashSize  int64       // /dev/ashmem
-	ashName  string
-	writable bool // backed by Context.wfiles[path]
+	path      string
+	data      []byte // read-only snapshot (VFS files)
+	pos       int64
+	flags     uint32
+	kind      int
+	pipeID    int
+	eventVal  uint64
+	epoll     []epollItem // fkEpoll; replaced, never modified in place
+	ashSize   int64       // /dev/ashmem
+	ashName   string
+	seq       uint64 // fkEvent: writes
+	semaphore bool   // fkEvent: a read takes one
+	timer     timer  // fkTimer
+	sigmask   uint64 // fkSignal
+	peerPipe  int    // fkSocket: the queue it writes; pipeID is the one it reads
+	sockType  int
+	shutRd    bool
+	shutWr    bool
+	writable  bool // backed by Context.wfiles[path]
 	// unlinkedFrom is the path this file had before it was unlinked while open
 	// (path is then an orphanPrefix key).
 	unlinkedFrom string
@@ -263,25 +301,19 @@ func (f *openFile) name() string {
 func (c *Context) fdTable() map[int32]*openFile {
 	if c.files == nil {
 		c.files = map[int32]*openFile{}
-		c.nextFd = 100
 	}
 	return c.files
 }
 
+// allocFd gives of the lowest free descriptor, as POSIX has it.
 func (c *Context) allocFd(of *openFile) int32 {
 	t := c.fdTable()
-	for {
-		fd := c.nextFd
-		c.nextFd++
-		if fd < 3 {
-			fd = 100
-			c.nextFd = 101
-		}
-		if _, busy := t[fd]; !busy {
-			t[fd] = of
-			return fd
-		}
+	fd := int32(3)
+	for t[fd] != nil {
+		fd++
 	}
+	t[fd] = of
+	return fd
 }
 
 // State is the mutable per-run kernel state captured by Snapshot and rewound by Restore.
@@ -290,7 +322,6 @@ type State struct {
 	brkCur     uint64
 	exited     bool
 	exitCode   int
-	nextFd     int32
 	files      map[int32]*openFile
 	pipes      map[int][]byte
 	nextPipeID int
@@ -301,6 +332,16 @@ type State struct {
 	sig        signalState
 	names      map[int]string
 	prctl      map[int32]uint64
+	pipeSeq    map[int]uint64
+	timers     map[int]timer
+	timerID    int
+	modes      map[uint64]uint32
+	times      map[uint64][2]time.Duration
+	cloexec    map[int32]bool
+	cwd        string
+	umask      *uint32
+	nice       int
+	affinity   byte
 	rng        []byte
 }
 
@@ -311,7 +352,6 @@ func (c *Context) Snapshot() State {
 		brkCur:     c.brkCur,
 		exited:     c.Exited,
 		exitCode:   c.ExitCode,
-		nextFd:     c.nextFd,
 		nextPipeID: c.nextPipeID,
 		nextOrphan: c.nextOrphan,
 		files:      copyFiles(c.files),
@@ -322,6 +362,16 @@ func (c *Context) Snapshot() State {
 		sig:        c.sig.clone(),
 		names:      copyMap(c.names),
 		prctl:      copyMap(c.prctl),
+		pipeSeq:    copyMap(c.pipeSeq),
+		timers:     copyMap(c.timers),
+		timerID:    c.timerID,
+		modes:      copyMap(c.modes),
+		times:      copyMap(c.times),
+		cloexec:    copyMap(c.cloexec),
+		cwd:        c.cwd,
+		umask:      c.umask,
+		nice:       c.nice,
+		affinity:   c.affinity,
 	}
 	if c.rng != nil {
 		st.rng, _ = c.rng.MarshalBinary()
@@ -348,7 +398,6 @@ func (c *Context) Restore(st State) {
 	c.brkCur = st.brkCur
 	c.Exited = st.exited
 	c.ExitCode = st.exitCode
-	c.nextFd = st.nextFd
 	c.nextPipeID = st.nextPipeID
 	c.nextOrphan = st.nextOrphan
 	c.files = copyFiles(st.files)
@@ -359,6 +408,10 @@ func (c *Context) Restore(st State) {
 	c.sig = st.sig.clone()
 	c.names = copyMap(st.names)
 	c.prctl = copyMap(st.prctl)
+	c.pipeSeq = copyMap(st.pipeSeq)
+	c.timers, c.timerID = copyMap(st.timers), st.timerID
+	c.modes, c.times, c.cloexec = copyMap(st.modes), copyMap(st.times), copyMap(st.cloexec)
+	c.cwd, c.umask, c.nice, c.affinity = st.cwd, st.umask, st.nice, st.affinity
 	switch {
 	case st.rng != nil && c.rng != nil:
 		_ = c.rng.UnmarshalBinary(st.rng)
@@ -474,13 +527,98 @@ var table = map[uint64]Handler{
 	// without android.permission.INTERNET) rather than -ENOSYS, which anti-tamper
 	// checks treat as a giveaway of a fake kernel.
 	SYS_socket:      func(c *Context, _ [6]uint64) int64 { return -EACCES },
-	SYS_bind:        func(c *Context, _ [6]uint64) int64 { return -EBADF },
-	SYS_connect:     func(c *Context, _ [6]uint64) int64 { return -EBADF },
-	SYS_getsockname: func(c *Context, _ [6]uint64) int64 { return -EBADF },
-	SYS_sendto:      func(c *Context, _ [6]uint64) int64 { return -EBADF },
-	SYS_recvfrom:    func(c *Context, _ [6]uint64) int64 { return -EBADF },
-	SYS_setsockopt:  func(c *Context, _ [6]uint64) int64 { return -EBADF },
-	SYS_getsockopt:  func(c *Context, _ [6]uint64) int64 { return -EBADF },
+	SYS_bind:        onSocket(EINVAL),
+	SYS_listen:      onSocket(EOPNOTSUPP),
+	SYS_accept:      onSocket(EINVAL),
+	SYS_accept4:     onSocket(EINVAL),
+	SYS_connect:     onSocket(EISCONN),
+	SYS_getsockname: sysSockName,
+	SYS_sendto:      sysSendto,
+	SYS_recvfrom:    sysRecvfrom,
+	SYS_setsockopt:  sysSetsockopt,
+	SYS_getsockopt:  sysGetsockopt,
+
+	SYS_socketpair:  sysSocketpair,
+	SYS_getpeername: sysSockName,
+	SYS_sendmsg:     sysSendmsg,
+	SYS_recvmsg:     sysRecvmsg,
+	SYS_shutdown:    sysShutdown,
+	SYS_sendmmsg:    mmsg(sysSendmsg),
+	SYS_recvmmsg:    mmsg(sysRecvmsg),
+
+	SYS_timerfd_create:   sysTimerfdCreate,
+	SYS_timerfd_settime:  sysTimerfdSettime,
+	SYS_timerfd_gettime:  sysTimerfdGettime,
+	SYS_timer_create:     sysTimerCreate,
+	SYS_timer_settime:    posixTimer(func(c *Context, t *timer, a [6]uint64) int64 { return c.setTimer(t, a[2], a[3], a[1]&1 != 0) }),
+	SYS_timer_gettime:    posixTimer(func(c *Context, t *timer, a [6]uint64) int64 { return c.getTimer(t, a[1]) }),
+	SYS_timer_getoverrun: posixTimer(func(*Context, *timer, [6]uint64) int64 { return 0 }),
+	SYS_timer_delete:     sysTimerDelete,
+	SYS_setitimer:        sysSetitimer,
+	SYS_getitimer:        sysGetitimer,
+	SYS_signalfd4:        sysSignalfd4,
+	SYS_rt_sigsuspend:    fails(EINTR),
+	SYS_rt_sigqueueinfo:  sysRtSigqueueinfo,
+
+	SYS_rt_tgsigqueueinfo: sysRtTgsigqueueinfo,
+
+	SYS_flock:           onFd,
+	SYS_sync:            ok,
+	SYS_syncfs:          onFd,
+	SYS_sync_file_range: onFd,
+	SYS_fadvise64:       onFd,
+	SYS_readahead:       onFd,
+	SYS_msync:           ok,
+	SYS_mlock:           ok,
+	SYS_munlock:         ok,
+	SYS_mlockall:        ok,
+	SYS_munlockall:      ok,
+	SYS_mincore:         sysMincore,
+	SYS_membarrier:      sysMembarrier,
+	SYS_truncate:        sysTruncate,
+	SYS_fallocate:       sysFallocate,
+	SYS_fchmod:          sysFchmod,
+	SYS_fchmodat:        func(c *Context, a [6]uint64) int64 { return c.setMode(c.resolveAt(a[0], a[1]), a[2]) },
+	SYS_fchown:          sysFchown,
+	SYS_fchownat:        sysFchownat,
+	SYS_utimensat:       sysUtimensat,
+	SYS_chdir:           sysChdir,
+	SYS_fchdir:          sysFchdir,
+	SYS_umask:           sysUmask,
+	SYS_memfd_create:    sysMemfdCreate,
+	SYS_sendfile:        sysSendfile,
+	SYS_preadv:          sysPreadv,
+	SYS_pwritev:         sysPwritev,
+	SYS_close_range:     sysCloseRange,
+
+	SYS_personality:            ok,
+	SYS_waitid:                 fails(ECHILD),
+	SYS_wait4:                  fails(ECHILD),
+	SYS_execve:                 sysExecve,
+	SYS_setuid:                 setID(1),
+	SYS_setgid:                 setID(1),
+	SYS_setreuid:               setID(2),
+	SYS_setregid:               setID(2),
+	SYS_setresuid:              setID(3),
+	SYS_setresgid:              setID(3),
+	SYS_setpgid:                fails(EPERM),
+	SYS_setsid:                 fails(EPERM),
+	SYS_getgroups:              ok,
+	SYS_setpriority:            sysSetpriority,
+	SYS_getpriority:            sysGetpriority,
+	SYS_sched_setscheduler:     sysSchedSetscheduler,
+	SYS_sched_getscheduler:     sysSchedGetscheduler,
+	SYS_sched_getparam:         sysSchedGetparam,
+	SYS_sched_setparam:         sysSchedGetscheduler,
+	SYS_sched_setaffinity:      sysSchedSetaffinity,
+	SYS_sched_get_priority_max: schedPriority(99),
+	SYS_sched_get_priority_min: schedPriority(1),
+	SYS_getrlimit:              func(c *Context, a [6]uint64) int64 { return sysPrlimit64(c, [6]uint64{0, a[0], 0, a[1]}) },
+	SYS_settimeofday:           fails(EPERM),
+	SYS_clock_settime:          fails(EPERM),
+	SYS_perf_event_open:        fails(EACCES),
+	SYS_mount:                  fails(EPERM),
+	SYS_reboot:                 fails(EPERM),
 
 	SYS_mmap:     sysMmap,
 	SYS_munmap:   sysMunmap,
@@ -490,8 +628,14 @@ var table = map[uint64]Handler{
 	SYS_exit:       sysExit,
 	SYS_exit_group: sysExit,
 
-	SYS_brk:               sysBrk,
-	SYS_openat:            sysOpenat,
+	SYS_brk: sysBrk,
+	SYS_openat: func(c *Context, a [6]uint64) int64 {
+		fd := sysOpenat(c, a)
+		if fd >= 0 && a[2]&oCLOEXEC != 0 {
+			set(&c.cloexec, int32(fd), true)
+		}
+		return fd
+	},
 	SYS_close:             sysClose,
 	SYS_dup:               sysDup,
 	SYS_dup3:              sysDup3,
@@ -621,7 +765,18 @@ func (c *Context) formatStraceArgs(num uint64, a [6]uint64) string {
 	case SYS_statfs:
 		p := c.readCStr(a[0])
 		return fmt.Sprintf("%q, 0x%x", p, a[1])
-	case SYS_read, SYS_write, SYS_pread64, SYS_pwrite64:
+	case SYS_write, SYS_pwrite64:
+		const shown = 256
+		d, err := c.B.MemRead(a[1], min(a[2], shown))
+		if err != nil {
+			return fmt.Sprintf("fd=%d, buf=0x%x, len=%d", int32(a[0]), a[1], a[2])
+		}
+		more := ""
+		if a[2] > shown {
+			more = "..."
+		}
+		return fmt.Sprintf("fd=%d, %q%s, len=%d", int32(a[0]), d, more, a[2])
+	case SYS_read, SYS_pread64:
 		return fmt.Sprintf("fd=%d, buf=0x%x, len=%d", int32(a[0]), a[1], a[2])
 	case SYS_close, SYS_fstat, SYS_fsync, SYS_fdatasync, SYS_dup:
 		return fmt.Sprintf("fd=%d", int32(a[0]))
@@ -798,6 +953,7 @@ func sysMremap(c *Context, a [6]uint64) int64 {
 }
 
 func (c *Context) writeOverlay(f *openFile, off int64, d []byte, updatePos bool) int64 {
+	c.touch(f.path)
 	w := c.wstore()
 	cur := w[f.path]
 	end := off + int64(len(d))
@@ -847,8 +1003,12 @@ func sysWrite(c *Context, a [6]uint64) int64 {
 				return -EFAULT
 			}
 			f.eventVal += binary.LittleEndian.Uint64(d)
+			f.seq++
 			return 8
 		case fkPipeW:
+			if !c.pipeOpen(f.pipeID, fkPipeR) {
+				return -EPIPE
+			}
 			if n == 0 {
 				return 0
 			}
@@ -863,7 +1023,18 @@ func sysWrite(c *Context, a [6]uint64) int64 {
 				return -EAGAIN // full, and nothing will ever block to drain it
 			}
 			c.pipes[f.pipeID] = append(c.pipes[f.pipeID], d...)
+			c.wrote(f.pipeID)
 			return int64(len(d))
+		case fkSocket:
+			return sysSendto(c, [6]uint64{fd, buf, n})
+		case fkTaskName:
+			d, err := c.B.MemRead(buf, min(n, taskCommLen-1))
+			if err != nil {
+				return -EFAULT
+			}
+			name, _, _ := strings.Cut(strings.TrimSuffix(string(d), "\n"), "\x00")
+			set(&c.names, f.pipeID, name)
+			return int64(n)
 		}
 		if f.writable {
 			if n == 0 {
@@ -923,6 +1094,17 @@ func sysWritev(c *Context, a [6]uint64) int64 {
 	if cnt > 1024 { // IOV_MAX
 		return -EINVAL
 	}
+	if wf != nil && wf.kind == fkSocket { // one message, however many pieces
+		v, err := c.iovecs(iov, cnt)
+		if err != 0 {
+			return err
+		}
+		d, err := c.gather(v)
+		if err != 0 {
+			return err
+		}
+		return c.send(wf, d)
+	}
 	total := int64(0)
 	// A failure after some bytes went out is reported as a short write.
 	fail := func(errno int64) int64 {
@@ -973,6 +1155,8 @@ func (c *Context) writevChunk(wf *openFile, fd int32, d []byte) int64 {
 	}
 	switch {
 	case wf.kind == fkNull:
+	case wf.kind == fkPipeW && !c.pipeOpen(wf.pipeID, fkPipeR):
+		return -EPIPE
 	case wf.kind == fkPipeW:
 		if c.pipes == nil {
 			c.pipes = map[int][]byte{}
@@ -981,6 +1165,7 @@ func (c *Context) writevChunk(wf *openFile, fd int32, d []byte) int64 {
 			return -EAGAIN
 		}
 		c.pipes[wf.pipeID] = append(c.pipes[wf.pipeID], d...)
+		c.wrote(wf.pipeID)
 	case wf.writable:
 		off := wf.pos
 		if wf.flags&oAPPEND != 0 {
@@ -1071,7 +1256,7 @@ func (c *Context) resolveAt(dirfd uint64, addr uint64) string {
 	}
 	dfd := int32(dirfd)
 	if dfd == atFDCWD {
-		return path.Clean("/" + raw)
+		return path.Clean(c.workDir() + "/" + raw)
 	}
 	if df := c.fdTable()[dfd]; df != nil && df.path != "" {
 		return path.Clean(df.path + "/" + raw)
@@ -1129,6 +1314,22 @@ func (c *Context) isDir(p string) bool {
 	return false
 }
 
+// taskComm recognizes /proc/self/task/<tid>/comm of a live thread.
+func (c *Context) taskComm(p string) (tid int, ok bool) {
+	rest, ok := strings.CutPrefix(p, "/proc/self/task/")
+	if !ok {
+		if rest, ok = strings.CutPrefix(p, "/proc/"+strconv.Itoa(c.Pid)+"/task/"); !ok {
+			return 0, false
+		}
+	}
+	id, ok := strings.CutSuffix(rest, "/comm")
+	tid, err := strconv.Atoi(id)
+	if !ok || err != nil || tid != c.Pid && (c.HasThread == nil || !c.HasThread(tid)) {
+		return 0, false
+	}
+	return tid, true
+}
+
 func sysOpenat(c *Context, a [6]uint64) int64 {
 	p := c.resolveAt(a[0], a[1])
 	flags := uint32(a[2])
@@ -1155,6 +1356,17 @@ func sysOpenat(c *Context, a [6]uint64) int64 {
 		return int64(c.allocFd(&openFile{path: key, unlinkedFrom: p, flags: flags, writable: true}))
 	}
 
+	if tid, ok := c.taskComm(p); ok {
+		name, set := c.names[tid]
+		if !set {
+			name = c.Comm
+		}
+		kind := fkNormal
+		if flags&(oWRONLY|oRDWR) != 0 {
+			kind = fkTaskName
+		}
+		return int64(c.allocFd(&openFile{path: p, flags: flags, kind: kind, pipeID: tid, data: []byte(name + "\n")}))
+	}
 	if c.isDir(p) {
 		if flags&(oWRONLY|oRDWR) != 0 {
 			return -EISDIR
@@ -1277,13 +1489,38 @@ func (c *Context) readFromFile(f *openFile, dst, rawLen uint64, pos int64, updat
 		if f.eventVal == 0 {
 			return -EAGAIN
 		}
-		var b [8]byte
-		binary.LittleEndian.PutUint64(b[:], f.eventVal)
-		if err := c.B.MemWrite(dst, b[:]); err != nil {
+		take := f.eventVal
+		if f.semaphore {
+			take = 1
+		}
+		if err := c.B.MemWrite(dst, binary.LittleEndian.AppendUint64(nil, take)); err != nil {
 			return -EFAULT
 		}
-		f.eventVal = 0
+		f.eventVal -= take
 		return 8
+	case fkTimer:
+		if rawLen < 8 {
+			return -EINVAL
+		}
+		if f.timer.update(c.virtualNow()); f.timer.count == 0 {
+			return -EAGAIN
+		}
+		if err := c.B.MemWrite(dst, binary.LittleEndian.AppendUint64(nil, f.timer.count)); err != nil {
+			return -EFAULT
+		}
+		f.timer.count = 0
+		return 8
+	case fkSignal:
+		return c.readSignals(f, dst, rawLen)
+	case fkSocket:
+		d, _, ok := c.recv(f, rawLen, false)
+		if !ok {
+			return -EAGAIN
+		}
+		if c.B.MemWrite(dst, d) != nil {
+			return -EFAULT
+		}
+		return int64(len(d))
 	case fkPipeR:
 		buf := c.pipes[f.pipeID]
 		if len(buf) == 0 {
@@ -1368,6 +1605,7 @@ func (c *Context) closeFd(fd int32) {
 	t := c.fdTable()
 	f := t[fd]
 	delete(t, fd)
+	delete(c.cloexec, fd)
 	if f == nil || !strings.HasPrefix(f.path, orphanPrefix) {
 		return
 	}
@@ -1426,6 +1664,7 @@ func sysDup3(c *Context, a [6]uint64) int64 {
 	}
 	c.closeFd(newfd)
 	c.fdTable()[newfd] = src
+	set(&c.cloexec, newfd, a[2]&oCLOEXEC != 0)
 	return int64(newfd)
 }
 
@@ -1448,11 +1687,18 @@ func sysFcntl(c *Context, a [6]uint64) int64 {
 		for cand := minFd; cand < minFd+4096; cand++ {
 			if _, busy := t[cand]; !busy {
 				t[cand] = f
+				set(&c.cloexec, cand, cmd == 1030)
 				return int64(cand)
 			}
 		}
 		return -EINVAL
-	case 1, 2: // F_GETFD, F_SETFD
+	case 1: // F_GETFD
+		if c.cloexec[fd] {
+			return 1
+		}
+		return 0
+	case 2: // F_SETFD
+		set(&c.cloexec, fd, arg&1 != 0)
 		return 0
 	case 3: // F_GETFL
 		if f != nil {
@@ -1475,8 +1721,9 @@ func sysPipe2(c *Context, a [6]uint64) int64 {
 	if c.pipes == nil {
 		c.pipes = map[int][]byte{}
 	}
-	rfd := c.allocFd(&openFile{path: "pipe:", kind: fkPipeR, pipeID: pid})
-	wfd := c.allocFd(&openFile{path: "pipe:", kind: fkPipeW, pipeID: pid})
+	flags := uint32(a[1]) & oNONBLOCK
+	rfd := c.allocFd(&openFile{path: "pipe:", kind: fkPipeR, pipeID: pid, flags: flags})
+	wfd := c.allocFd(&openFile{path: "pipe:", kind: fkPipeW, pipeID: pid, flags: flags | oWRONLY})
 	var fds [8]byte
 	binary.LittleEndian.PutUint32(fds[0:], uint32(rfd))
 	binary.LittleEndian.PutUint32(fds[4:], uint32(wfd))
@@ -1489,7 +1736,7 @@ func sysPipe2(c *Context, a [6]uint64) int64 {
 }
 
 func sysEventfd2(c *Context, a [6]uint64) int64 {
-	fd := c.allocFd(&openFile{path: "anon_inode:[eventfd]", kind: fkEvent, eventVal: a[0]})
+	fd := c.allocFd(&openFile{path: "anon_inode:[eventfd]", kind: fkEvent, eventVal: uint64(uint32(a[0])), flags: uint32(a[1])&oNONBLOCK | oRDWR, semaphore: a[1]&1 != 0})
 	return int64(fd)
 }
 
@@ -1746,8 +1993,15 @@ func writeStat(c *Context, addr uint64, size int64, isDir bool, p string) error 
 // writeStatMode is writeStat with an explicit st_mode (character devices etc.).
 func writeStatMode(c *Context, addr uint64, size int64, mode uint32, ino uint64) error {
 	var st [128]byte
-	binary.LittleEndian.PutUint64(st[0:], 1)                       // st_dev
-	binary.LittleEndian.PutUint64(st[8:], ino)                     // st_ino
+	binary.LittleEndian.PutUint64(st[0:], 1)   // st_dev
+	binary.LittleEndian.PutUint64(st[8:], ino) // st_ino
+	if m, ok := c.modes[ino]; ok {
+		mode = m
+	}
+	times := c.fileTimes(ino)
+	putTimespec(st[72:], times[0])                                 // st_atim
+	putTimespec(st[88:], times[1])                                 // st_mtim
+	putTimespec(st[104:], times[1])                                // st_ctim
 	binary.LittleEndian.PutUint32(st[16:], mode)                   // st_mode
 	binary.LittleEndian.PutUint32(st[20:], 1)                      // st_nlink
 	binary.LittleEndian.PutUint32(st[24:], 10000)                  // st_uid
@@ -2016,6 +2270,9 @@ func sysGetrusage(c *Context, a [6]uint64) int64 {
 	}
 	return 0
 }
+
+// Random fills b from the guest's source of random numbers.
+func (c *Context) Random(b []byte) { _ = c.randRead(b) }
 
 func sysGetrandom(c *Context, a [6]uint64) int64 {
 	dst, n := a[0], a[1]
@@ -2350,7 +2607,7 @@ func sysGetdents64(c *Context, a [6]uint64) int64 {
 }
 
 func sysGetcwd(c *Context, a [6]uint64) int64 {
-	cwd := []byte("/\x00")
+	cwd := []byte(c.workDir() + "\x00")
 	if uint64(len(cwd)) > a[1] {
 		return -ERANGE
 	}
@@ -2388,7 +2645,9 @@ func sysSchedGetaffinity(c *Context, a [6]uint64) int64 {
 		n = 8
 	}
 	mask := make([]byte, n)
-	mask[0] = 0xFF // CPUs 0..7 online
+	if mask[0] = c.affinity; mask[0] == 0 {
+		mask[0] = 0xff // CPUs 0..7 online
+	}
 	if err := c.B.MemWrite(a[2], mask); err != nil {
 		return -EFAULT
 	}

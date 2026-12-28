@@ -46,6 +46,8 @@ type SigInfo struct {
 	Code  int32
 	Addr  uint64 // faults: si_addr
 	Pid   int    // kill and tkill: the sender
+	Value uint64 // sigqueue and timers: si_value
+	Timer int32  // si_timerid
 }
 
 // SigAction is struct kernel_sigaction.
@@ -64,10 +66,12 @@ type signalState struct {
 	masks   map[int]uint64 // by tid
 	stacks  map[int]AltStack
 	pending []pendingSignal
+	// suspended is, for a thread in sigsuspend, the mask to go back to.
+	suspended map[int]uint64
 }
 
 func (s signalState) clone() signalState {
-	return signalState{copyMap(s.actions), copyMap(s.masks), copyMap(s.stacks), append([]pendingSignal(nil), s.pending...)}
+	return signalState{copyMap(s.actions), copyMap(s.masks), copyMap(s.stacks), append([]pendingSignal(nil), s.pending...), copyMap(s.suspended)}
 }
 
 func copyMap[K comparable, V any](in map[K]V) map[K]V {
@@ -104,6 +108,13 @@ func (c *Context) SetSigMask(mask uint64) {
 	set(&c.sig.masks, c.tid(), mask&^(sigBit(SIGKILL)|sigBit(SIGSTOP)))
 }
 
+// InheritSigMask gives a new thread the mask of the one that creates it.
+func (c *Context) InheritSigMask(tid int) {
+	if m := c.SigMask(); m != 0 {
+		set(&c.sig.masks, tid, m)
+	}
+}
+
 // AltStack returns the running thread's alternate signal stack (Size 0: none).
 func (c *Context) AltStack() AltStack { return c.sig.stacks[c.tid()] }
 
@@ -137,7 +148,10 @@ func (c *Context) nextSignal() int {
 }
 
 // SignalReady reports whether TakeSignal has something for the running thread.
-func (c *Context) SignalReady() bool { return len(c.sig.pending) > 0 && c.nextSignal() >= 0 }
+func (c *Context) SignalReady() bool {
+	c.fireTimers()
+	return len(c.sig.pending) > 0 && c.nextSignal() >= 0
+}
 
 // TakeSignal removes the next signal the running thread must act on.
 func (c *Context) TakeSignal() (SigInfo, SigAction, bool) {
@@ -146,8 +160,7 @@ func (c *Context) TakeSignal() (SigInfo, SigAction, bool) {
 		if i < 0 {
 			return SigInfo{}, SigAction{}, false
 		}
-		info := c.sig.pending[i].info
-		c.sig.pending = append(c.sig.pending[:i:i], c.sig.pending[i+1:]...)
+		info := c.takePending(i)
 		if act := c.sig.actions[info.Signo]; !act.ignored(info.Signo) {
 			return info, act, true
 		}
@@ -161,10 +174,19 @@ func (c *Context) FaultAction(sig int) (SigAction, bool) {
 	return act, act.Handled() && c.SigMask()&sigBit(sig) == 0
 }
 
+// ReturnMask is the mask a handler entered now goes back to.
+func (c *Context) ReturnMask() uint64 {
+	if m, ok := c.sig.suspended[c.tid()]; ok {
+		return m
+	}
+	return c.SigMask()
+}
+
 // EnterHandler blocks what act says while its handler runs, and returns the mask
 // to put back.
 func (c *Context) EnterHandler(sig int, act SigAction) (old uint64) {
 	old = c.SigMask()
+	delete(c.sig.suspended, c.tid())
 	mask := old | act.Mask
 	if act.Flags&SA_NODEFER == 0 {
 		mask |= sigBit(sig)
@@ -259,20 +281,32 @@ func sysRtSigtimedwait(c *Context, a [6]uint64) int64 {
 	if err != nil {
 		return -EFAULT
 	}
-	want := binary.LittleEndian.Uint64(b)
-	for i, p := range c.sig.pending {
-		if (p.tid != 0 && p.tid != c.tid()) || want&sigBit(p.info.Signo) == 0 {
-			continue
-		}
-		if a[1] != 0 {
-			if err := c.B.MemWrite(a[1], p.info.Bytes()); err != nil {
-				return -EFAULT
-			}
-		}
-		c.sig.pending = append(c.sig.pending[:i:i], c.sig.pending[i+1:]...)
-		return int64(p.info.Signo)
+	i := c.pendingIn(binary.LittleEndian.Uint64(b))
+	if i < 0 {
+		return -EAGAIN
 	}
-	return -EAGAIN
+	info := c.takePending(i)
+	if a[1] != 0 && c.B.MemWrite(a[1], info.Bytes()) != nil {
+		return -EFAULT
+	}
+	return int64(info.Signo)
+}
+
+// pendingIn is the index of the running thread's first pending signal in mask,
+// blocked or not, or -1.
+func (c *Context) pendingIn(mask uint64) int {
+	for i, p := range c.sig.pending {
+		if (p.tid == 0 || p.tid == c.tid()) && mask&sigBit(p.info.Signo) != 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+func (c *Context) takePending(i int) SigInfo {
+	info := c.sig.pending[i].info
+	c.sig.pending = append(c.sig.pending[:i:i], c.sig.pending[i+1:]...)
+	return info
 }
 
 // Bytes is the siginfo_t.
@@ -283,6 +317,10 @@ func (s SigInfo) Bytes() []byte {
 	if s.Pid != 0 {
 		binary.LittleEndian.PutUint32(b[16:], uint32(s.Pid))
 		binary.LittleEndian.PutUint32(b[20:], appUID)
+		binary.LittleEndian.PutUint64(b[24:], s.Value)
+	} else if s.Addr == 0 && (s.Value != 0 || s.Timer != 0) {
+		binary.LittleEndian.PutUint32(b[16:], uint32(s.Timer))
+		binary.LittleEndian.PutUint64(b[24:], s.Value)
 	} else {
 		binary.LittleEndian.PutUint64(b[16:], s.Addr)
 	}

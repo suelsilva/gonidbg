@@ -107,6 +107,11 @@ type Config struct {
 	// class of the app exists if DexPath has it (or it was resolved through VM),
 	// and every class does if no DEX was loaded: there is nothing to go by.
 	FindClass func(name string) bool
+	// StrictJNI makes a call fail with an *UnansweredError as soon as the guest
+	// calls a Java method or reads a Java field that neither the JNI handler nor the
+	// built-in library answers, instead of going on with null, 0 or false. See
+	// JNIUnanswered for a list that does not stop.
+	StrictJNI bool
 	// Epoch, if non-zero, pins the guest clock (gettimeofday/clock_gettime) to this
 	// fixed Unix time (seconds) instead of the host clock — for deterministic,
 	// reproducible runs. It moves only when the calling guest thread sleeps or a
@@ -136,10 +141,10 @@ const (
 	stubSize   = 0x00100000
 	stackBase  = 0xC0000000 // 8 MiB stack
 	stackSize  = 0x00800000
-	tlsBase    = 0xD0000000 // thread-local storage block
+	tlsBase    = 0xD0000000 // the main thread's block (tls.go)
 	tlsSize    = 0x00010000
-	mainThread = tlsBase + 0x1000 // the main thread's pthread_internal_t
-	sentinel   = 0xFFFFFF00       // LR for top-level calls; emu stops when PC hits it
+	mainThread = tlsBase    // its pthread_internal_t
+	sentinel   = 0xFFFFFF00 // LR for top-level calls; emu stops when PC hits it
 )
 
 // Module is one loaded shared object.
@@ -151,6 +156,7 @@ type Module struct {
 	sysLib bool
 	deps   []*Module
 	init   initState
+	tls    uint64 // where its thread-local block is, above TPIDR_EL0
 }
 
 // initState records what of a module's initialization has run, and how it went.
@@ -234,8 +240,18 @@ type Emulator struct {
 	fault     *faultInfo              // set by the engine's hooks for run
 	resume    bool                    // the engine was stopped only to deliver signals
 
-	auxv      map[uint64]uint64 // AT_ number -> value
-	propInfos map[string]uint64 // property name -> guest prop_info
+	threadList  uint64            // libc's g_thread_list, 0 if unknown
+	tlsDesc     uint64            // resolver of TLS descriptors, 0 until needed
+	threadExit  uint64            // where a start routine returns to
+	compatTried bool              // compatLib was loaded, or could not be
+	auxv        map[uint64]uint64 // AT_ number -> value
+	unanswered  map[string]int    // JNIUnanswered
+	strictErr   error             // StrictJNI: what stopped the call
+	propInfos   map[string]uint64 // property name -> guest prop_info
+	baseProps   map[string]string // from /dev/__properties__
+
+	ndk          ndkState
+	assetManager uint64 // the AAssetManager*, 0 until asked for
 	// linkGen identifies the current state of the module table and the symbol,
 	// stub and host-function maps (everything linkSnapshot captures). It changes
 	// on every mutation and is never reused — linkSeq only counts up — so
@@ -299,6 +315,7 @@ type Emulator struct {
 	slice       sliceState    // the slice in progress (zero on the main thread)
 	hostWaiters []*hostWaiter // threads waiting on a futex without being suspended
 	schedNow    time.Duration // virtual time that orders sleeps and timeouts
+	ranFor      time.Duration // part of schedNow a pinned clock has not been told of
 	stuckWaits  int           // consecutive waits no thread could have ended
 }
 
@@ -353,14 +370,11 @@ func (e *Emulator) SetProperty(key, val string) {
 		e.props = map[string]string{}
 	}
 	e.props[key] = val
-	if _, ok := e.hostByName["__system_property_get"]; !ok {
-		e.installPropertyFns(e.installHostFn)
-	}
 }
 
 // GetProperty resolves a system property using the same precedence as
 // __system_property_get: SetProperty -> Config.Properties -> Config.PropertyProvider ->
-// /system/build.prop.
+// /dev/__properties__.
 func (e *Emulator) GetProperty(key string) (string, bool) {
 	if v, ok := e.props[key]; ok {
 		return v, true
@@ -373,7 +387,8 @@ func (e *Emulator) GetProperty(key string) (string, bool) {
 			return v, true
 		}
 	}
-	return e.buildProp(key)
+	v, ok := e.baseProps[key]
+	return v, ok
 }
 
 // StubHits returns a snapshot of how many times each unresolved import stub
@@ -499,6 +514,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		staticFields: map[string]uint64{},
 		propInfos:    map[string]uint64{},
 		sigFrames:    map[uint64]*signalFrame{},
+		unanswered:   map[string]int{},
 	}
 	// These three are mapped on the engine directly, below; tell the mmap arena
 	// (which starts at 0x40000000) so it grows around them instead of into them.
@@ -524,6 +540,16 @@ func New(cfg Config) (_ *Emulator, err error) {
 			fmt.Printf("[dex] %s -> %d classes\n", cfg.DexPath, nc)
 		}
 	}
+	if e.vm.App().PackageName == "" && cfg.ProcessName != "" {
+		e.vm.App().PackageName, _, _ = strings.Cut(cfg.ProcessName, ":")
+	}
+	e.vm.SetHost(dvm.Host{
+		Now:      func() time.Time { return e.kctx.Now() },
+		Uptime:   func() time.Duration { return e.kctx.SinceBoot() },
+		Random:   func(b []byte) { e.kctx.Random(b) },
+		Property: e.GetProperty,
+		Exists:   e.fs.Exists,
+	})
 	e.kctx = &kernel.Context{
 		B:        be,
 		Mem:      e.mem,
@@ -540,6 +566,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		e.kctx.Uptime = defaultUptime
 	}
 	e.kctx.Elapsed() // starts the clock
+	e.kctx.Skipped = func() time.Duration { return e.schedNow }
 	e.kctx.HasThread = func(tid int) bool {
 		return slices.ContainsFunc(e.fibers, func(f *fiber) bool { return f.tid == tid && f.state != fsDone })
 	}
@@ -558,16 +585,8 @@ func New(cfg Config) (_ *Emulator, err error) {
 	// SP near top of stack (16-aligned).
 	_ = be.RegWrite(emu.RegSP, stackBase+stackSize-0x200)
 
-	// bionic TLS: TPIDR_EL0 -> slot array; slot[TLS_SLOT_THREAD_ID] -> a mapped
-	// pthread_internal_t (zeroed, with tid populated).
-	const (
-		tlsSlotSelf     = 0 // __get_tls()[0] = tls base
-		tlsSlotThreadID = 1 // -> pthread_internal_t*
-	)
-	_ = be.RegWrite(emu.RegTPIDR_EL0, tlsBase)
-	_ = putU64(be, tlsBase+tlsSlotSelf*8, tlsBase)
-	_ = putU64(be, tlsBase+tlsSlotThreadID*8, mainThread)
-	_ = e.WriteU32(mainThread+0x10, uint32(pid))
+	e.initThread(mainThread, pid)
+	_ = be.RegWrite(emu.RegTPIDR_EL0, mainThread+tlsSlotsOff)
 
 	// Route SVC: distinguish import-stub calls (by PC) from real syscalls.
 	if _, err := be.HookInterrupt(e.onInterrupt); err != nil {
@@ -592,6 +611,11 @@ func New(cfg Config) (_ *Emulator, err error) {
 	return e, nil
 }
 
+// compatLib has what later versions of Android added to libc (assets/compat). It
+// is loaded for the first library that imports something from it. One that only
+// looks with dlsym, or through a weak reference, is told what Android 6 would say.
+const compatLib = "libcompat.so"
+
 // boot maps core bionic libraries, binds canonical host overrides into the
 // global symbol table, and (if configured) loads + initializes Config.SOPath.
 func (e *Emulator) boot() error {
@@ -612,10 +636,10 @@ func (e *Emulator) boot() error {
 		e.ensureHostStub(name, fn)
 	}
 	e.sigReturn = e.makeStub("rt_sigreturn")
+	e.threadExit = e.afterStartRoutine(e.modules[0])
+
 	e.setupDevice()
-	if err := e.registerMainThread(e.modules[0]); err != nil {
-		return fmt.Errorf("register the main thread: %w", err)
-	}
+	e.registerMainThread(e.modules[0])
 	if e.cfg.SOPath == "" {
 		return nil
 	}
@@ -676,10 +700,12 @@ func (e *Emulator) LoadLibrary(path string) (*Module, error) {
 	if jni, ok := m.Sym("JNI_OnLoad"); ok && !m.init.jniDone {
 		e.linkTouched()
 		m.init.jniDone = true
-		if _, err := e.CallFunc(jni, e.JavaVM(), 0); err != nil {
+		if v, err := e.CallFunc(jni, e.JavaVM(), 0); err != nil {
 			m.init.jniErr = fmt.Errorf("JNI_OnLoad (%s): %w", m.Name, err)
 		} else if exited, code := e.GuestExited(); exited {
 			m.init.jniErr = fmt.Errorf("guest exit_group(%d) during JNI_OnLoad (%s)", code, m.Name)
+		} else if err := checkJNIVersion(v); err != nil {
+			m.init.jniErr = fmt.Errorf("JNI_OnLoad (%s): %w", m.Name, err)
 		}
 	}
 	if m.init.jniErr != nil {
@@ -711,7 +737,16 @@ func (e *Emulator) loadModuleInternal(path, name string, sysLib bool) (*Module, 
 			return existing, nil
 		}
 	}
-	img, err := loader.Parse(path)
+	var img *loader.Image
+	var err error
+	if entry, inAPK := strings.CutPrefix(path, apkPath); inAPK {
+		var raw []byte
+		if raw, err = e.vm.ReadAPK(entry); err == nil {
+			img, err = loader.ParseBytes(name, raw)
+		}
+	} else {
+		img, err = loader.Parse(path)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", name, err)
 	}
@@ -767,7 +802,11 @@ func (e *Emulator) linkImage(img *loader.Image, path, name string, sysLib bool) 
 	span := (img.LoadSpan + 0xfff) &^ 0xfff
 	e.nextBase = base + span + 0x100000 // 1 MiB guard gap between modules
 
-	if err := img.Apply(e.be, base, e.resolveSymbol); err != nil {
+	tls, err := e.reserveTLS(img)
+	if err != nil {
+		return nil, fmt.Errorf("link %s: %w", name, err)
+	}
+	if err := img.Apply(e.be, base, tls, e.resolveSymbol); err != nil {
 		return nil, fmt.Errorf("link %s: %w", name, err)
 	}
 	for n, off := range img.Exports {
@@ -793,8 +832,16 @@ func (e *Emulator) linkImage(img *loader.Image, path, name string, sysLib bool) 
 	}
 	_ = e.be.FlushCache()
 	img.DropLinkData()
-	m := &Module{Name: name, Base: base, Img: img, path: path, sysLib: sysLib, deps: deps}
+	m := &Module{Name: name, Base: base, Img: img, path: path, sysLib: sysLib, deps: deps, tls: tls.Offset}
 	e.modules = append(e.modules, m)
+	if img.TLSMemSz > 0 { // the threads there are get their copy now
+		e.initTLS(m, mainThread)
+		for _, f := range e.fibers {
+			if f.tls != 0 {
+				e.initTLS(m, f.tls)
+			}
+		}
+	}
 	if e.cfg.Verbose {
 		fmt.Printf("[load] %-20s base=0x%x span=0x%x exports=%d needed=%v\n",
 			name, base, span, len(img.Exports), img.Needed)
@@ -820,7 +867,12 @@ func sysLibAlias(name string) string {
 
 func (e *Emulator) locateNeeded(needed, parentPath string) (hostPath string, sysLib bool) {
 	base := filepath.Base(needed)
-	if parentPath != "" {
+	if entry, inAPK := strings.CutPrefix(parentPath, apkPath); inAPK {
+		cand := filepath.ToSlash(filepath.Join(filepath.Dir(entry), base))
+		if _, err := e.vm.ReadAPK(cand); err == nil {
+			return apkPath + cand, false
+		}
+	} else if parentPath != "" {
 		cand := filepath.Join(filepath.Dir(parentPath), base)
 		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
 			return cand, false
@@ -851,6 +903,16 @@ func (e *Emulator) resolveSymbol(name string, weak bool) (uint64, bool) {
 		// Leave undefined weak symbols NULL so guest `if (&sym) sym();` probes
 		// take the fallback branch instead of hitting a no-op stub.
 		return 0, false
+	}
+	if !e.compatTried && !e.cfg.DisableAutoNeeded {
+		e.compatTried = true
+		path := filepath.Join(e.cfg.AssetRoot, "android", "sdk23", "lib64", compatLib)
+		if m, err := e.loadModuleInternal(path, compatLib, true); err == nil {
+			m.init.done = true
+		}
+		if a, ok := e.syms[name]; ok {
+			return a, true
+		}
 	}
 	return e.makeStub(name), true
 }
@@ -1217,7 +1279,7 @@ func (e *Emulator) callFunc(ctx context.Context, addr uint64, args guestArgs) (r
 		}
 	}
 	e.scCount, e.schedOps, e.stuckWaits = 0, 0, 0
-	e.stopNote = ""
+	e.stopNote, e.strictErr = "", nil
 	x0, pc, err := e.runGuest(addr, args.x)
 	if err != nil {
 		return 0, fmt.Errorf("emu_start @0x%x: %w", addr, err)
@@ -1225,6 +1287,9 @@ func (e *Emulator) callFunc(ctx context.Context, addr uint64, args guestArgs) (r
 	if pc != sentinel {
 		if e.kctx.Exited {
 			return 0, fmt.Errorf("call @0x%x: guest exited (code %d) before returning", addr, e.kctx.ExitCode)
+		}
+		if e.strictErr != nil {
+			return 0, fmt.Errorf("call @0x%x: %w", addr, e.strictErr)
 		}
 		if e.stopNote != "" {
 			return 0, fmt.Errorf("call @0x%x: stopped at 0x%x (%s): %s", addr, pc, e.NearestSym(pc), e.stopNote)

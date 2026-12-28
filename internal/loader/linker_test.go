@@ -88,7 +88,7 @@ func TestLinkerAppliesRealSo(t *testing.T) {
 	const base = uint64(0x12340000)
 	stub := uint64(0xee0000)
 	resolve := func(name string, weak bool) (uint64, bool) { stub += 0x10; return stub, true }
-	if err := img.Apply(be, base, resolve); err != nil {
+	if err := img.Apply(be, base, TLS{}, resolve); err != nil {
 		t.Fatal(err)
 	}
 

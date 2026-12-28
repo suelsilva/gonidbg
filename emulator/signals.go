@@ -163,7 +163,7 @@ func (e *Emulator) pushSignal(info kernel.SigInfo, act kernel.SigAction) bool {
 	u := f[siginfoSize:]
 	le.PutUint64(u[ucStack:], alt.Base)
 	le.PutUint64(u[ucStack+16:], alt.Size)
-	le.PutUint64(u[ucSigmask:], e.kctx.SigMask())
+	le.PutUint64(u[ucSigmask:], e.kctx.ReturnMask())
 	le.PutUint64(u[ucMcontext:], info.Addr)
 	for i, v := range regs[:31] {
 		le.PutUint64(u[mcRegs+i*8:], v)

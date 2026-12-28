@@ -46,3 +46,6 @@ assets.zip
 dy-server
 doubao-sign
 *.zip
+# Test fixtures built from sources in this repository.
+!/dvm/testdata/java_ref.txt
+!/emulator/testdata/app-v[123].apk

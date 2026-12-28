@@ -42,6 +42,8 @@ type Snapshot struct {
 	props        map[string]string
 	dlStrCache   map[string]uint64
 	propInfos    map[string]uint64
+	ndk          ndkState
+	assetManager uint64
 	locals       localRefs         // JNI local references of the main thread
 	globalRefs   map[dvm.Ref]uint8 // JNI global references
 	files        vfs.Files         // AddFile
@@ -64,6 +66,8 @@ type linkSnapshot struct {
 	init               []initState // of each module
 	main               *Module
 	nextBase, nextStub uint64
+	tlsDesc            uint64
+	compatTried        bool
 	syms               map[string]uint64
 	stubs              map[uint64]string
 	hostByName         map[string]hostFn
@@ -75,19 +79,21 @@ type linkSnapshot struct {
 
 func (e *Emulator) snapshotLink() linkSnapshot {
 	ls := linkSnapshot{
-		gen:        e.linkGen,
-		modules:    slices.Clone(e.modules),
-		init:       make([]initState, len(e.modules)),
-		main:       e.main,
-		nextBase:   e.nextBase,
-		nextStub:   e.nextStub,
-		syms:       maps.Clone(e.syms),
-		stubs:      maps.Clone(e.stubs),
-		hostByName: maps.Clone(e.hostByName),
-		hostStubs:  maps.Clone(e.hostStubs),
-		hostImpl:   maps.Clone(e.hostImpl),
-		replaced:   maps.Clone(e.replaced),
-		origBytes:  maps.Clone(e.origBytes),
+		gen:         e.linkGen,
+		modules:     slices.Clone(e.modules),
+		init:        make([]initState, len(e.modules)),
+		main:        e.main,
+		nextBase:    e.nextBase,
+		nextStub:    e.nextStub,
+		tlsDesc:     e.tlsDesc,
+		compatTried: e.compatTried,
+		syms:        maps.Clone(e.syms),
+		stubs:       maps.Clone(e.stubs),
+		hostByName:  maps.Clone(e.hostByName),
+		hostStubs:   maps.Clone(e.hostStubs),
+		hostImpl:    maps.Clone(e.hostImpl),
+		replaced:    maps.Clone(e.replaced),
+		origBytes:   maps.Clone(e.origBytes),
 	}
 	for i, m := range e.modules {
 		ls.init[i] = m.init
@@ -106,7 +112,7 @@ func (e *Emulator) restoreLink(ls *linkSnapshot) {
 		m.init = ls.init[i]
 	}
 	e.main = ls.main
-	e.nextBase, e.nextStub = ls.nextBase, ls.nextStub
+	e.nextBase, e.nextStub, e.tlsDesc, e.compatTried = ls.nextBase, ls.nextStub, ls.tlsDesc, ls.compatTried
 	e.syms = maps.Clone(ls.syms)
 	e.stubs = maps.Clone(ls.stubs)
 	e.hostByName = maps.Clone(ls.hostByName)
@@ -278,6 +284,8 @@ func (e *Emulator) Snapshot() (*Snapshot, error) {
 		props:        props,
 		dlStrCache:   dlStrCache,
 		propInfos:    maps.Clone(e.propInfos),
+		ndk:          e.ndk.clone(),
+		assetManager: e.assetManager,
 		locals:       e.mainJNI.refs.clone(),
 		globalRefs:   maps.Clone(e.globalRefs),
 		files:        e.fs.Files(),
@@ -402,6 +410,7 @@ func (e *Emulator) Restore(snap *Snapshot) error {
 		e.dlStrCache[k] = v
 	}
 	e.propInfos = maps.Clone(snap.propInfos)
+	e.ndk, e.assetManager = snap.ndk.clone(), snap.assetManager
 	e.dropSignalFrames()
 	e.dlErr = ""
 	e.fs.SetFiles(snap.files)
@@ -409,6 +418,7 @@ func (e *Emulator) Restore(snap *Snapshot) error {
 	e.fibers = copyFibers(snap.fibers)
 	e.nextFiberID = snap.nextFiberID
 	e.slice, e.hostWaiters, e.schedNow = sliceState{}, nil, snap.schedNow
+	e.ranFor = 0
 	e.scCount, e.schedOps, e.stuckWaits = 0, 0, 0
 	e.mainJNI = jniThread{refs: snap.locals.clone()}
 	e.globalRefs = maps.Clone(snap.globalRefs)

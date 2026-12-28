@@ -22,10 +22,20 @@ type Resolver func(name string, weak bool) (addr uint64, ok bool)
 // and AddrSyms, which lookups use, stay.
 func (img *Image) DropLinkData() { img.raw, img.Relocs, img.Syms, img.InitArray = nil, nil, nil, nil }
 
+// TLS is where a library's thread-local variables live: Offset bytes above every
+// thread's TPIDR_EL0. All of it is static, so all the access models come down to
+// knowing the offset.
+type TLS struct {
+	Offset uint64
+	// DescResolver is guest code for TLS descriptors: it returns the second word
+	// of the descriptor X0 points to, changing no other register.
+	DescResolver uint64
+}
+
 // Apply maps the image's PT_LOAD segments into the backend at `base` and
 // performs all dynamic relocations. After this the module's code/data is live
 // in guest memory; init_array still needs to be executed by the caller.
-func (img *Image) Apply(be emu.Backend, base uint64, resolve Resolver) error {
+func (img *Image) Apply(be emu.Backend, base uint64, tls TLS, resolve Resolver) error {
 	raw := img.raw
 	if len(raw) == 0 {
 		var err error
@@ -54,7 +64,6 @@ func (img *Image) Apply(be emu.Backend, base uint64, resolve Resolver) error {
 	}
 
 	// 2. Relocations.
-	const staticTLSBias = 0x2000 // clear of bionic TLS slots + pthread_internal_t
 	for _, r := range img.Relocs {
 		target := base + r.Offset
 		switch r.Type {
@@ -109,12 +118,27 @@ func (img *Image) Apply(be emu.Backend, base uint64, resolve Resolver) error {
 					}
 				}
 			}
-		case elf.R_AARCH64_TLS_TPREL64:
-			var symOff uint64
-			if int(r.Sym) < len(img.Syms) {
-				symOff = img.Syms[r.Sym].Value
+		case elf.R_AARCH64_TLS_TPREL64, elf.R_AARCH64_TLS_DTPREL64, elf.R_AARCH64_TLSDESC:
+			off, err := img.tlsValue(r)
+			if err != nil {
+				return err
 			}
-			if err := put64(be, target, staticTLSBias+symOff+uint64(r.Addend)); err != nil {
+			switch r.Type {
+			case elf.R_AARCH64_TLS_TPREL64:
+				off += tls.Offset
+			case elf.R_AARCH64_TLSDESC:
+				off += tls.Offset
+				if err := put64(be, target, tls.DescResolver); err != nil {
+					return err
+				}
+				target += 8
+			}
+			if err := put64(be, target, off); err != nil {
+				return err
+			}
+		case elf.R_AARCH64_TLS_DTPMOD64:
+			// The module number that __tls_get_addr gets back: here, the offset.
+			if err := put64(be, target, tls.Offset); err != nil {
 				return err
 			}
 		default:
@@ -131,6 +155,18 @@ func (img *Image) Apply(be emu.Backend, base uint64, resolve Resolver) error {
 		}
 	}
 	return nil
+}
+
+// tlsValue is the offset in the module's TLS block that a relocation refers to.
+func (img *Image) tlsValue(r Reloc) (uint64, error) {
+	if int(r.Sym) >= len(img.Syms) {
+		return uint64(r.Addend), nil
+	}
+	s := img.Syms[r.Sym]
+	if s.Undef && s.Name != "" {
+		return 0, fmt.Errorf("thread-local variable %q of another library", s.Name)
+	}
+	return s.Value + uint64(r.Addend), nil
 }
 
 // symValue resolves a relocation's symbol: defined symbols => base+value,

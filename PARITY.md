@@ -1,0 +1,40 @@
+# Parity with unidbg
+
+What unidbg offers for 64-bit Android libraries, and where this fork stands. The
+goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
+`interp` engine is the one everything here is tested with.
+
+| Area | State | Notes |
+|---|---|---|
+| ARMv8.0 instructions | done | All of SIMD/FP checked against LLVM's disassembler: nothing missing, nothing extra |
+| ARMv8.1+ instructions | part | LSE atomics yes; FP16, dot product, RDM, FCMA no. `getauxval` does not announce them |
+| Loading | done | `DT_NEEDED`, packed relocations, ELF TLS (the general-dynamic model is written but untested), libraries from the APK (`LoadAPKLibrary`) |
+| C++ exceptions | done | |
+| Newer libc functions | done | `libcompat.so`, loaded when a library imports from it. Missing: System V IPC, `posix_spawn` |
+| JNI | done | Every function of `JNINativeInterface`; missing classes and members follow the DEX |
+| Java library without a handler | done | `java.lang`, collections in Java's order, digests, AES/DES, Base64, streams, `Context`, `PackageManager` |
+| Unanswered Java calls | done | `StrictJNI` stops as unidbg does; `JNIUnanswered` lists them |
+| RSA and other `Cipher`s, `Signature` | no | Left to the handler |
+| APK | done | Manifest, v1/v2/v3 certificates, assets |
+| `libandroid`, `libjnigraphics` | done | Assets and bitmaps |
+| `libmediandk` | no | |
+| System calls | done | All of unidbg's but `clone` |
+| Network sockets | no | `socket` fails with `EACCES`, as for an app without permission. Socket pairs work |
+| `fork`, `clone` | no | Fail with `ENOSYS` |
+| Threads, signals, timers | done | `pthread_t` is libc's structure, so its functions work on it |
+| Properties | done | From the property area, as in unidbg, minus the serial number |
+| Hooks, tracing, debugger | done | In Go, instead of HookZz, Dobby, Whale and xHook |
+| gdb and IDA servers | no | |
+| Stack unwinder | no | |
+| 32-bit libraries (`armeabi-v7a`) | no | Needs an ARM/Thumb-2 interpreter and the 32-bit system libraries |
+| Other Android versions | no | unidbg also bundles API levels 19 and 36; here it is 23 |
+| iOS | no | |
+
+## What is compared with what
+
+- **Instructions:** encodings with LLVM; the saturating ones also with an
+  arbitrary-precision model written from the assembly text.
+- **Java library:** with a real JVM, `dvm/testdata/Ref.java`.
+- **APK certificates:** with `apksigner`'s.
+- **Everything else:** with what Linux and Android document, through the libraries
+  in `emulator/testdata`. Nothing has been compared with a physical device yet.

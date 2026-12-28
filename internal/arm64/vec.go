@@ -35,6 +35,7 @@ func decodeSIMDFP(in *inst, raw uint32) {
 		decodeFPFixed(in, raw)
 	case raw&0x5f000000 == 0x1f000000: // FP data-processing (3 source)
 		decodeFP3(in, raw)
+	case decodeSIMDSat(in, raw): // before the tables below, which leave its encodings out
 
 	// AdvSIMD scalar
 	case raw&0xdf200400 == 0x5e200400:
@@ -119,10 +120,6 @@ const (
 	sUABD   = 0b101110
 	sSABA   = 0b001111
 	sUABA   = 0b101111
-	sSQADD  = 0b000001
-	sUQADD  = 0b100001
-	sSQSUB  = 0b000101
-	sUQSUB  = 0b100101
 	sSHADD  = 0b000000
 	sUHADD  = 0b100000
 	sSHSUB  = 0b000100
@@ -179,8 +176,6 @@ func decodeSIMD3Same(in *inst, raw uint32, scalar bool) {
 			if size != 3 {
 				return
 			}
-		case sSQADD, sUQADD, sSQSUB, sUQSUB:
-			// the saturating forms exist for every lane width
 		default:
 			return
 		}
@@ -189,8 +184,7 @@ func decodeSIMD3Same(in *inst, raw uint32, scalar bool) {
 		return // 1 x 64-bit lane in a D register is unallocated
 	}
 	switch sel {
-	case sADD, sSUB, sCMGT, sCMGE, sCMHI, sCMHS, sCMTST, sCMEQ, sSSHL, sUSHL,
-		sSQADD, sUQADD, sSQSUB, sUQSUB:
+	case sADD, sSUB, sCMGT, sCMGE, sCMHI, sCMHS, sCMTST, sCMEQ, sSSHL, sUSHL:
 		// these are the only three-same integer ops with a 64-bit lane form
 	case sSMAX, sSMIN, sUMAX, sUMIN, sSABD, sUABD, sSABA, sUABA,
 		sSHADD, sUHADD, sSHSUB, sUHSUB, sSRHADD, sURHADD, sMUL, sMLA, sMLS:
@@ -333,27 +327,6 @@ func simdALU(sel uint32, a, b, dst uint64, esize int) uint64 {
 			a, b = b, a
 		}
 		return dst + a - b
-	case sSQADD:
-		if esize == 8 {
-			return satAddS64(int64(a), int64(b))
-		}
-		return satS(sxLane(a, esize)+sxLane(b, esize), n)
-	case sSQSUB:
-		if esize == 8 {
-			return satSubS64(int64(a), int64(b))
-		}
-		return satS(sxLane(a, esize)-sxLane(b, esize), n)
-	case sUQADD:
-		r := a + b
-		if r&^mask(n) != 0 || r < a {
-			return mask(n)
-		}
-		return r
-	case sUQSUB:
-		if a < b {
-			return 0
-		}
-		return a - b
 	case sSHADD:
 		return uint64((sxLane(a, esize) + sxLane(b, esize)) >> 1)
 	case sUHADD:
@@ -695,12 +668,7 @@ func decodeSIMD2Misc(in *inst, raw uint32, scalar bool) {
 		in.imm = mABS
 	case 0b101011: // NEG
 		in.imm = mNEG
-	case 0b010010, 0b110010: // XTN/SQXTN family
-		if size == 3 {
-			return
-		}
-		in.imm = uint64(sel)
-	case 0b010100, 0b110100: // SQXTN / UQXTN handled with XTN semantics
+	case 0b010010: // XTN
 		if size == 3 {
 			return
 		}
@@ -732,8 +700,6 @@ func decodeSIMD2Misc(in *inst, raw uint32, scalar bool) {
 			if size != 3 {
 				return
 			}
-		case 0b110010, 0b010100, 0b110100: // SQXTUN, SQXTN, UQXTN
-			// plain XTN (0b010010) is vector only
 		default:
 			return
 		}
@@ -749,7 +715,7 @@ func opSimd2Misc(c *CPU, i *inst) {
 	n := c.V[i.rn]
 	var out Vec
 	switch i.imm {
-	case 0b010010, 0b110010, 0b010100, 0b110100: // XTN / XTN2 / SQXTN / UQXTN
+	case 0b010010: // XTN / XTN2
 		// narrow 2*esize source lanes into esize destination lanes
 		dlanes := 8 / esize
 		if i.amt == 1 {
@@ -765,24 +731,6 @@ func opSimd2Misc(c *CPU, i *inst) {
 		}
 		for l := 0; l < dlanes; l++ {
 			v := getLane(n, esize*2, l)
-			switch i.imm {
-			case 0b110100: // UQXTN
-				if v > mask(uint(esize)*8) {
-					v = mask(uint(esize) * 8)
-				}
-			case 0b010100: // SQXTN
-				v = satS(sxLane(v, esize*2), uint(esize)*8)
-			case 0b110010: // SQXTUN: signed source, unsigned saturation
-				s := sxLane(v, esize*2)
-				switch {
-				case s < 0:
-					v = 0
-				case uint64(s) > mask(uint(esize)*8):
-					v = mask(uint(esize) * 8)
-				default:
-					v = uint64(s)
-				}
-			}
 			setLane(&out, esize, base+l, v)
 		}
 		c.V[i.rd] = out

@@ -1,0 +1,431 @@
+package dvm
+
+import (
+	"bytes"
+	"encoding/asn1"
+	"encoding/hex"
+	"path"
+	"strconv"
+	"strings"
+)
+
+// The Android framework, as far as it can be answered from what is known: the APK
+// (dvm.App) and the system properties. Anything that identifies a device or a user
+// (android_id, IMEI, accounts) is left to the Jni handler.
+
+// android is the payload of the framework objects that have no state.
+type android string
+
+func (a android) javaKind() string { return string(a) }
+
+// Application returns the app's Context, to pass to a native method.
+func (vm *VM) Application() *Object {
+	if vm.application == nil {
+		vm.application = vm.object("android/app/Application", android("Context"))
+	}
+	return vm.application
+}
+
+func (vm *VM) classLoader() *Object {
+	if vm.loader == nil {
+		vm.loader = vm.object("dalvik/system/PathClassLoader", android("ClassLoader"))
+	}
+	return vm.loader
+}
+
+var contextClasses = map[string]bool{"android/content/Context": true, "android/content/ContextWrapper": true, "android/app/Application": true,
+	"android/app/Activity": true, "android/app/Service": true, "android/view/ContextThemeWrapper": true}
+
+// isContext reports whether an object the host made without a payload is a
+// Context, going by its class and that of the method.
+func isContext(o *Object, methodClass string) bool {
+	if o.Value != nil {
+		return false
+	}
+	if contextClasses[methodClass] {
+		return true
+	}
+	for c, n := o.Class, 0; c != nil && n < 64; c, n = c.Super, n+1 {
+		if contextClasses[c.Name] {
+			return true
+		}
+	}
+	return false
+}
+
+// File is the payload of a java.io.File: its path.
+type File string
+
+func (File) javaKind() string { return "File" }
+
+// Signature is the payload of an android.content.pm.Signature: a certificate.
+type Signature []byte
+
+func (Signature) javaKind() string { return "Signature" }
+
+type certificate []byte
+
+func (certificate) javaKind() string { return "Certificate" }
+
+var systemServices = map[string]string{"phone": "android/telephony/TelephonyManager", "wifi": "android/net/wifi/WifiManager",
+	"connectivity": "android/net/ConnectivityManager", "accessibility": "android/view/accessibility/AccessibilityManager",
+	"keyguard": "android/app/KeyguardManager", "activity": "android/app/ActivityManager", "location": "android/location/LocationManager",
+	"window": "android/view/WindowManager", "sensor": "android/hardware/SensorManager", "uimode": "android/app/UiModeManager",
+	"display": "android/hardware/display/DisplayManager", "audio": "android/media/AudioManager", "power": "android/os/PowerManager",
+	"batterymanager": "android/os/BatteryManager", "clipboard": "android/content/ClipboardManager", "input_method": "android/view/inputmethod/InputMethodManager",
+	"notification": "android/app/NotificationManager", "storage": "android/os/storage/StorageManager", "bluetooth": "android/bluetooth/BluetoothManager"}
+
+var buildProperties = map[string]string{"BOARD": "ro.product.board", "BOOTLOADER": "ro.bootloader", "BRAND": "ro.product.brand",
+	"CPU_ABI": "ro.product.cpu.abi", "DEVICE": "ro.product.device", "DISPLAY": "ro.build.display.id", "FINGERPRINT": "ro.build.fingerprint",
+	"HARDWARE": "ro.hardware", "HOST": "ro.build.host", "ID": "ro.build.id", "MANUFACTURER": "ro.product.manufacturer",
+	"MODEL": "ro.product.model", "PRODUCT": "ro.product.name", "SERIAL": "ro.serialno", "TAGS": "ro.build.tags", "TYPE": "ro.build.type",
+	"USER": "ro.build.user"}
+
+var versionProperties = map[string]string{"RELEASE": "ro.build.version.release", "INCREMENTAL": "ro.build.version.incremental",
+	"CODENAME": "ro.build.version.codename", "SECURITY_PATCH": "ro.build.version.security_patch", "BASE_OS": "ro.build.version.base_os"}
+
+var intConstants = map[string]int32{
+	"android/content/pm/PackageManager->GET_ACTIVITIES": 1, "android/content/pm/PackageManager->GET_META_DATA": 128,
+	"android/content/pm/PackageManager->GET_PERMISSIONS": 4096, "android/content/pm/PackageManager->GET_SIGNATURES": 64,
+	"android/content/pm/PackageManager->GET_SIGNING_CERTIFICATES": 0x08000000,
+	"android/content/pm/PackageManager->PERMISSION_GRANTED":       0, "android/content/pm/PackageManager->PERMISSION_DENIED": -1,
+	"android/content/pm/ApplicationInfo->FLAG_DEBUGGABLE": 2, "android/content/Context->MODE_PRIVATE": 0,
+	"android/util/Base64->DEFAULT": 0, "android/util/Base64->NO_PADDING": b64NoPadding, "android/util/Base64->NO_WRAP": b64NoWrap,
+	"android/util/Base64->CRLF": b64CRLF, "android/util/Base64->URL_SAFE": b64URL,
+	"javax/crypto/Cipher->ENCRYPT_MODE": 1, "javax/crypto/Cipher->DECRYPT_MODE": 2,
+	"java/lang/Integer->MAX_VALUE": 1<<31 - 1, "java/lang/Integer->MIN_VALUE": -1 << 31,
+}
+
+// JavaField answers a field of the Java library, static if obj is nil. The result
+// is as CallJava's.
+func (vm *VM) JavaField(obj *Object, sig string) (any, bool) {
+	class, rest, _ := strings.Cut(sig, "->")
+	name, typ, _ := strings.Cut(rest, ":")
+	if obj != nil {
+		if o, ok := obj.Value.(interface {
+			javaField(vm *VM, name, typ string) (any, bool)
+		}); ok {
+			return o.javaField(vm, name, typ)
+		}
+		return nil, false
+	}
+	property := func(key string) (any, bool) {
+		if vm.host.Property != nil {
+			if v, ok := vm.host.Property(key); ok {
+				return vm.str(v), true
+			}
+		}
+		return nil, false
+	}
+	switch class {
+	case "android/os/Build":
+		if key := buildProperties[name]; key != "" {
+			return property(key)
+		}
+		if name == "SUPPORTED_ABIS" || name == "SUPPORTED_64_BIT_ABIS" {
+			list := vm.property("ro.product.cpu.abilist"+map[bool]string{true: "64"}[name != "SUPPORTED_ABIS"], "arm64-v8a")
+			return vm.stringArray(strings.Split(list, ",")), true
+		}
+	case "android/os/Build$VERSION":
+		if key := versionProperties[name]; key != "" {
+			return property(key)
+		}
+		if name == "SDK_INT" || name == "SDK" {
+			v := vm.property("ro.build.version.sdk", "")
+			if name == "SDK" {
+				return property("ro.build.version.sdk")
+			}
+			n, err := strconv.Atoi(v)
+			return int32(n), err == nil
+		}
+	case "android/content/Context":
+		if s, ok := strings.CutSuffix(name, "_SERVICE"); ok {
+			key := map[string]string{"TELEPHONY": "phone", "UI_MODE": "uimode", "BATTERY": "batterymanager"}[s]
+			if key == "" {
+				key = strings.ToLower(s)
+			}
+			if systemServices[key] != "" {
+				return vm.str(key), true
+			}
+		}
+	case "java/nio/charset/StandardCharsets":
+		cs := strings.ReplaceAll(name, "_", "-")
+		if _, ok := encodeCharset(cs, ""); ok {
+			return vm.object("java/nio/charset/Charset", Charset(cs)), true
+		}
+	case "java/io/File":
+		switch name {
+		case "separator":
+			return vm.str("/"), true
+		case "separatorChar":
+			return uint16('/'), true
+		}
+	case "java/util/Locale":
+		if l, ok := map[string]Locale{"US": {"en", "US"}, "ENGLISH": {"en", ""}, "ROOT": {}, "UK": {"en", "GB"}, "CHINA": {"zh", "CN"}}[name]; ok {
+			return vm.object("java/util/Locale", l), true
+		}
+	}
+	if p := primitiveOf[strings.TrimPrefix(class, "java/lang/")]; p != "" {
+		switch name {
+		case "TYPE":
+			return vm.classObject(vm.ResolveClass(p)), true
+		case "TRUE", "FALSE":
+			return vm.object(class, name == "TRUE"), true
+		}
+	}
+	if v, ok := intConstants[class+"->"+name]; ok && typ == "I" {
+		return v, true
+	}
+	return nil, false
+}
+
+type packageInfo struct{ flags int }
+
+func (packageInfo) javaKind() string { return "PackageInfo" }
+
+func (p packageInfo) javaField(vm *VM, name, _ string) (any, bool) {
+	a := &vm.app
+	switch name {
+	case "packageName":
+		return vm.str(a.PackageName), a.PackageName != ""
+	case "versionName":
+		return vm.str(a.VersionName), a.VersionName != ""
+	case "versionCode":
+		return a.VersionCode, a.VersionCode != 0
+	case "signatures":
+		if p.flags&64 == 0 {
+			return nil, true
+		}
+		return vm.signatures(), len(a.Signatures) > 0
+	case "signingInfo":
+		if p.flags&0x08000000 == 0 {
+			return nil, true
+		}
+		return vm.object("android/content/pm/SigningInfo", android("SigningInfo")), len(a.Signatures) > 0
+	case "applicationInfo":
+		return vm.object("android/content/pm/ApplicationInfo", applicationInfo{}), a.PackageName != ""
+	}
+	return nil, false
+}
+
+type applicationInfo struct{}
+
+func (applicationInfo) javaKind() string { return "ApplicationInfo" }
+
+func (applicationInfo) javaField(vm *VM, name, _ string) (any, bool) {
+	a := &vm.app
+	known := a.PackageName != ""
+	switch name {
+	case "packageName", "processName":
+		return vm.str(a.PackageName), known
+	case "sourceDir", "publicSourceDir":
+		return vm.str(a.installDir() + "/base.apk"), known
+	case "nativeLibraryDir":
+		return vm.str(a.installDir() + "/lib/arm64"), known
+	case "dataDir":
+		return vm.str(a.dataDir()), known
+	case "targetSdkVersion":
+		return a.TargetSDK, a.TargetSDK != 0
+	case "minSdkVersion":
+		return a.MinSDK, a.MinSDK != 0
+	case "uid":
+		return int32(10000), true
+	case "flags":
+		if a.Debuggable {
+			return int32(2), true
+		}
+		return int32(0), a.APKPath != ""
+	}
+	return nil, false
+}
+
+func (vm *VM) signatures() *Object {
+	items := make([]*Object, len(vm.app.Signatures))
+	for i, s := range vm.app.Signatures {
+		items[i] = vm.object("android/content/pm/Signature", Signature(s))
+	}
+	return vm.object("[Landroid/content/pm/Signature;", items)
+}
+
+func init() {
+	const S = "Ljava/lang/String;"
+	// app makes a function that has an answer only if the package is known.
+	app := func(f func(c *call, a *App) any) javaFunc {
+		return func(c *call) any {
+			if c.vm.app.PackageName == "" {
+				c.unknown = true
+				return nil
+			}
+			return f(c, &c.vm.app)
+		}
+	}
+	file := func(vm *VM, p string) *Object { return vm.object("java/io/File", File(p)) }
+	application := func(c *call) any { return c.vm.Application() }
+	appInfo := app(func(c *call, _ *App) any { return c.vm.object("android/content/pm/ApplicationInfo", applicationInfo{}) })
+	apkPath := app(func(c *call, a *App) any { return c.vm.str(a.installDir() + "/base.apk") })
+	packageName := app(func(c *call, a *App) any { return c.vm.str(a.PackageName) })
+
+	defineStatic("android/app/ActivityThread", map[string]javaFunc{
+		"currentApplication()Landroid/app/Application;": application,
+		"currentPackageName()" + S:                      packageName,
+		"currentProcessName()" + S:                      packageName,
+		"currentActivityThread()Landroid/app/ActivityThread;": func(c *call) any {
+			return c.vm.object("android/app/ActivityThread", android("ActivityThread"))
+		},
+	})
+	define("ActivityThread", map[string]javaFunc{
+		"getApplication()Landroid/app/Application;":   application,
+		"getSystemContext()Landroid/app/ContextImpl;": application,
+	})
+	define("Context", map[string]javaFunc{
+		"getPackageName()" + S:                                     packageName,
+		"getApplicationContext()Landroid/content/Context;":         application,
+		"getBaseContext()Landroid/content/Context;":                application,
+		"getApplicationInfo()Landroid/content/pm/ApplicationInfo;": appInfo,
+		"getPackageCodePath()" + S:                                 apkPath,
+		"getPackageResourcePath()" + S:                             apkPath,
+		"getClassLoader()Ljava/lang/ClassLoader;":                  func(c *call) any { return c.vm.classLoader() },
+		"getPackageManager()Landroid/content/pm/PackageManager;": func(c *call) any {
+			return c.vm.object("android/content/pm/PackageManager", android("PackageManager"))
+		},
+		"getContentResolver()Landroid/content/ContentResolver;": func(c *call) any {
+			return c.vm.object("android/content/ContentResolver", android("ContentResolver"))
+		},
+		"getAssets()Landroid/content/res/AssetManager;": func(c *call) any { return c.vm.AssetManager() },
+		"getFilesDir()Ljava/io/File;":                   app(func(c *call, a *App) any { return file(c.vm, a.dataDir()+"/files") }),
+		"getCacheDir()Ljava/io/File;":                   app(func(c *call, a *App) any { return file(c.vm, a.dataDir()+"/cache") }),
+		"getDataDir()Ljava/io/File;":                    app(func(c *call, a *App) any { return file(c.vm, a.dataDir()) }),
+		"getSystemService(" + S + ")Ljava/lang/Object;": func(c *call) any {
+			class := systemServices[c.str(0)]
+			c.unknown = c.unknown || class == ""
+			return c.vm.object(class, nil)
+		},
+	})
+	own := func(c *call, result func() any) any { // about this app, or not known
+		name := c.str(0)
+		if c.vm.app.PackageName == "" || name != c.vm.app.PackageName {
+			c.unknown = true
+			return nil
+		}
+		return result()
+	}
+	define("PackageManager", map[string]javaFunc{
+		"getPackageInfo(" + S + "I)Landroid/content/pm/PackageInfo;": func(c *call) any {
+			return own(c, func() any { return c.vm.object("android/content/pm/PackageInfo", packageInfo{c.int(1)}) })
+		},
+		"getApplicationInfo(" + S + "I)Landroid/content/pm/ApplicationInfo;": func(c *call) any {
+			return own(c, func() any { return appInfo(c) })
+		},
+	})
+	signers := func(c *call) any { return c.vm.signatures() }
+	define("SigningInfo", map[string]javaFunc{
+		"getApkContentsSigners()[Landroid/content/pm/Signature;":        signers,
+		"getSigningCertificateHistory()[Landroid/content/pm/Signature;": signers,
+		"hasMultipleSigners()Z": func(c *call) any { return len(c.vm.app.Signatures) > 1 },
+	})
+	sig := func(c *call) []byte { return c.recv.Value.(Signature) }
+	define("Signature", map[string]javaFunc{
+		"toByteArray()[B":     func(c *call) any { return c.vm.byteArray(bytes.Clone(sig(c))) },
+		"toCharsString()" + S: func(c *call) any { return c.vm.str(hex.EncodeToString(sig(c))) },
+		"hashCode()I": func(c *call) any {
+			h := int32(1)
+			for _, b := range sig(c) {
+				h = 31*h + int32(int8(b))
+			}
+			return h
+		},
+	})
+	statics["java/security/cert/CertificateFactory->getInstance("+S+")Ljava/security/cert/CertificateFactory;"] = func(c *call) any {
+		if name := strings.ToUpper(c.str(0)); name != "X.509" && name != "X509" {
+			c.unknown = true
+		}
+		return c.vm.object("java/security/cert/CertificateFactory", android("CertificateFactory"))
+	}
+	define("CertificateFactory", map[string]javaFunc{
+		"generateCertificate(Ljava/io/InputStream;)Ljava/security/cert/Certificate;": func(c *call) any {
+			o := c.obj(0)
+			if o == nil {
+				c.null = true
+				return nil
+			}
+			in, ok := o.Value.(*Buffer)
+			if !ok {
+				c.unknown = true
+				return nil
+			}
+			var cert asn1.RawValue
+			rest, err := asn1.Unmarshal(in.data[in.at:], &cert)
+			if err != nil {
+				c.vm.Throw("java/security/cert/CertificateException", err.Error())
+				return nil
+			}
+			in.at = len(in.data) - len(rest)
+			return c.vm.object("java/security/cert/X509Certificate", certificate(cert.FullBytes))
+		},
+	})
+	methods["Certificate.getEncoded()[B"] = func(c *call) any {
+		return c.vm.byteArray(bytes.Clone(c.recv.Value.(certificate)))
+	}
+	methods["AssetManager.open("+S+")Ljava/io/InputStream;"] = func(c *call) any {
+		name := c.str(0)
+		if c.threw() || c.vm.app.APKPath == "" {
+			c.unknown = true
+			return nil
+		}
+		b, err := c.vm.OpenAsset(name)
+		if err != nil {
+			c.vm.Throw("java/io/FileNotFoundException", name)
+			return nil
+		}
+		return NewInputStream(c.vm, b)
+	}
+
+	property := func(c *call, def string) any { return c.vm.property(c.str(0), def) }
+	defineStatic("android/os/SystemProperties", map[string]javaFunc{
+		"get(" + S + ")" + S:     func(c *call) any { return c.vm.str(property(c, "").(string)) },
+		"get(" + S + S + ")" + S: func(c *call) any { return c.vm.str(property(c, c.str(1)).(string)) },
+		"getInt(" + S + "I)I": func(c *call) any {
+			if n, err := strconv.ParseInt(property(c, "").(string), 0, 32); err == nil {
+				return int32(n)
+			}
+			return int32(c.int(1))
+		},
+	})
+	defineStatic("android/os/Debug", map[string]javaFunc{"isDebuggerConnected()Z": func(*call) any { return false }})
+	defineStatic("android/os/Process", map[string]javaFunc{"myUid()I": func(*call) any { return int32(10000) }})
+
+	defineStatic("java/io/File", map[string]javaFunc{
+		"<init>(" + S + ")V":     func(c *call) any { return File(c.str(0)) },
+		"<init>(" + S + S + ")V": func(c *call) any { return File(path.Join(c.str(0), c.str(1))) },
+		"<init>(Ljava/io/File;" + S + ")V": func(c *call) any {
+			o := c.obj(0)
+			if o == nil {
+				return File(c.str(1))
+			}
+			dir, ok := o.Value.(File)
+			c.unknown = !ok
+			return File(path.Join(string(dir), c.str(1)))
+		},
+	})
+	fpath := func(c *call) string { return string(c.recv.Value.(File)) }
+	define("File", map[string]javaFunc{
+		"getPath()" + S:         func(c *call) any { return c.vm.str(fpath(c)) },
+		"getAbsolutePath()" + S: func(c *call) any { return c.vm.str(path.Join("/", fpath(c))) },
+		"getName()" + S:         func(c *call) any { return c.vm.str(fpath(c)[strings.LastIndexByte(fpath(c), '/')+1:]) },
+		"exists()Z": func(c *call) any {
+			if c.vm.host.Exists == nil {
+				c.unknown = true
+				return nil
+			}
+			return c.vm.host.Exists(path.Join("/", fpath(c)))
+		},
+	})
+}
+
+// AssetManager returns the app's android.content.res.AssetManager.
+func (vm *VM) AssetManager() *Object {
+	if vm.assets == nil {
+		vm.assets = vm.object("android/content/res/AssetManager", android("AssetManager"))
+	}
+	return vm.assets
+}

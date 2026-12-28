@@ -28,12 +28,13 @@ import (
 
 const (
 	fiberStackSize = 0x100000 // 1 MiB guest stack per fiber
-	fiberTLSSize   = 0x004000 // 16 KiB isolated TLS + pthread_internal_t per fiber
-	fiberSliceCap  = 20000    // serviced syscalls per slice before preemption
-	fiberSliceInsn = 2000000  // instructions per slice, on engines that can count them
-	fiberMaxSlices = 80       // slices per fiber and RunThreads call (bounds daemon loops)
-	schedMaxRounds = 100000   // safety bound on scheduler rounds
-	maxStuckWaits  = 64       // waits nothing can end that one call gets away with
+	maxFiberStack  = 64 << 20
+	fiberTLSSize   = tlsSize // slots, pthread_internal_t and the libraries' TLS
+	fiberSliceCap  = 20000   // serviced syscalls per slice before preemption
+	fiberSliceInsn = 2000000 // instructions per slice, on engines that can count them
+	fiberMaxSlices = 80      // slices per fiber and RunThreads call (bounds daemon loops)
+	schedMaxRounds = 100000  // safety bound on scheduler rounds
+	maxStuckWaits  = 64      // waits nothing can end that one call gets away with
 
 	// sliceTime is how far the virtual clock moves per slice. It only has to be
 	// positive: a wait with a timeout must end even while another fiber stays
@@ -42,6 +43,8 @@ const (
 
 	// Offsets in bionic's pthread_internal_t (sdk23, LP64).
 	pthreadTidOff    = 0x10
+	pthreadAttrOff   = 0x18 // pthread_attr_t: flags, stack_base, stack_size, guard_size, ...
+	pthreadAttrSize  = 56
 	pthreadReturnOff = 0x70 // return_value, stored by pthread_exit
 
 	noTimeout = time.Duration(-1)
@@ -83,6 +86,8 @@ const (
 
 	futexOpWait        = 0
 	futexOpWake        = 1
+	futexOpRequeue     = 3
+	futexOpCmpRequeue  = 4
 	futexOpWakeOp      = 5
 	futexOpWaitBitset  = 9
 	futexOpWakeBitset  = 10
@@ -94,6 +99,7 @@ const (
 	retEINTR     = ^uint64(4 - 1)
 	retEAGAIN    = ^uint64(11 - 1)
 	retEFAULT    = ^uint64(14 - 1)
+	retENOSYS    = ^uint64(38 - 1)
 	retETIMEDOUT = ^uint64(110 - 1)
 )
 
@@ -105,13 +111,15 @@ type fiber struct {
 	arg      uint64    // its argument
 	sp       uint64    // dedicated stack top
 	stack    uint64    // base of the stack mapping (0 once released)
-	tls      uint64    // dedicated bionic TLS block (0 once released)
+	tls      uint64    // its block (tls.go), 0 once released
+	detached bool      // nobody will join it
 	started  bool      // false until first run
 	ctx      *savedCPU // saved full CPU context while suspended
 	state    fiberState
 	waitAddr uint64        // fsWaiting: futex uaddr
 	timed    bool          // fsWaiting, fsPolling: the wait has a deadline
 	poll     func() bool   // fsPolling: something is ready
+	expires  time.Duration // fsPolling: when the call gives up (noTimeout: never)
 	deadline time.Duration // fsWaiting and fsPolling (timed), fsSleeping: on Emulator.schedNow's clock
 	joining  *fiber        // fsJoining
 	slices   int           // slices used in the current RunThreads call
@@ -219,29 +227,103 @@ type hostWaiter struct {
 }
 
 // newFiber registers a pthread_create'd start routine as a runnable fiber with
-// its own stack and isolated bionic TLS block.
-func (e *Emulator) newFiber(routine, arg uint64) *fiber {
+// its own stack and isolated bionic TLS block. attr is a pthread_attr_t, or 0.
+func (e *Emulator) newFiber(routine, arg, attr uint64) *fiber {
 	e.nextFiberID++
-	base := e.Alloc(fiberStackSize, emu.ProtRead|emu.ProtWrite)
+	at := make([]byte, pthreadAttrSize)
+	if attr != 0 {
+		if b, err := e.be.MemRead(attr, pthreadAttrSize); err == nil {
+			copy(at, b)
+		}
+	}
+	le := binary.LittleEndian
+	size := uint64(fiberStackSize)
+	if want := (le.Uint64(at[16:]) + 0xfff) &^ 0xfff; want > size {
+		size = min(want, maxFiberStack)
+	}
+	base := e.Alloc(size, emu.ProtRead|emu.ProtWrite)
 	tls := e.Alloc(fiberTLSSize, emu.ProtRead|emu.ProtWrite)
-	// Populate bionic TLS slots: slot[0] = self, slot[1] = pthread_internal_t*.
-	_ = putU64(e.be, tls+0*8, tls)
-	_ = putU64(e.be, tls+1*8, tls+0x1000)
 	tid := e.kctx.Pid + e.nextFiberID
-	_ = e.WriteU32(tls+0x1000+pthreadTidOff, uint32(tid))
+	e.initThread(tls, tid)
+	le.PutUint64(at[8:], base) // pthread_getattr_np reports these
+	le.PutUint64(at[16:], size)
+	_ = e.be.MemWrite(tls+pthreadAttrOff, at)
+	e.kctx.InheritSigMask(tid)
+	for _, m := range e.modules {
+		e.initTLS(m, tls)
+	}
 
 	f := &fiber{
-		id:      e.nextFiberID,
-		tid:     tid,
-		routine: routine,
-		arg:     arg,
-		sp:      base + fiberStackSize - 0x200, // 16-aligned, headroom
-		stack:   base,
-		tls:     tls,
-		state:   fsRunnable,
+		id:       e.nextFiberID,
+		tid:      tid,
+		routine:  routine,
+		arg:      arg,
+		sp:       base + size - 0x200, // 16-aligned, headroom
+		stack:    base,
+		tls:      tls,
+		detached: le.Uint32(at)&1 != 0,
+		state:    fsRunnable,
 	}
 	e.fibers = append(e.fibers, f)
+	e.listThread(f.handle())
 	return f
+}
+
+// afterStartRoutine finds where libc's __pthread_start goes on when the start
+// routine returns: it passes the result to pthread_exit. Without the symbol,
+// pthread_exit itself does, or else the sentinel, which skips the destructors.
+func (e *Emulator) afterStartRoutine(libc *Module) uint64 {
+	for _, s := range libc.Img.AddrSyms {
+		if s.Name != "_ZL15__pthread_startPv" {
+			continue
+		}
+		for at := libc.Base + s.Offset; at < libc.Base+s.Offset+s.Size; at += 4 {
+			if op, ok := e.insnAt(at); ok && op&0xfffffc1f == 0xd63f0000 { // BLR
+				return at + 4
+			}
+		}
+	}
+	if exit, ok := e.syms["pthread_exit"]; ok {
+		return exit
+	}
+	return sentinel
+}
+
+// handle is the thread's pthread_t: as in bionic, its pthread_internal_t, which
+// pthread_self returns and libc's functions look into.
+func (f *fiber) handle() uint64 { return f.tls }
+
+// Libc's list of threads, linked through next and prev at the start of each
+// pthread_internal_t. raise, pthread_kill and whatever else takes a pthread_t
+// look it up there. Its head is a local symbol: with a stripped libc there is no
+// list, and those functions fail.
+func (e *Emulator) listThread(t uint64) {
+	if e.threadList == 0 {
+		return
+	}
+	next, _ := e.ReadU64(e.threadList)
+	_ = e.WriteU64(t, next)
+	_ = e.WriteU64(t+8, 0)
+	if next != 0 {
+		_ = e.WriteU64(next+8, t)
+	}
+	_ = e.WriteU64(e.threadList, t)
+}
+
+func (e *Emulator) unlistThread(t uint64) {
+	if e.threadList == 0 {
+		return
+	}
+	next, _ := e.ReadU64(t)
+	prev, _ := e.ReadU64(t + 8)
+	if next != 0 {
+		_ = e.WriteU64(next+8, prev)
+	}
+	if prev != 0 {
+		_ = e.WriteU64(prev, next)
+	} else if head, _ := e.ReadU64(e.threadList); head == t {
+		_ = e.WriteU64(e.threadList, next)
+	}
 }
 
 // PendingThreads reports how many fibers are not yet finished.
@@ -350,6 +432,7 @@ func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) 
 			}
 			err := e.runFiberSlice(f)
 			e.schedNow += sliceTime
+			e.ranFor += sliceTime
 			ran++
 			progressed = true
 			if err != nil {
@@ -363,6 +446,7 @@ func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) 
 			return schedReady, ran, nil
 		}
 		if expired() {
+			e.advance(0)
 			return schedTimedOut, ran, nil
 		}
 		if progressed {
@@ -371,13 +455,13 @@ func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) 
 		// Everyone is waiting: skip to the next deadline.
 		next, ok := e.nextDeadline(o.budget)
 		if o.timeout >= 0 && (!ok || next > start+o.timeout) {
-			e.schedNow = start + o.timeout
+			e.advance(start + o.timeout - e.schedNow)
 			return schedTimedOut, ran, nil
 		}
 		if !ok {
 			return schedIdle, ran, nil
 		}
-		e.schedNow = next
+		e.advance(next - e.schedNow)
 	}
 	return schedExhausted, ran, nil
 }
@@ -399,14 +483,10 @@ func (e *Emulator) nextDeadline(budget int) (at time.Duration, ok bool) {
 	return at, ok
 }
 
-// fiberHandle is the pthread_t handed to the guest for fiber id. The id goes
-// in the low half on its own: OR-ing it into 0x7300 made id 256 collide with
-// the tag bits, so the 257th thread got the first one's handle.
-func fiberHandle(id int) uint64 { return 0x7300<<32 | uint64(uint32(id)) }
-
-// finishFiber marks f done and gives back its stack and TLS mappings. Without
-// this every pthread_create on a long-lived emulator kept 1 MiB of guest
-// address space for good.
+// finishFiber marks f done and gives back its stack. Without this every
+// pthread_create on a long-lived emulator kept 1 MiB of guest address space for
+// good. The TLS block stays, because its address is the pthread_t, until the
+// thread is joined.
 func (e *Emulator) finishFiber(f *fiber) {
 	f.state = fsDone
 	f.ctx.release()
@@ -419,14 +499,19 @@ func (e *Emulator) finishFiber(f *fiber) {
 		e.Free(f.stack)
 		f.stack = 0
 	}
-	if f.tls != 0 {
-		e.Free(f.tls)
-		f.tls = 0
+	if f.detached {
+		e.forgetFiber(f)
 	}
 }
 
-// forgetFiber drops a finished fiber from the table once it has been joined.
+// forgetFiber drops a finished fiber once it has been joined, or if it is
+// detached.
 func (e *Emulator) forgetFiber(f *fiber) {
+	if f.tls != 0 {
+		e.unlistThread(f.handle())
+		e.Free(f.tls)
+		f.tls = 0
+	}
 	if i := slices.Index(e.fibers, f); i >= 0 {
 		e.fibers = slices.Delete(e.fibers, i, i+1)
 	}
@@ -434,7 +519,7 @@ func (e *Emulator) forgetFiber(f *fiber) {
 
 func (e *Emulator) fiberByHandle(h uint64) *fiber {
 	for _, f := range e.fibers {
-		if fiberHandle(f.id) == h {
+		if f.tls != 0 && f.handle() == h {
 			return f
 		}
 	}
@@ -447,9 +532,11 @@ func (e *Emulator) loadFiber(f *fiber) (pc uint64, err error) {
 		if err := e.be.RegWrite(emu.RegSP, f.sp); err != nil {
 			return 0, err
 		}
-		_ = e.be.RegWrite(emu.RegTPIDR_EL0, f.tls)
+		_ = e.be.RegWrite(emu.RegTPIDR_EL0, f.tls+tlsSlotsOff)
 		_ = e.be.RegWrite(emu.RegX0, f.arg)
-		_ = e.be.RegWrite(emu.RegLR, sentinel)
+		// Returning from the start routine is calling pthread_exit, which runs the
+		// destructors of thread-local data.
+		_ = e.be.RegWrite(emu.RegLR, e.threadExit)
 		f.started = true
 		return f.routine, nil
 	}
@@ -504,7 +591,7 @@ func (e *Emulator) runFiberSlice(f *fiber) error {
 		return lost("fault", err)
 	}
 	if e.slice.yield == yieldExit {
-		f.ret, _ = e.ReadU64(f.tls + 0x1000 + pthreadReturnOff)
+		f.ret, _ = e.ReadU64(f.tls + pthreadReturnOff)
 		e.finishFiber(f)
 		return nil
 	}
@@ -543,9 +630,7 @@ func (e *Emulator) runFiberSlice(f *fiber) error {
 	case yieldJoin:
 		f.state, f.joining = fsJoining, s.join
 	case yieldPoll:
-		if f.poll == nil { // a repeated call keeps its deadline
-			f.timed, f.deadline = s.wait >= 0, e.schedNow+s.wait
-		}
+		f.timed, f.deadline = s.wait >= 0, e.schedNow+s.wait // to look again; expires is the end
 		f.state, f.poll = fsPolling, s.poll
 	default:
 		f.state = fsRunnable
@@ -587,8 +672,7 @@ func (e *Emulator) blockOn(b emu.Backend, what string, timeout time.Duration, re
 // pause is a sleep (or, for d == 0, a yield) of a thread that cannot be
 // suspended: every other thread that is runnable by the end of it gets a slice.
 func (e *Emulator) pause(b emu.Backend, d time.Duration) {
-	e.schedNow += d
-	e.kctx.AdvanceClock(d)
+	e.advance(d)
 	if !slices.ContainsFunc(e.fibers, func(f *fiber) bool { return f.ready(e.schedNow) }) {
 		return
 	}
@@ -618,6 +702,55 @@ func (e *Emulator) wakeFutex(uaddr uint64, maxWake uint64) int {
 	return int(n)
 }
 
+// requeueFutex makes up to n of the threads waiting on from wait on to instead.
+func (e *Emulator) requeueFutex(from, to, n uint64) int {
+	moved := uint64(0)
+	for _, w := range e.hostWaiters {
+		if moved < n && w.addr == from && !w.woken {
+			w.addr = to
+			moved++
+		}
+	}
+	for _, f := range e.fibers {
+		if moved < n && f.state == fsWaiting && f.waitAddr == from {
+			f.waitAddr = to
+			moved++
+		}
+	}
+	return int(moved)
+}
+
+// futexWakeOp services FUTEX_WAKE_OP: change *b, wake waiters on a, and those on b
+// too if its old value passes the test. Both come encoded in op.
+func (e *Emulator) futexWakeOp(a, b, wakeA, wakeB uint64, op uint32) uint64 {
+	old, err := e.ReadU32(b)
+	if err != nil {
+		return retEFAULT
+	}
+	arg, cmp := uint32(int32(op<<8)>>20), uint32(int32(op<<20)>>20)
+	if op>>31 != 0 {
+		arg = 1 << (arg & 31)
+	}
+	v := arg
+	switch op >> 28 & 7 {
+	case 1:
+		v = old + arg
+	case 2:
+		v = old | arg
+	case 3:
+		v = old &^ arg
+	case 4:
+		v = old ^ arg
+	}
+	_ = e.WriteU32(b, v)
+	n := e.wakeFutex(a, wakeA)
+	x, y := int32(old), int32(cmp)
+	if [16]bool{x == y, x != y, x < y, x <= y, x > y, x >= y}[op>>24&15] {
+		n += e.wakeFutex(b, wakeB)
+	}
+	return uint64(n)
+}
+
 // futexWait services FUTEX_WAIT / FUTEX_WAIT_BITSET and returns the value for
 // X0. ok is false when the thread was suspended or the call is being stopped.
 func (e *Emulator) futexWait(b emu.Backend, uaddr uint64, val uint32, timeout time.Duration) (ret uint64, ok bool) {
@@ -640,7 +773,6 @@ func (e *Emulator) futexWait(b emu.Backend, uaddr uint64, val uint32, timeout ti
 
 	w := &hostWaiter{addr: uaddr}
 	e.hostWaiters = append(e.hostWaiters, w)
-	before := e.schedNow
 	res := e.blockOn(b, fmt.Sprintf("on futex 0x%x", uaddr), timeout, func() bool { return w.woken })
 	e.hostWaiters = slices.DeleteFunc(e.hostWaiters, func(x *hostWaiter) bool { return x == w })
 	switch res {
@@ -649,7 +781,6 @@ func (e *Emulator) futexWait(b emu.Backend, uaddr uint64, val uint32, timeout ti
 		return 0, true
 	case schedTimedOut:
 		e.stuckWaits = 0
-		e.kctx.AdvanceClock(e.schedNow - before)
 		return retETIMEDOUT, true
 	case schedIdle:
 		// Nobody is left who could wake this thread: on a device it would hang.
@@ -690,58 +821,117 @@ func (e *Emulator) untilGuestTime(clock int32, abs time.Duration) time.Duration 
 	return max(0, abs-now)
 }
 
-// handlePoll services ppoll, pselect6 and epoll_pwait, which wait for another
-// thread to write to a pipe or an eventfd. It returns false to leave an answer
-// that is available now to the kernel layer.
-func (e *Emulator) handlePoll(b emu.Backend, num uint64) bool {
+// handleWait services the calls that wait for a file, a timer or a signal (see
+// kernel.WaitFor). It returns false once there is an answer, or no more time, and
+// leaves giving it to the kernel layer.
+func (e *Emulator) handleWait(b emu.Backend, num uint64) bool {
 	var a [6]uint64
 	for i := range a {
 		a[i], _ = b.RegRead(emu.RegX0 + emu.Reg(i))
 	}
-	ready := func() bool { _, again := e.kctx.Poll(num, a); return !again }
-	timeout := e.kctx.PollTimeout(num, a)
-	if timeout == 0 || ready() {
-		if e.canSuspend() {
-			e.slice.fiber.poll = nil
-		}
-		return false
-	}
-	timeout = min(timeout, maxWait)
+	w, blocks := e.kctx.WaitFor(num, a)
+	var f *fiber
 	if e.canSuspend() {
-		if f := e.slice.fiber; f.poll != nil && f.timed && f.deadline <= e.schedNow {
-			f.poll = nil // repeated because its time ran out
+		f = e.slice.fiber
+	}
+	// settled ends the wait if it is over.
+	settled := func() (over, handled bool) {
+		state := kernel.WaitReady
+		if blocks {
+			state = w.State()
+		}
+		if state == kernel.WaitMore {
+			return false, false
+		}
+		if f != nil {
+			f.poll = nil
+		}
+		e.stuckWaits = 0
+		if state == kernel.WaitInterrupted {
+			_ = b.RegWrite(emu.RegX0, retEINTR)
+			return true, true
+		}
+		return true, false
+	}
+	if over, handled := settled(); over {
+		return handled
+	}
+	expires := noTimeout
+	switch {
+	case f != nil && f.poll != nil: // the call is being repeated
+		expires = f.expires
+	case w.Timeout >= 0:
+		expires = e.schedNow + min(w.Timeout, maxWait)
+	}
+	// left is how long to wait before looking again.
+	left := func() time.Duration {
+		d := noTimeout
+		if expires != noTimeout {
+			d = max(0, expires-e.schedNow)
+		}
+		if t := w.NextTimer(); t >= 0 && (d == noTimeout || t < d) {
+			d = t
+		}
+		return d
+	}
+	look := func() bool { return w.State() != kernel.WaitMore }
+	if f != nil {
+		if expires != noTimeout && expires <= e.schedNow {
+			f.poll = nil
 			return false
 		}
+		f.expires = expires
 		pc, _ := b.RegRead(emu.RegPC)
-		e.slice.poll, e.slice.wait, e.slice.retry = ready, timeout, pc-4
+		e.slice.poll, e.slice.wait, e.slice.retry = look, left(), pc-4
 		e.suspend(b, yieldPoll)
 		return true
 	}
-	before := e.schedNow
-	switch e.blockOn(b, "in poll", timeout, ready) {
-	case schedReady:
-		e.stuckWaits = 0
-		return false
-	case schedTimedOut:
-		e.stuckWaits = 0
-		e.kctx.AdvanceClock(e.schedNow - before)
-		return false
-	case schedIdle:
-		// Nobody is left to make it ready: on a device it would hang. As futexWait
-		// does, get past it a few times.
-		if e.stuckWaits++; e.stuckWaits < maxStuckWaits {
-			_ = b.RegWrite(emu.RegX0, retEINTR)
+	for {
+		switch e.blockOn(b, "in "+kernel.Names[num], left(), look) {
+		case schedReady, schedTimedOut:
+			if over, handled := settled(); over {
+				return handled
+			}
+			if expires != noTimeout && expires <= e.schedNow {
+				return false
+			}
+		case schedIdle:
+			// Nobody is left to make it ready: on a device it would hang. As
+			// futexWait does, get past it a few times.
+			if e.stuckWaits++; e.stuckWaits < maxStuckWaits {
+				_ = b.RegWrite(emu.RegX0, retEINTR)
+				return true
+			}
+			e.stopNote = "deadlock: blocked in " + kernel.Names[num] + " and no other thread can run"
+			_ = b.Stop()
+			return true
+		default:
 			return true
 		}
-		e.stopNote = "deadlock: blocked in poll and no other thread can run"
-		_ = b.Stop()
 	}
-	return true
+}
+
+// advance moves virtual time, and with it a pinned guest clock. The time that
+// slices take is only added here: while nobody waits for time to pass, a pinned
+// clock stands still.
+func (e *Emulator) advance(d time.Duration) {
+	e.schedNow += d
+	e.kctx.AdvanceClock(d + e.ranFor)
+	e.ranFor = 0
 }
 
 func isSchedSyscall(num uint64) bool {
 	switch num {
-	case sysNRexit, kernel.SYS_ppoll, kernel.SYS_pselect6, kernel.SYS_epoll_pwait, sysNRfutex, sysNRnanosleep, sysNRclockNanosleep, sysNRschedYield:
+	case sysNRexit, sysNRfutex, sysNRnanosleep, sysNRclockNanosleep, sysNRschedYield:
+		return true
+	}
+	return isWaitSyscall(num)
+}
+
+func isWaitSyscall(num uint64) bool {
+	switch num {
+	case kernel.SYS_ppoll, kernel.SYS_pselect6, kernel.SYS_epoll_pwait, kernel.SYS_read, kernel.SYS_readv, kernel.SYS_recvfrom,
+		kernel.SYS_recvmsg, kernel.SYS_recvmmsg, kernel.SYS_rt_sigtimedwait, kernel.SYS_rt_sigsuspend:
 		return true
 	}
 	return false
@@ -750,6 +940,9 @@ func isSchedSyscall(num uint64) bool {
 // handleSchedSyscall services the syscalls that block, wake or end a thread. It
 // returns false to leave the call to the kernel layer.
 func (e *Emulator) handleSchedSyscall(b emu.Backend, num uint64) bool {
+	if isWaitSyscall(num) {
+		return e.handleWait(b, num)
+	}
 	arg := func(i int) uint64 { v, _ := b.RegRead(emu.RegX0 + emu.Reg(i)); return v }
 	switch num {
 	case sysNRexit:
@@ -763,7 +956,9 @@ func (e *Emulator) handleSchedSyscall(b emu.Backend, num uint64) bool {
 	case sysNRfutex:
 		uaddr, op, val := arg(0), arg(1), arg(2)
 		switch op & 0x7f {
-		case futexOpWake, futexOpWakeBitset, futexOpWakeOp:
+		case futexOpWakeOp:
+			_ = b.RegWrite(emu.RegX0, e.futexWakeOp(uaddr, arg(4), uint64(uint32(val)), uint64(uint32(arg(3))), uint32(arg(5))))
+		case futexOpWake, futexOpWakeBitset:
 			_ = b.RegWrite(emu.RegX0, uint64(e.wakeFutex(uaddr, max(uint64(uint32(val)), 1))))
 		case futexOpWait, futexOpWaitBitset:
 			timeout := noTimeout
@@ -781,11 +976,17 @@ func (e *Emulator) handleSchedSyscall(b emu.Backend, num uint64) bool {
 			if ret, ok := e.futexWait(b, uaddr, uint32(val), timeout); ok {
 				_ = b.RegWrite(emu.RegX0, ret)
 			}
+		case futexOpRequeue, futexOpCmpRequeue:
+			if cur, err := e.ReadU32(uaddr); op&0x7f == futexOpCmpRequeue && (err != nil || cur != uint32(arg(5))) {
+				_ = b.RegWrite(emu.RegX0, retEAGAIN)
+				break
+			}
+			n := e.wakeFutex(uaddr, uint64(uint32(val)))
+			n += e.requeueFutex(uaddr, arg(4), uint64(uint32(arg(3))))
+			_ = b.RegWrite(emu.RegX0, uint64(n))
 		default:
-			_ = b.RegWrite(emu.RegX0, 0)
+			_ = b.RegWrite(emu.RegX0, retENOSYS)
 		}
-	case kernel.SYS_ppoll, kernel.SYS_pselect6, kernel.SYS_epoll_pwait:
-		return e.handlePoll(b, num)
 	case sysNRnanosleep, sysNRclockNanosleep, sysNRschedYield:
 		var d time.Duration
 		switch num {

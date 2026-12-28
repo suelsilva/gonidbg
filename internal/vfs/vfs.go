@@ -286,6 +286,18 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 		}
 	}
 
+	// Whatever is generated here, listed above or not.
+	for k := range v.synth {
+		if rest, ok := strings.CutPrefix(k, strings.TrimSuffix(norm, "/")+"/"); ok {
+			name, _, deeper := strings.Cut(rest, "/")
+			add(name, deeper)
+		}
+	}
+	if norm == "/system" {
+		add("lib64", true)
+		add("usr", true)
+	}
+
 	// Include any custom injected files under this directory.
 	clean := path.Clean(guest)
 	prefix := clean + "/"
@@ -417,20 +429,7 @@ func (v *VFS) registerSynthetic() {
 		b.WriteString("Hardware\t: Qualcomm Technologies, Inc MSM8998\n")
 		return []byte(b.String()), nil
 	}
-	v.synth["/system/build.prop"] = func() ([]byte, error) {
-		return []byte(
-			"ro.build.version.sdk=23\n" +
-				"ro.build.version.release=6.0.1\n" +
-				"ro.product.cpu.abi=arm64-v8a\n" +
-				"ro.product.cpu.abilist=arm64-v8a,armeabi-v7a,armeabi\n" +
-				"ro.product.manufacturer=Google\n" +
-				"ro.product.model=Pixel\n" +
-				"ro.build.type=user\n" +
-				"ro.build.tags=release-keys\n" +
-				"ro.debuggable=0\n" +
-				"ro.secure=1\n",
-		), nil
-	}
+	v.synth["/system/build.prop"] = func() ([]byte, error) { return nil, os.ErrNotExist } // SetGen
 	v.synth["/dev/null"] = func() ([]byte, error) { return []byte{}, nil }
 	v.synth["/dev/zero"] = func() ([]byte, error) { return make([]byte, 4096), nil }
 }

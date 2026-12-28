@@ -1,0 +1,628 @@
+package dvm
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"time"
+	"unicode/utf16"
+)
+
+// The part of the Java and Android libraries that native code commonly calls,
+// implemented here: strings, boxes, collections, digests and ciphers, streams, and
+// what a Context tells about its own app. It is consulted when the Jni handler
+// gives no answer (null, 0, false), so a handler can always decide otherwise.
+//
+// Objects are recognized by their Go payload, not by the class the method was
+// looked up through: "java/util/Map->size()I" and "java/util/HashMap->size()I"
+// are the same method of a *Map. An object with a payload of the handler's own is
+// left to the handler.
+
+// Host is what the library needs to know about the device it runs on. Any of the
+// functions may be nil.
+type Host struct {
+	Now      func() time.Time
+	Uptime   func() time.Duration
+	Random   func([]byte)
+	Property func(name string) (string, bool)
+	Exists   func(path string) bool
+}
+
+// SetHost connects the VM to the device around it.
+func (vm *VM) SetHost(h Host) { vm.host = h }
+
+func (vm *VM) now() time.Time {
+	if vm.host.Now != nil {
+		return vm.host.Now()
+	}
+	return time.Now()
+}
+
+func (vm *VM) property(name, def string) string {
+	if vm.host.Property != nil {
+		if v, ok := vm.host.Property(name); ok {
+			return v
+		}
+	}
+	return def
+}
+
+// Throw makes the Java method being serviced throw: a Jni handler calls it and
+// returns whatever it likes.
+func (vm *VM) Throw(class, message string) {
+	vm.thrown = &Object{Class: vm.ResolveClass(class), Value: Exception{Message: message}}
+}
+
+// TakeThrown returns what the last serviced method threw, once.
+func (vm *VM) TakeThrown() *Object {
+	o := vm.thrown
+	vm.thrown = nil
+	return o
+}
+
+// call is one method call being answered.
+type call struct {
+	vm   *VM
+	recv *Object // nil for a static method or a constructor
+	cls  *Class  // of a constructor
+	args *VaList
+
+	null    bool // an argument that may not be null was
+	unknown bool // an object without a payload this library understands
+}
+
+type javaFunc func(c *call) any
+
+// CallJava answers a method of the Java library. recv is nil for a static one.
+// The result is an *Object, a Go value of the method's primitive type, or nil for
+// void and null. ok is false if the library has no answer.
+func (vm *VM) CallJava(recv *Object, sig string, args *VaList) (result any, ok bool) {
+	class, method, _ := strings.Cut(sig, "->")
+	c := &call{vm: vm, recv: recv, args: args}
+	if recv == nil {
+		return c.run(statics[sig])
+	}
+	if strings.HasPrefix(method, "<init>") { // on an object from AllocObject
+		if o, ok := vm.NewJava(recv.Class, class+"->"+method, args); ok && o != nil {
+			recv.Value, recv.fields = o.Value, o.fields
+			return nil, true
+		}
+		return nil, vm.thrown != nil
+	}
+	kinds := kindsOf(recv)
+	if isContext(recv, class) {
+		kinds = []string{"Context", "Object"}
+	}
+	for _, kind := range kinds {
+		if fn := methods[kind+"."+method]; fn != nil {
+			if r, ok := c.run(fn); ok {
+				return r, true
+			}
+			*c = call{vm: vm, recv: recv, args: args}
+		}
+	}
+	return nil, false
+}
+
+// NewJava runs a constructor of the Java library.
+func (vm *VM) NewJava(cls *Class, sig string, args *VaList) (*Object, bool) {
+	c := &call{vm: vm, cls: cls, args: args}
+	r, ok := c.run(statics[sig])
+	if !ok && (strings.HasSuffix(cls.Name, "Exception") || strings.HasSuffix(cls.Name, "Error")) {
+		switch sig[strings.Index(sig, "->")+2:] {
+		case "<init>()V":
+			r, ok = Exception{}, true
+		case "<init>(Ljava/lang/String;)V":
+			r, ok = Exception{args.GetStringArg(0)}, true
+		}
+	}
+	if !ok {
+		return nil, false
+	}
+	if o, isObject := r.(*Object); isObject {
+		return o, true
+	}
+	return &Object{Class: cls, Value: r}, true
+}
+
+func (c *call) run(fn javaFunc) (any, bool) {
+	if fn == nil {
+		return nil, false
+	}
+	r := fn(c)
+	switch {
+	case c.unknown:
+		return nil, false
+	case c.null:
+		c.vm.Throw("java/lang/NullPointerException", "")
+		return nil, true
+	}
+	if o, isObject := r.(*Object); isObject && o == nil {
+		return nil, true
+	}
+	return r, true
+}
+
+// methods is keyed "kind.name(sig)", statics (constructors included) by the whole
+// signature.
+var (
+	methods = map[string]javaFunc{}
+	statics = map[string]javaFunc{}
+)
+
+func define(kind string, m map[string]javaFunc) {
+	for sig, fn := range m {
+		methods[kind+"."+sig] = fn
+	}
+}
+
+func defineStatic(class string, m map[string]javaFunc) {
+	for sig, fn := range m {
+		statics[class+"->"+sig] = fn
+	}
+}
+
+// kindsOf lists the method tables that apply to o, most specific first.
+func kindsOf(o *Object) []string {
+	switch v := o.Value.(type) {
+	case string:
+		return []string{"String", "Object"}
+	case *Text:
+		return []string{"Text", "Object"}
+	case int32, int64, int16, int8, uint16, float32, float64, bool:
+		return []string{"Box", "Object"}
+	case *Class:
+		return []string{"Class", "Object"}
+	case *List:
+		return []string{"List", "Collection", "Object"}
+	case *Map:
+		if v.set {
+			return []string{"Set", "Collection", "Object"}
+		}
+		return []string{"Map", "Object"}
+	case *Iterator:
+		return []string{"Iterator", "Object"}
+	case *Entry:
+		return []string{"Entry", "Object"}
+	case Exception:
+		return []string{"Throwable", "Object"}
+	case javaKind:
+		return []string{v.javaKind(), "Object"}
+	}
+	return []string{"Object"}
+}
+
+// javaKind is implemented by the payloads that have a method table of their own.
+type javaKind interface{ javaKind() string }
+
+// cloneable is a mutable payload: Snapshot and Restore copy it.
+type cloneable interface{ cloneWith(c cloner) any }
+
+// ---- arguments and results -------------------------------------------------
+
+func (c *call) int(i int) int     { return int(c.args.GetIntArg(i)) }
+func (c *call) obj(i int) *Object { return c.args.GetObjectArg(i) }
+
+// str is a String or other CharSequence argument.
+func (c *call) str(i int) string {
+	o := c.obj(i)
+	if o == nil {
+		c.null = true
+		return ""
+	}
+	s, ok := textOf(o)
+	c.unknown = c.unknown || !ok
+	return s
+}
+
+func (c *call) bytes(i int) []byte {
+	o := c.obj(i)
+	if o == nil {
+		c.null = true
+		return nil
+	}
+	b, ok := o.Value.([]byte)
+	c.unknown = c.unknown || !ok
+	return b
+}
+
+// region is the byte[] at argument i limited by the offset and length after it.
+func (c *call) region(i int) []byte {
+	b, off, n := c.bytes(i), c.int(i+1), c.int(i+2)
+	if c.null || c.unknown {
+		return nil
+	}
+	if off < 0 || n < 0 || off+n > len(b) {
+		c.vm.Throw("java/lang/ArrayIndexOutOfBoundsException", fmt.Sprintf("offset=%d length=%d src.length=%d", off, n, len(b)))
+		return nil
+	}
+	return b[off : off+n]
+}
+
+func (c *call) threw() bool { return c.null || c.unknown || c.vm.thrown != nil }
+
+func textOf(o *Object) (string, bool) {
+	switch v := o.Value.(type) {
+	case string:
+		return v, true
+	case *Text:
+		return v.s, true
+	}
+	return "", false
+}
+
+func (vm *VM) object(class string, v any) *Object {
+	return &Object{Class: vm.ResolveClass(class), Value: v}
+}
+
+func (vm *VM) str(s string) *Object       { return vm.object("java/lang/String", s) }
+func (vm *VM) byteArray(b []byte) *Object { return vm.object("[B", b) }
+
+func (vm *VM) stringArray(ss []string) *Object {
+	items := make([]*Object, len(ss))
+	for i, s := range ss {
+		items[i] = vm.str(s)
+	}
+	return vm.object("[Ljava/lang/String;", items)
+}
+
+func (vm *VM) classObject(cls *Class) *Object { return vm.object("java/lang/Class", cls) }
+
+// itemsOf returns the elements of an Object[] or a collection.
+func (vm *VM) itemsOf(o *Object) ([]*Object, bool) {
+	if o == nil {
+		return nil, false
+	}
+	switch v := o.Value.(type) {
+	case []*Object:
+		return v, true
+	case []Ref:
+		out := make([]*Object, len(v))
+		for i, r := range v {
+			out[i] = vm.Deref(r)
+		}
+		return out, true
+	case *List:
+		return v.items, true
+	case *Map:
+		if v.set {
+			return v.keys(), true
+		}
+	}
+	return nil, false
+}
+
+// ---- equality, hashing, text -----------------------------------------------
+
+func javaEquals(a, b *Object) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	switch x := a.Value.(type) {
+	case string, int32, int64, int16, int8, uint16, bool, *Class, File, UUID:
+		return x == b.Value
+	case float32: // equals compares bits: NaN equals itself, and 0 is not -0
+		y, ok := b.Value.(float32)
+		return ok && math.Float32bits(x) == math.Float32bits(y)
+	case float64:
+		y, ok := b.Value.(float64)
+		return ok && math.Float64bits(x) == math.Float64bits(y)
+	case *List:
+		y, ok := b.Value.(*List)
+		if !ok || len(x.items) != len(y.items) {
+			return false
+		}
+		for i := range x.items {
+			if !javaEquals(x.items[i], y.items[i]) {
+				return false
+			}
+		}
+		return true
+	case *Map:
+		y, ok := b.Value.(*Map)
+		if !ok || x.set != y.set || len(x.entries) != len(y.entries) {
+			return false
+		}
+		for _, e := range x.entries {
+			if f := y.find(e.Key); f == nil || !javaEquals(e.Value, f.Value) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// HashString is String.hashCode.
+func HashString(s string) int32 {
+	var h int32
+	for _, u := range utf16.Encode([]rune(s)) {
+		h = 31*h + int32(u)
+	}
+	return h
+}
+
+func hashLong(v int64) int32 { return int32(v ^ int64(uint64(v)>>32)) }
+
+func (vm *VM) hash(o *Object) int32 {
+	if o == nil {
+		return 0
+	}
+	switch v := o.Value.(type) {
+	case string:
+		return HashString(v)
+	case int32:
+		return v
+	case int64:
+		return hashLong(v)
+	case int16:
+		return int32(v)
+	case int8:
+		return int32(v)
+	case uint16:
+		return int32(v)
+	case bool:
+		if v {
+			return 1231
+		}
+		return 1237
+	case float32:
+		return int32(math.Float32bits(v))
+	case float64:
+		return hashLong(int64(math.Float64bits(v)))
+	case File:
+		return HashString(string(v)) ^ 1234321
+	case UUID:
+		return hashLong(v.high() ^ v.low())
+	case *Entry:
+		return vm.hash(v.Key) ^ vm.hash(v.Value)
+	case *List:
+		h := int32(1)
+		for _, i := range v.items {
+			h = 31*h + vm.hash(i)
+		}
+		return h
+	case *Map:
+		var h int32
+		for _, e := range v.entries {
+			h += vm.hash(e.Key) ^ vm.hash(e.Value)
+		}
+		return h
+	}
+	return vm.identityHash(o)
+}
+
+// identityHash is Object.hashCode. A device draws it at random; this one repeats
+// from run to run.
+func (vm *VM) identityHash(o *Object) int32 {
+	if o == nil {
+		return 0
+	}
+	if o.identity == 0 {
+		vm.identities++
+		o.identity = int32((uint32(vm.identities) * 0x9e3779b1) >> 4)
+	}
+	return o.identity
+}
+
+func (vm *VM) text(o *Object) string {
+	if o == nil {
+		return "null"
+	}
+	list := func(items []*Object) string {
+		parts := make([]string, len(items))
+		for i, it := range items {
+			if parts[i] = "(this Collection)"; it != o {
+				parts[i] = vm.text(it)
+			}
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	}
+	switch v := o.Value.(type) {
+	case string:
+		return v
+	case *Text:
+		return v.s
+	case int32, int64, int16, int8, bool:
+		return fmt.Sprint(v)
+	case uint16:
+		return string(utf16.Decode([]uint16{v}))
+	case float32:
+		return javaFloat(float64(v), 32)
+	case float64:
+		return javaFloat(v, 64)
+	case *Class:
+		if isPrimitiveName(v.Name) {
+			return v.Name
+		}
+		return "class " + strings.ReplaceAll(v.Name, "/", ".")
+	case File:
+		return string(v)
+	case UUID:
+		return v.String()
+	case *Entry:
+		return vm.text(v.Key) + "=" + vm.text(v.Value)
+	case *List:
+		return list(v.items)
+	case *Map:
+		if v.set {
+			return list(v.keys())
+		}
+		var parts []string
+		for _, e := range v.ordered() {
+			val := "(this Map)"
+			if e.Value != o {
+				val = vm.text(e.Value)
+			}
+			parts = append(parts, vm.text(e.Key)+"="+val)
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	case Exception:
+		if v.Message == "" {
+			return strings.ReplaceAll(o.Class.Name, "/", ".")
+		}
+		return strings.ReplaceAll(o.Class.Name, "/", ".") + ": " + v.Message
+	}
+	name := "java.lang.Object"
+	if o.Class != nil {
+		name = strings.ReplaceAll(o.Class.Name, "/", ".")
+	}
+	return fmt.Sprintf("%s@%x", name, uint32(vm.hash(o)))
+}
+
+// ---- java.lang.Object, Class, Throwable, System ----------------------------
+
+func isPrimitiveName(s string) bool {
+	switch s {
+	case "void", "boolean", "byte", "char", "short", "int", "long", "float", "double":
+		return true
+	}
+	return false
+}
+
+var primitiveOf = map[string]string{"Void": "void", "Boolean": "boolean", "Byte": "byte", "Character": "char", "Short": "short",
+	"Integer": "int", "Long": "long", "Float": "float", "Double": "double"}
+
+func simpleName(name string) string {
+	dims := strings.Count(name, "[")
+	name = strings.TrimLeft(name, "[")
+	if dims > 0 {
+		if strings.HasPrefix(name, "L") {
+			name = strings.TrimSuffix(name[1:], ";")
+		} else {
+			name = map[string]string{"Z": "boolean", "B": "byte", "C": "char", "S": "short", "I": "int", "J": "long", "F": "float", "D": "double"}[name]
+		}
+	}
+	name = name[strings.LastIndexByte(name, '/')+1:]
+	if i := strings.LastIndexByte(name, '$'); i >= 0 {
+		name = strings.TrimLeft(name[i+1:], "0123456789") // an anonymous class has none
+	}
+	return name + strings.Repeat("[]", dims)
+}
+
+func init() {
+	define("Object", map[string]javaFunc{
+		"getClass()Ljava/lang/Class;": func(c *call) any {
+			if c.recv.Class == nil {
+				c.unknown = true
+				return nil
+			}
+			return c.vm.classObject(c.recv.Class)
+		},
+		"hashCode()I":                  func(c *call) any { return c.vm.hash(c.recv) },
+		"equals(Ljava/lang/Object;)Z":  func(c *call) any { return javaEquals(c.recv, c.obj(0)) },
+		"toString()Ljava/lang/String;": func(c *call) any { return c.vm.str(c.vm.text(c.recv)) },
+	})
+	define("Class", map[string]javaFunc{
+		"getName()Ljava/lang/String;": func(c *call) any {
+			return c.vm.str(strings.ReplaceAll(c.recv.Value.(*Class).Name, "/", "."))
+		},
+		"getSimpleName()Ljava/lang/String;": func(c *call) any { return c.vm.str(simpleName(c.recv.Value.(*Class).Name)) },
+		"isArray()Z":                        func(c *call) any { return strings.HasPrefix(c.recv.Value.(*Class).Name, "[") },
+		"isPrimitive()Z":                    func(c *call) any { return isPrimitiveName(c.recv.Value.(*Class).Name) },
+		"getClassLoader()Ljava/lang/ClassLoader;": func(c *call) any {
+			if isFramework(c.recv.Value.(*Class).Name) {
+				return nil // the boot class loader
+			}
+			return c.vm.classLoader()
+		},
+		"getSuperclass()Ljava/lang/Class;": func(c *call) any {
+			if s := c.recv.Value.(*Class).Super; s != nil {
+				return c.vm.classObject(s)
+			}
+			c.unknown = true
+			return nil
+		},
+	})
+	loadClass := func(c *call) any {
+		name := c.str(0)
+		if c.threw() {
+			return nil
+		}
+		jni := strings.ReplaceAll(name, ".", "/")
+		if strings.Contains(name, "/") || c.vm.HasClass(jni) == Missing {
+			c.vm.Throw("java/lang/ClassNotFoundException", name)
+			return nil
+		}
+		return c.vm.classObject(c.vm.ResolveClass(jni))
+	}
+	define("ClassLoader", map[string]javaFunc{"loadClass(Ljava/lang/String;)Ljava/lang/Class;": loadClass})
+	defineStatic("java/lang/Class", map[string]javaFunc{
+		"forName(Ljava/lang/String;)Ljava/lang/Class;":                         loadClass,
+		"forName(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;": loadClass,
+	})
+	defineStatic("java/lang/ClassLoader", map[string]javaFunc{
+		"getSystemClassLoader()Ljava/lang/ClassLoader;": func(c *call) any { return c.vm.classLoader() },
+	})
+	define("Throwable", map[string]javaFunc{
+		"getMessage()Ljava/lang/String;": func(c *call) any {
+			if m := c.recv.Value.(Exception).Message; m != "" {
+				return c.vm.str(m)
+			}
+			return nil
+		},
+		"printStackTrace()V": func(*call) any { return nil },
+	})
+	defineStatic("java/lang/System", map[string]javaFunc{
+		"currentTimeMillis()J": func(c *call) any { return c.vm.now().UnixMilli() },
+		"nanoTime()J":          func(c *call) any { return int64(c.vm.uptime()) },
+		"identityHashCode(Ljava/lang/Object;)I": func(c *call) any {
+			return c.vm.identityHash(c.obj(0))
+		},
+		"lineSeparator()Ljava/lang/String;": func(c *call) any { return c.vm.str("\n") },
+		"getProperty(Ljava/lang/String;)Ljava/lang/String;": func(c *call) any {
+			v, ok := map[string]string{"line.separator": "\n", "file.separator": "/", "path.separator": ":", "java.vm.name": "Dalvik",
+				"java.vendor": "The Android Project", "os.name": "Linux", "os.arch": "aarch64", "java.io.tmpdir": c.vm.app.dataDir() + "/cache"}[c.str(0)]
+			c.unknown = c.unknown || !ok
+			return c.vm.str(v)
+		},
+		"arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V": arraycopy,
+	})
+	defineStatic("android/os/SystemClock", map[string]javaFunc{
+		"elapsedRealtime()J": func(c *call) any { return c.vm.uptime().Milliseconds() },
+		"uptimeMillis()J":    func(c *call) any { return c.vm.uptime().Milliseconds() },
+	})
+}
+
+func (vm *VM) uptime() time.Duration {
+	if vm.host.Uptime != nil {
+		return vm.host.Uptime()
+	}
+	return time.Duration(vm.now().UnixNano())
+}
+
+func arraycopy(c *call) any {
+	src, dst := c.obj(0), c.obj(2)
+	if src == nil || dst == nil {
+		c.null = true
+		return nil
+	}
+	from, to, n := c.int(1), c.int(3), c.int(4)
+	fits := func(a, b int) bool {
+		if from < 0 || to < 0 || n < 0 || from+n > a || to+n > b {
+			c.vm.Throw("java/lang/ArrayIndexOutOfBoundsException",
+				fmt.Sprintf("src.length=%d srcPos=%d dst.length=%d dstPos=%d length=%d", a, from, b, to, n))
+			return false
+		}
+		return true
+	}
+	done := copySlice[byte](src, dst, from, to, n, fits) || copySlice[bool](src, dst, from, to, n, fits) ||
+		copySlice[uint16](src, dst, from, to, n, fits) || copySlice[int16](src, dst, from, to, n, fits) ||
+		copySlice[int32](src, dst, from, to, n, fits) || copySlice[int64](src, dst, from, to, n, fits) ||
+		copySlice[float32](src, dst, from, to, n, fits) || copySlice[float64](src, dst, from, to, n, fits) ||
+		copySlice[Ref](src, dst, from, to, n, fits) || copySlice[*Object](src, dst, from, to, n, fits)
+	c.unknown = !done
+	return nil
+}
+
+func copySlice[T any](src, dst *Object, from, to, n int, fits func(a, b int) bool) bool {
+	a, ok := src.Value.([]T)
+	b, ok2 := dst.Value.([]T)
+	if ok && ok2 && fits(len(a), len(b)) {
+		copy(b[to:to+n], a[from:from+n])
+	}
+	return ok && ok2
+}
