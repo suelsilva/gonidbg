@@ -229,8 +229,7 @@ type VM struct {
 	// The Java library (java.go).
 	host        Host
 	app         App
-	thrown      *Object // by the method being serviced
-	deferred    bool    // the handler fell through to AbstractJni
+	reply       Reply // of the method being serviced
 	identities  int
 	application *Object
 	loader      *Object
@@ -317,7 +316,7 @@ func (vm *VM) Restore(st VMState) {
 	defer vm.mu.Unlock()
 	vm.nextRef = st.nextRef
 	vm.identities = st.identities
-	vm.thrown, vm.application, vm.loader, vm.assets = nil, nil, nil, nil
+	vm.reply, vm.application, vm.loader, vm.assets = Reply{}, nil, nil, nil
 	vm.objs = make(cloner, len(st.objs)).table(st.objs)
 }
 

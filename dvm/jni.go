@@ -8,6 +8,8 @@ package dvm
 // Reaching these methods, by not overriding one or by calling it from the default
 // case of an override, says that the handler has no answer. The Java library then
 // gives one if it can (CallJava); otherwise the call is counted as unanswered.
+// Returning null, 0 or false gives the library its turn as well, unless the
+// handler calls VM.Answered.
 type AbstractJni struct{}
 
 func (AbstractJni) AcceptMethod(*VM, *Class, string, bool) bool { return true }
@@ -159,13 +161,30 @@ func (AbstractJni) NewObjectV(vm *VM, _ *Class, _ string, _ *VaList) *Object {
 
 func (vm *VM) deferTo() {
 	if vm != nil {
-		vm.deferred = true
+		vm.reply.Deferred = true
 	}
 }
 
-// TakeDeferred reports, once, whether the handler had no answer.
-func (vm *VM) TakeDeferred() bool {
-	d := vm.deferred
-	vm.deferred = false
-	return d
+// Answered says, from within a Jni handler, that what it is about to return is the
+// answer, also when that is null, 0 or false. Without it such a value looks like
+// that of a handler that does not know the method, and the Java library gets its
+// turn. A void method, or a constructor returning nil, is settled by it too: the
+// library does not run, and the guest gets null for the object.
+func (vm *VM) Answered() { vm.reply.Answered = true }
+
+// Reply is what a Jni handler said besides its return value.
+type Reply struct {
+	Answered bool    // Answered was called
+	Deferred bool    // it fell through to AbstractJni
+	Thrown   *Object // the exception given to Throw
+}
+
+// Ask runs a handler, or the library, and returns what it said. Handlers may call
+// guest code that asks something in turn, so each has a Reply of its own.
+func (vm *VM) Ask(handler func()) Reply {
+	outer := vm.reply
+	vm.reply = Reply{}
+	defer func() { vm.reply = outer }()
+	handler()
+	return vm.reply
 }

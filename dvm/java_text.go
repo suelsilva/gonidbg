@@ -553,7 +553,7 @@ func init() {
 		self := ")L" + cls + ";"
 		text := func(f func(c *call, t *Text)) javaFunc {
 			return func(c *call) any {
-				if f(c, c.recv.Value.(*Text)); c.vm.thrown != nil {
+				if f(c, c.recv.Value.(*Text)); c.vm.reply.Thrown != nil {
 					return nil
 				}
 				return c.recv

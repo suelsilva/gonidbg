@@ -749,13 +749,15 @@ const (
 )
 
 func (e *Emulator) dispatchInstanceCall(obj *dvm.Object, sig string, va *dvm.VaList, kind int) (ret uint64, fp bool) {
-	ret, fp = e.handlerInstanceCall(obj, sig, va, kind)
-	return e.answer(ret, fp, sig, kind, func() (any, bool) { return e.vm.CallJava(obj, sig, va) })
+	return e.answer(sig, kind,
+		func() (uint64, bool) { return e.handlerInstanceCall(obj, sig, va, kind) },
+		func() (any, bool) { return e.vm.CallJava(obj, sig, va) })
 }
 
 func (e *Emulator) dispatchStaticCall(cls *dvm.Class, sig string, va *dvm.VaList, kind int) (ret uint64, fp bool) {
-	ret, fp = e.handlerStaticCall(cls, sig, va, kind)
-	return e.answer(ret, fp, sig, kind, func() (any, bool) { return e.vm.CallJava(nil, sig, va) })
+	return e.answer(sig, kind,
+		func() (uint64, bool) { return e.handlerStaticCall(cls, sig, va, kind) },
+		func() (any, bool) { return e.vm.CallJava(nil, sig, va) })
 }
 
 func (e *Emulator) handlerInstanceCall(obj *dvm.Object, sig string, va *dvm.VaList, kind int) (ret uint64, fp bool) {
@@ -1407,7 +1409,9 @@ func (e *Emulator) getField(obj *dvm.Object, sig string, kind int) uint64 {
 	if v, ok := obj.Field(sig); ok {
 		return narrowField(e.fieldBits(v, sig, kind), kind)
 	}
-	ret, _ := e.answer(e.handlerField(obj, sig, kind), false, sig, kind, func() (any, bool) { return e.vm.JavaField(obj, sig) })
+	ret, _ := e.answer(sig, kind,
+		func() (uint64, bool) { return e.handlerField(obj, sig, kind), false },
+		func() (any, bool) { return e.vm.JavaField(obj, sig) })
 	return ret
 }
 
@@ -1458,7 +1462,9 @@ func (e *Emulator) getStaticField(cls *dvm.Class, sig string, kind int) uint64 {
 	if raw, ok := e.staticFields[sig]; ok {
 		return narrowField(raw, kind)
 	}
-	ret, _ := e.answer(e.handlerStaticField(cls, sig, kind), false, sig, kind, func() (any, bool) { return e.vm.JavaField(nil, sig) })
+	ret, _ := e.answer(sig, kind,
+		func() (uint64, bool) { return e.handlerStaticField(cls, sig, kind), false },
+		func() (any, bool) { return e.vm.JavaField(nil, sig) })
 	return ret
 }
 

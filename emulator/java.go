@@ -8,9 +8,10 @@ import (
 	"github.com/sisi0318/gonidbg/dvm"
 )
 
-// Who answers a Java call. The Jni handler goes first; if it says null, 0 or
-// false, the VM's built-in library (dvm.VM.CallJava) gets its turn; if that has
-// nothing to say either, the guest is told null, 0 or false, and the call is noted.
+// Who answers a Java call. The Jni handler goes first. If it says null, 0 or
+// false, and not that this is the answer (dvm.VM.Answered), the VM's built-in
+// library (dvm.VM.CallJava) gets its turn. If that has nothing to say either, the
+// guest is told null, 0 or false, and the call is noted.
 
 // UnansweredError is what Config.StrictJNI stops a call with.
 type UnansweredError struct {
@@ -22,31 +23,32 @@ func (x *UnansweredError) Error() string {
 }
 
 // JNIUnanswered lists the Java methods and fields that got null, 0 or false for
-// want of an answer, with how many times. A handler that returns such a value on
-// purpose is listed too, since it looks the same; one that calls AbstractJni for
-// what it does not know, is not mistaken.
+// want of an answer, with how many times. That includes what a handler returned
+// such a value for on purpose, unless it called dvm.VM.Answered.
 func (e *Emulator) JNIUnanswered() map[string]int { return maps.Clone(e.unanswered) }
 
-// answer completes what the handler returned (ret, in register form) with what
-// lib knows. kind is one of ckObject...ckVoid, which the field kinds share.
-func (e *Emulator) answer(ret uint64, fp bool, sig string, kind int, lib func() (any, bool)) (uint64, bool) {
-	deferred := e.vm.TakeDeferred()
-	if x := e.vm.TakeThrown(); x != nil {
-		e.jni().exc = x
+// answer services a Java call or field read: handler returns what the Jni handler
+// says, in register form, and lib what the library knows. kind is one of
+// ckObject...ckVoid, which the field kinds share.
+func (e *Emulator) answer(sig string, kind int, handler func() (uint64, bool), lib func() (any, bool)) (ret uint64, fp bool) {
+	said := e.vm.Ask(func() { ret, fp = handler() })
+	if said.Thrown != nil {
+		e.jni().exc = said.Thrown
 		return 0, fp
 	}
-	if ret != 0 {
+	if ret != 0 || said.Answered {
 		return ret, fp
 	}
-	v, ok := lib()
-	if x := e.vm.TakeThrown(); x != nil {
+	var v any
+	var ok bool
+	if x := e.vm.Ask(func() { v, ok = lib() }).Thrown; x != nil {
 		e.jni().exc = x
 		return 0, fp
 	}
 	switch {
 	case !ok:
-		if deferred || kind != ckVoid {
-			e.noAnswer(sig, deferred)
+		if said.Deferred || kind != ckVoid {
+			e.noAnswer(sig, said.Deferred)
 		}
 	case v != nil && kind != ckVoid:
 		ret = narrowField(e.fieldBits(v, sig, kind), kind)
@@ -66,22 +68,22 @@ func (e *Emulator) noAnswer(sig string, deferred bool) {
 // newObject services NewObject: the handler's object, one of the library's, or an
 // empty one.
 func (e *Emulator) newObject(cls *dvm.Class, sig string, args *dvm.VaList) uint64 {
-	o := e.vm.Jni().NewObjectV(e.vm, cls, sig, args)
-	deferred := e.vm.TakeDeferred()
-	x := e.vm.TakeThrown()
-	if o == nil && x == nil {
-		var ok bool
-		if o, ok = e.vm.NewJava(cls, sig, args); !ok {
-			e.noAnswer(sig, deferred)
+	var o *dvm.Object
+	said := e.vm.Ask(func() { o = e.vm.Jni().NewObjectV(e.vm, cls, sig, args) })
+	x := said.Thrown
+	if o == nil && x == nil && !said.Answered {
+		known := false
+		x = e.vm.Ask(func() { o, known = e.vm.NewJava(cls, sig, args) }).Thrown
+		if !known {
+			e.noAnswer(sig, said.Deferred)
 			o = &dvm.Object{Class: cls}
 		}
-		x = e.vm.TakeThrown()
 	}
 	if x != nil {
 		e.jni().exc = x
 		return 0
 	}
-	return e.local(e.vm.Box(o))
+	return e.local(e.vm.Box(o)) // null for nil
 }
 
 // apkPath marks a library path inside the APK of Config.DexPath.

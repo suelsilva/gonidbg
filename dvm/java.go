@@ -50,13 +50,13 @@ func (vm *VM) property(name, def string) string {
 // Throw makes the Java method being serviced throw: a Jni handler calls it and
 // returns whatever it likes.
 func (vm *VM) Throw(class, message string) {
-	vm.thrown = &Object{Class: vm.ResolveClass(class), Value: Exception{Message: message}}
+	vm.reply.Thrown = &Object{Class: vm.ResolveClass(class), Value: Exception{Message: message}}
 }
 
 // TakeThrown returns what the last serviced method threw, once.
 func (vm *VM) TakeThrown() *Object {
-	o := vm.thrown
-	vm.thrown = nil
+	o := vm.reply.Thrown
+	vm.reply.Thrown = nil
 	return o
 }
 
@@ -87,7 +87,7 @@ func (vm *VM) CallJava(recv *Object, sig string, args *VaList) (result any, ok b
 			recv.Value, recv.fields = o.Value, o.fields
 			return nil, true
 		}
-		return nil, vm.thrown != nil
+		return nil, vm.reply.Thrown != nil
 	}
 	kinds := kindsOf(recv)
 	if isContext(recv, class) {
@@ -239,7 +239,7 @@ func (c *call) region(i int) []byte {
 	return b[off : off+n]
 }
 
-func (c *call) threw() bool { return c.null || c.unknown || c.vm.thrown != nil }
+func (c *call) threw() bool { return c.null || c.unknown || c.vm.reply.Thrown != nil }
 
 func textOf(o *Object) (string, bool) {
 	switch v := o.Value.(type) {

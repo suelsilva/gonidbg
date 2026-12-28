@@ -256,6 +256,8 @@ func (AppJni) CallStaticDoubleMethodV(vm *dvm.VM, cls *dvm.Class, sig string, va
 }
 ```
 
+What a handler returns null, 0 or false for is offered to the built-in Java library, which knows `String`, `HashMap`, `Context` and other common classes. To make such a value the answer, call `vm.Answered()` before returning it.
+
 ### 3. Sub-Microsecond Snapshots & Concurrent Worker Pools
 
 Obfuscated `.so` libraries mutate `.data`/`.bss` globals, heap state, and JNI handles across calls. `emulator.Pool` pre-boots N workers, snapshots each after initialization, and rewinds dirty pages in microseconds before every leased request:
@@ -383,7 +385,7 @@ BenchmarkLoadStore-24              189991320         3.21 ns/op      0 B/op     
 | `vm.addFilterFoundClass(...)` | `e.SetFoundClassFilter([]string{"..."})` |
 | APK / DEX class metadata loading | `Config{DexPath: "app.apk"}` or `e.LoadDex("classes.dex")` |
 | `IOResolver` file redirection | `e.AddFile("/guest/path", bytes)` or `Config{FileResolver: fn}` |
-| `AbstractJni` answering common Java methods | Built in, behind your handler; `Config.StrictJNI` and `e.JNIUnanswered()` for the rest |
+| `AbstractJni` answering common Java methods | Built in, behind your handler (`vm.Answered()` settles a null, 0 or false); `Config.StrictJNI` and `e.JNIUnanswered()` for the rest |
 | `createDalvikVM(apk)`, `vm.loadLibrary(name)` | `Config{DexPath: "app.apk"}`, `e.LoadAPKLibrary(name)`; `e.VM().App()` and `e.VM().Application()` |
 | `AndroidModule`, `JniGraphics` | Built in; `dvm.NewBitmap` |
 | Signal handlers | Delivered on the guest stack (`SIGSEGV`, `SIGTRAP`, `SIGILL`, `raise`/`kill`), with an editable `ucontext` |
