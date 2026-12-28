@@ -26,7 +26,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Hooks, tracing, debugger | done | In Go, instead of HookZz, Dobby, Whale and xHook |
 | gdb and IDA servers | no | |
 | Stack unwinder | no | |
-| 32-bit libraries (`armeabi-v7a`) | no | Needs an ARM/Thumb-2 interpreter and the 32-bit system libraries |
+| 32-bit libraries (`armeabi-v7a`) | no | In progress, see [ARM32.md](ARM32.md): the test reference is ready, the interpreter is not |
 | Other Android versions | no | unidbg also bundles API levels 19 and 36; here it is 23 |
 | iOS | no | |
 
@@ -36,5 +36,6 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
   arbitrary-precision model written from the assembly text.
 - **Java library:** with a real JVM, `dvm/testdata/Ref.java`.
 - **APK certificates:** with `apksigner`'s.
+- **libc:** with what an Android 11 system prints, `emulator/testdata/libc.txt`.
 - **Everything else:** with what Linux and Android document, through the libraries
   in `emulator/testdata`. Nothing has been compared with a physical device yet.

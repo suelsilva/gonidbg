@@ -1,0 +1,125 @@
+# Plan: 32-bit libraries (`armeabi-v7a`)
+
+Status: **stage 1 done; nothing runs 32-bit code yet.** Same rules as the rest of the fork: Go
+only, `interp` engine, no cgo, no JVM, no other module. Asking for a 32-bit
+library with `unicorn` or `dynarmic` is an error that says so.
+
+## What was measured
+
+| Question | Answer |
+|---|---|
+| How much ARM is there to implement? | 328k instructions of real code (Android 6 libc, the NDK's libc++, this repository's test libraries) use 134 integer and 48 VFP/NEON mnemonics. 78 of them cover 99% |
+| Which modes? | Both. Every library mixes ARM and Thumb-2, except one built without `-mthumb` |
+| System libraries? | unidbg has the Android 6 ones, 2.3 MB, under the licences `NOTICE` already lists for the 64-bit set |
+| Relocations? | Four in those libraries: `ABS32`, `GLOB_DAT`, `JUMP_SLOT`, `RELATIVE`. They are `REL`: the addend is in the relocated word |
+| Guest addresses? | The memory layout is below 4 GiB already. Only the mmap arena has no upper limit |
+| Our own guest code? | `assets/compat/compat.c` and `emulator/testdata/kernel.c` build for ARM as they are; `device.c` needs four lines for its registers |
+
+The count covers what compilers emit. Obfuscated code and hand-written assembly
+use more, so the decoder is written from the manual, not from this list.
+
+## Design
+
+**Interpreter: a new package, `internal/arm32`.** Same technique as `arm64`:
+instructions decoded once per page into a handler and operands. Differences that
+shape it:
+
+- Two instruction sets. A page is decoded per mode, since the same bytes can be
+  reached as ARM and as Thumb. Thumb entries are per halfword.
+- `IT` blocks. The condition is state (`CPSR.IT`), not part of the instruction:
+  it must survive a hook, a thread switch and a snapshot in mid-block.
+- PC is a general register: reads give +8 or +4, writes branch and may change
+  mode. Any `ldm`, `pop`, `add` or `ldr` can be a jump.
+- `D` and `Q` registers overlap `S` ones, and AArch32 NEON always flushes
+  denormals and gives the default NaN, while VFP follows `FPSCR`.
+
+**Memory: `arm64.Memory` stays where it is.** It gains a constructor and, per
+page, a slot for the second decoder. Its load and store paths do not change, so
+64-bit speed should not either; the existing benchmarks decide.
+
+**Everything above the CPU: one description of the ABI.** The emulator, kernel
+and loader read registers and pointers in about 300 places. They go through a
+small value with the pointer size, the argument registers and the call rules, set
+once when the emulator starts. Not a second copy of the emulator.
+
+**Choosing.** `Config.SOPath` decides by its ELF header. Without it,
+`Config.ABI = "armeabi-v7a"`; the default stays `arm64-v8a`. One process has one
+ABI, as in Android: loading the other kind is an error.
+
+## What differs from 64 bits
+
+| Area | 32 bits |
+|---|---|
+| Calls | R0 to R3, then the stack. JNI is soft-float: `float` in one register, `double` and `long` in an even pair or 8-aligned on the stack. `va_list` is a pointer |
+| JNI | Same table order, 4-byte entries. `jvalue` stays 8 bytes |
+| System calls | Number in R7, other numbers, 64-bit arguments in even pairs. `mmap2` counts pages. ARM-only ones: `set_tls`, `cacheflush`, `_llseek` |
+| Structures | `stat64`, `timespec`, `iovec`, `msghdr`, `sigaction`, `sysinfo`, `rusage`, `statfs64`, signal frames |
+| Thread pointer | `mrc p15, 0, r, c13, c0, 3`; `pthread_internal_t` has other offsets |
+| Kernel helpers | Code at `0xffff0fa0`, `0xffff0fc0` and `0xffff0fe0`, called by older libraries |
+| C++ exceptions | `.ARM.exidx`, found with `dl_unwind_find_exidx`. In Android 6's `libdl.so` it is a placeholder that returns its argument, as `dl_iterate_phdr` is: it has to be ours |
+| Newer libraries | They import `__aeabi_read_tp`, which Android 6 lacks: goes in a 32-bit `libcompat.so` |
+| What Java and files say | ABI lists, `os.arch`, `uname`, `/proc/cpuinfo`, `/system/lib` |
+
+## Stages
+
+Each ends with the 64-bit tests passing and its speed unchanged.
+
+1. **Reference: done.** `internal/arm32/ref` has 12353 instructions, half ARM and
+   half Thumb, run four times each; `emulator/testdata/libc.txt` has what libc
+   and the compiler's 64-bit helpers print. See "The reference" below.
+2. **ARM, Thumb-2 and VFP.** Done when stage 1's cases match and the decoder
+   agrees with LLVM on which encodings exist.
+3. **NEON.** Same, for the vector instructions.
+4. **Loading and libc.** ELF32, ABI description, thread pointer, helpers, mmap
+   limit. Done when `libc`, `libm`, `libz` and `libcrypto` load, and a SHA-256
+   from `libcrypto` is right.
+5. **Kernel.** Numbers and structures. Done when `kernel.c` gives in 32 bits what
+   it gives in 64.
+6. **JNI and C++.** Calls both ways, `va_list`, exceptions, threads, signals,
+   snapshots and pools. Done when the libraries in `emulator/testdata` pass.
+7. **Tools.** Disassembly, trace, debugger, `ReplaceSymbol` and inline hooks.
+8. **Audit.** Random programs built for ARM and Thumb, sabotage of the rules, a
+   real library, speed against 64 bits.
+
+Stages 2 and 3 are most of the code: `internal/arm64` is 8.9k lines, and this
+should come to somewhat less, with one register width instead of two.
+
+## Risks
+
+- **A wrong instruction gives a wrong answer without failing.** This is why the
+  reference comes first. The 64-bit interpreter was compared with Unicorn; that
+  needs cgo and is not installed here.
+- **The reference is a translator, not an ARM processor.** See the next section
+  for what it gets wrong. A phone would settle those cases.
+- **The ABI description touches files the 64-bit side depends on.** It is
+  introduced alone, with no change of behaviour, before any 32-bit code uses it.
+
+## The reference
+
+Made by `internal/arm32/ref/gen` on Android 11's x86-64 emulator image, whose
+translator runs `armeabi-v7a`. Needed only to make it again, as the JVM was for
+the Java library; two runs give the same file.
+
+About 45k of its 49k runs were compared with a model written from the rules in
+the ARM manual, separately from any interpreter. Integer and saturating
+arithmetic, flags, loads and stores, integer NEON and the reciprocal estimates
+all agreed. Most of the other 4k are jumps, `IT` blocks and exclusive accesses.
+The model was a throwaway script and is not in the repository.
+
+The comparison also found what this translator does its own way. None of it is in
+the file, so **stage 2 and 3 have to test it from the manual**:
+
+- which NaN comes out of an operation, and its sign;
+- `FPSCR`'s cumulative exception bits, except `QC`;
+- flush-to-zero, default-NaN, and NEON's treatment of denormals and NaNs;
+- rounding modes in `vfma.f64` and its kin, and in conversions from integers;
+- NEON `vfma` and `vfms`, which it rounds twice.
+
+It does not run `strt`, `strbt`, Thumb `strht`, `fldmiax`, `fstmiax` or the
+half-precision `vcvt` at all, and crashes on undefined instructions and in
+`longjmp`. System instructions (`svc`, `mrc`, coprocessor loads) are not there.
+
+## Left out
+
+`armeabi` (ARMv5/v6) beyond what v7 runs, hard-float JNI (Android does not have
+it), Jazelle, ThumbEE, and Android 4.4's libraries.
