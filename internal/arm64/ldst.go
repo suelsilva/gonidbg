@@ -357,7 +357,7 @@ func (c *CPU) vLoad(i *inst, addr uint64) {
 
 func (c *CPU) vStore(i *inst, addr uint64) {
 	if i.sz == 16 {
-		c.Mem.checkWrite(addr, 16)
+		c.Mem.CheckWrite(addr, 16)
 		c.Mem.Write64(addr, c.V[i.rd][0])
 		c.Mem.Write64(addr+8, c.V[i.rd][1])
 		return
@@ -416,7 +416,7 @@ func opLoadPair(c *CPU, i *inst) {
 func opStorePair(c *CPU, i *inst) {
 	addr := c.addrFor(i)
 	n := int(i.sz)
-	c.Mem.checkWrite(addr, 2*n)
+	c.Mem.CheckWrite(addr, 2*n)
 	c.Mem.WriteN(addr, n, c.R[i.rd])
 	c.Mem.WriteN(addr+uint64(n), n, c.R[i.ra])
 	c.writeback(i, addr)
@@ -441,7 +441,7 @@ func opVLoadPair(c *CPU, i *inst) {
 func opVStorePair(c *CPU, i *inst) {
 	addr := c.addrFor(i)
 	n := uint64(i.sz)
-	c.Mem.checkWrite(addr, int(2*n))
+	c.Mem.CheckWrite(addr, int(2*n))
 	if n == 16 {
 		c.Mem.Write64(addr, c.V[i.rd][0])
 		c.Mem.Write64(addr+8, c.V[i.rd][1])
@@ -559,7 +559,7 @@ func opStxp(c *CPU, i *inst) {
 	addr := c.R[i.rn]
 	n := int(i.sz)
 	if c.exclusiveOK(addr, 2*n) {
-		c.Mem.checkWrite(addr, 2*n)
+		c.Mem.CheckWrite(addr, 2*n)
 		c.Mem.WriteN(addr, n, c.R[i.rd])
 		c.Mem.WriteN(addr+uint64(n), n, c.R[i.rm])
 		c.R[i.ra] = 0
@@ -776,7 +776,7 @@ func opSIMDLoadMulti(c *CPU, i *inst) {
 func opSIMDStoreMulti(c *CPU, i *inst) {
 	base := c.R[i.rn]
 	esize, lanes, total := simdMultiParams(i)
-	c.Mem.checkWrite(base, total)
+	c.Mem.CheckWrite(base, total)
 	regs := int(i.sh)
 	addr := base
 	if i.ra == 1 {
@@ -921,7 +921,7 @@ func opSIMDStoreSingle(c *CPU, i *inst) {
 	base := c.R[i.rn]
 	esize, selem, idx := int(i.sz), int(i.sh), int(i.ra)
 	total := esize * selem
-	c.Mem.checkWrite(base, total)
+	c.Mem.CheckWrite(base, total)
 	for r := 0; r < selem; r++ {
 		v := getLane(c.V[(int(i.rd)+r)&31], esize, idx)
 		c.Mem.WriteN(base+uint64(r*esize), esize, v)
@@ -1145,7 +1145,7 @@ func opStp64Off(c *CPU, i *inst) {
 		binary.LittleEndian.PutUint64(e.data[off:], c.R[i.rd])
 		binary.LittleEndian.PutUint64(e.data[off+8:], c.R[i.ra])
 	} else {
-		c.Mem.checkWrite(a, 16)
+		c.Mem.CheckWrite(a, 16)
 		c.Mem.Write64(a, c.R[i.rd])
 		c.Mem.Write64(a+8, c.R[i.ra])
 	}

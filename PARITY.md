@@ -26,7 +26,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Hooks, tracing, debugger | done | In Go, instead of HookZz, Dobby, Whale and xHook |
 | gdb and IDA servers | no | |
 | Stack unwinder | no | |
-| 32-bit libraries (`armeabi-v7a`) | no | In progress, see [ARM32.md](ARM32.md): the test reference is ready, the interpreter is not |
+| 32-bit libraries (`armeabi-v7a`) | no | In progress, see [ARM32.md](ARM32.md): the CPU runs ARM, Thumb-2 and VFP code, but not NEON, and no library loads yet |
 | Other Android versions | no | unidbg also bundles API levels 19 and 36; here it is 23 |
 | iOS | no | |
 

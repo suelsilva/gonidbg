@@ -1,6 +1,7 @@
 # Plan: 32-bit libraries (`armeabi-v7a`)
 
-Status: **stage 1 done; nothing runs 32-bit code yet.** Same rules as the rest of the fork: Go
+Status: **stages 1 and 2 done: there is an ARM and Thumb-2 CPU with VFPv4,
+without NEON. No library loads yet.** Same rules as the rest of the fork: Go
 only, `interp` engine, no cgo, no JVM, no other module. Asking for a 32-bit
 library with `unicorn` or `dynarmic` is an error that says so.
 
@@ -25,9 +26,13 @@ instructions decoded once per page into a handler and operands. Differences that
 shape it:
 
 - Two instruction sets. A page is decoded per mode, since the same bytes can be
-  reached as ARM and as Thumb. Thumb entries are per halfword.
+  reached as ARM and as Thumb. Thumb entries are per halfword, and one that
+  continues on the next page is decoded every time.
 - `IT` blocks. The condition is state (`CPSR.IT`), not part of the instruction:
   it must survive a hook, a thread switch and a snapshot in mid-block.
+- VFP is computed with integers (`softfloat.go`), for the rounding modes and the
+  exception bits, which the 64-bit engine does not have. The host's arithmetic is
+  used only where it cannot differ: rounding to nearest, with `IXC` already set.
 - PC is a general register: reads give +8 or +4, writes branch and may change
   mode. Any `ldm`, `pop`, `add` or `ldr` can be a jump.
 - `D` and `Q` registers overlap `S` ones, and AArch32 NEON always flushes
@@ -64,11 +69,13 @@ ABI, as in Android: loading the other kind is an error.
 
 Each ends with the 64-bit tests passing and its speed unchanged.
 
-1. **Reference: done.** `internal/arm32/ref` has 12353 instructions, half ARM and
+1. **Reference: done.** `internal/arm32/ref` has 12329 instructions, half ARM and
    half Thumb, run four times each; `emulator/testdata/libc.txt` has what libc
    and the compiler's 64-bit helpers print. See "The reference" below.
-2. **ARM, Thumb-2 and VFP.** Done when stage 1's cases match and the decoder
-   agrees with LLVM on which encodings exist.
+2. **ARM, Thumb-2 and VFP: done.** `internal/arm32`. The 16236 runs of stage 1
+   that are not NEON match. Out of 860k encodings, random in 32 bits and all of
+   the 16-bit ones, those LLVM knows and this does not are other coprocessors,
+   the kernel's instructions and what the manual calls unpredictable.
 3. **NEON.** Same, for the vector instructions.
 4. **Loading and libc.** ELF32, ABI description, thread pointer, helpers, mmap
    limit. Done when `libc`, `libm`, `libz` and `libcrypto` load, and a SHA-256
@@ -106,8 +113,14 @@ arithmetic, flags, loads and stores, integer NEON and the reciprocal estimates
 all agreed. Most of the other 4k are jumps, `IT` blocks and exclusive accesses.
 The model was a throwaway script and is not in the repository.
 
+Among those 4k there was a mistake, found when the interpreter disagreed: `VMOV`
+between two general registers and two `S` ones used the wrong `S` registers. Its
+24 instructions were taken out.
+
 The comparison also found what this translator does its own way. None of it is in
-the file, so **stage 2 and 3 have to test it from the manual**:
+the file, so it is tested from the manual: stage 2 does so for VFP, with exact
+arithmetic (`softfloat_test.go`) and cases worked out by hand, and **stage 3 has
+to do it for NEON**.
 
 - which NaN comes out of an operation, and its sign;
 - `FPSCR`'s cumulative exception bits, except `QC`;
@@ -115,7 +128,7 @@ the file, so **stage 2 and 3 have to test it from the manual**:
 - rounding modes in `vfma.f64` and its kin, and in conversions from integers;
 - NEON `vfma` and `vfms`, which it rounds twice.
 
-It does not run `strt`, `strbt`, Thumb `strht`, `fldmiax`, `fstmiax` or the
+The translator does not run `strt`, `strbt`, Thumb `strht`, `fldmiax`, `fstmiax` or the
 half-precision `vcvt` at all, and crashes on undefined instructions and in
 `longjmp`. System instructions (`svc`, `mrc`, coprocessor loads) are not there.
 

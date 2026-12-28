@@ -268,6 +268,11 @@ func assemble(list []filled, thumb bool, refused map[string]int) []assembled {
 	return codes
 }
 
+// mistaken is what Android 11's translator does wrong: a VMOV between two general
+// registers and two S ones takes the number of the S register for that of a D one,
+// so s30 is s15.
+var mistaken = regexp.MustCompile(`^vmov ((r\d+|lr), ){2}s|^vmov s\d+, s\d+, `)
+
 func device(args ...string) string {
 	o, err := exec.Command(*adb, append([]string{"-s", *serial}, args...)...).CombinedOutput()
 	if err != nil {
@@ -348,6 +353,9 @@ func run(codes []ref.Code) []ref.Code {
 		}
 		if signal != 0 {
 			log.Printf("signal %d, left out: thumb=%v %x %s", signal, codes[i].Thumb, codes[i].Bytes, codes[i].Asm)
+			continue
+		}
+		if mistaken.MatchString(codes[i].Asm) {
 			continue
 		}
 		kept = append(kept, codes[i])

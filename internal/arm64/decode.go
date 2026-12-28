@@ -601,7 +601,7 @@ const (
 
 func opDcZva(c *CPU, i *inst) {
 	a := c.R[i.rn] &^ (dczvaBytes - 1)
-	c.Mem.checkWrite(a, dczvaBytes)
+	c.Mem.CheckWrite(a, dczvaBytes)
 	for k := uint64(0); k < dczvaBytes; k += 8 {
 		c.Mem.Write64(a+k, 0)
 	}

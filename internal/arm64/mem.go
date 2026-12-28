@@ -59,7 +59,20 @@ type page struct {
 	prot  uint8
 	dirty bool      // modified since the active MemSnapshot
 	code  *codePage // decoded instructions, nil until executed
+	other *CodePage // the same for a CPU of another package
 }
+
+// CodePage is where a CPU of another package, running from this Memory, keeps
+// what it decoded from a page. It lasts until the contents of the page change.
+type CodePage struct {
+	Decoded any
+	pg      *page
+}
+
+// Bytes is the page's contents, not to be written.
+func (cp *CodePage) Bytes() *[PageSize]byte { return pageData(cp.pg) }
+
+func (p *page) dropDecoded() { p.code, p.other = nil, nil }
 
 type (
 	ptL3 [4096]*page
@@ -126,6 +139,42 @@ type Memory struct {
 	dirtyVPNs []uint64
 
 	pc *uint64 // the CPU's PC, for fault reports
+
+	codeGen uint64 // counts the times decoded code may have been dropped
+}
+
+// NewMemory returns an empty address space for a CPU of another package. pc is
+// where that CPU keeps its PC.
+func NewMemory(pc *uint64) *Memory {
+	m := &Memory{}
+	m.init(pc)
+	return m
+}
+
+// Executing reports whether vpn is the page Execute gave last, and still good.
+func (m *Memory) Executing(vpn uint64) bool { return m.fetchVPN == vpn }
+
+// CodeGen changes whenever a CodePage got from Execute may no longer be good.
+func (m *Memory) CodeGen() uint64 { return m.codeGen }
+
+// Resume makes a CodePage of this CodeGen the one being executed again.
+func (m *Memory) Resume(vpn uint64) { m.fetchVPN = vpn }
+
+// StopExecuting makes Executing false for every page.
+func (m *Memory) StopExecuting() { m.fetchVPN = noVPN }
+
+// Execute finds the page an instruction is to be fetched from, or faults.
+func (m *Memory) Execute(addr uint64, size int) *CodePage {
+	p := m.guestPage(MemFetch, addr, size, 0)
+	vpn := addr >> PageBits
+	if p.other == nil {
+		p.other = &CodePage{pg: p}
+		if e := &m.wtlb[vpn&tlbMask]; e.vpn == vpn {
+			e.vpn = noVPN // stores to this page must now drop the decoded code
+		}
+	}
+	m.fetchVPN = vpn
+	return p.other
 }
 
 func (m *Memory) init(pc *uint64) {
@@ -143,6 +192,7 @@ func (m *Memory) flushTLB() {
 	}
 	m.fetchVPN = noVPN
 	m.fetchCode = nil
+	m.codeGen++
 }
 
 func (m *Memory) lookup(vpn uint64) *page {
@@ -288,14 +338,15 @@ func (m *Memory) writable(vpn uint64, p *page) *[PageSize]byte {
 			e.vpn = noVPN
 		}
 	}
-	if p.code != nil {
+	if p.code != nil || p.other != nil {
 		m.dropCode(vpn, p)
 	}
 	return p.data
 }
 
 func (m *Memory) dropCode(vpn uint64, p *page) {
-	p.code = nil
+	p.dropDecoded()
+	m.codeGen++
 	// The cache holds the codePage pointer, which would otherwise keep serving
 	// the instructions just invalidated.
 	if e := &m.ctlb[vpn&ctlbMask]; e.vpn == vpn {
@@ -319,7 +370,7 @@ func (m *Memory) DropCode() {
 			}
 			for _, p := range l3 {
 				if p != nil {
-					p.code = nil
+					p.dropDecoded()
 				}
 			}
 		}
@@ -329,6 +380,7 @@ func (m *Memory) DropCode() {
 	}
 	m.fetchVPN = noVPN
 	m.fetchCode = nil
+	m.codeGen++
 }
 
 // HostRead copies guest memory into dst, ignoring protection (like
@@ -453,14 +505,14 @@ func (m *Memory) RestorePages(snap *MemSnapshot) {
 			if sp.data == nil {
 				if p.data != nil {
 					p.data = nil
-					p.code = nil
+					p.dropDecoded()
 				}
 			} else {
 				if p.data == nil {
 					p.data = new([PageSize]byte)
 				}
 				*p.data = *sp.data
-				p.code = nil
+				p.dropDecoded()
 			}
 		}
 	} else {
@@ -495,7 +547,7 @@ func (m *Memory) RestorePages(snap *MemSnapshot) {
 			if sp.data == nil {
 				if p.data != nil {
 					p.data = nil
-					p.code = nil
+					p.dropDecoded()
 				}
 			} else {
 				if p.data == nil {
@@ -503,7 +555,7 @@ func (m *Memory) RestorePages(snap *MemSnapshot) {
 				}
 				if *p.data != *sp.data {
 					*p.data = *sp.data
-					p.code = nil
+					p.dropDecoded()
 				}
 			}
 		}
@@ -803,9 +855,9 @@ func (m *Memory) WriteN(a uint64, size int, v uint64) {
 	}
 }
 
-// checkWrite validates a guest store of size bytes at addr without performing
+// CheckWrite validates a guest store of size bytes at addr without performing
 // it, so a multi-part store (pairs, vectors, DC ZVA) can't fault half-way.
-func (m *Memory) checkWrite(addr uint64, size int) {
+func (m *Memory) CheckWrite(addr uint64, size int) {
 	m.guestPage(MemWrite, addr, size, 0)
 	if last := addr + uint64(size) - 1; last>>PageBits != addr>>PageBits {
 		m.guestPage(MemWrite, last, size, 0)
