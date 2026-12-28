@@ -64,85 +64,14 @@ func (img *Image) Apply(be emu.Backend, base uint64, tls TLS, resolve Resolver) 
 	}
 
 	// 2. Relocations.
+	l := linker{img, be, base, tls, resolve}
+	relocate := l.arm64
+	if img.Machine == elf.EM_ARM {
+		relocate = l.arm32
+	}
 	for _, r := range img.Relocs {
-		target := base + r.Offset
-		switch r.Type {
-		case elf.R_AARCH64_NONE:
-			continue
-		case elf.R_AARCH64_RELATIVE:
-			if err := put64(be, target, base+uint64(r.Addend)); err != nil {
-				return err
-			}
-		case elf.R_AARCH64_GLOB_DAT, elf.R_AARCH64_JUMP_SLOT, elf.R_AARCH64_ABS64:
-			val, err := img.symValue(r.Sym, base, resolve)
-			if err != nil {
-				return err
-			}
-			if err := put64(be, target, val+uint64(r.Addend)); err != nil {
-				return err
-			}
-		case elf.R_AARCH64_ABS32:
-			val, err := img.symValue(r.Sym, base, resolve)
-			if err != nil {
-				return err
-			}
-			if err := put32(be, target, uint32(val+uint64(r.Addend))); err != nil {
-				return err
-			}
-		case elf.R_AARCH64_PREL32:
-			val, err := img.symValue(r.Sym, base, resolve)
-			if err != nil {
-				return err
-			}
-			if err := put32(be, target, uint32(val+uint64(r.Addend)-target)); err != nil {
-				return err
-			}
-		case elf.R_AARCH64_PREL64:
-			val, err := img.symValue(r.Sym, base, resolve)
-			if err != nil {
-				return err
-			}
-			if err := put64(be, target, val+uint64(r.Addend)-target); err != nil {
-				return err
-			}
-		case elf.R_AARCH64_COPY:
-			if int(r.Sym) < len(img.Syms) {
-				s := img.Syms[r.Sym]
-				if s.Size > 0 && resolve != nil {
-					if src, ok := resolve(s.Name, s.Bind == elf.STB_WEAK); ok && src != 0 {
-						if data, err := be.MemRead(src, s.Size); err == nil {
-							if err := be.MemWrite(target, data); err != nil {
-								return err
-							}
-						}
-					}
-				}
-			}
-		case elf.R_AARCH64_TLS_TPREL64, elf.R_AARCH64_TLS_DTPREL64, elf.R_AARCH64_TLSDESC:
-			off, err := img.tlsValue(r)
-			if err != nil {
-				return err
-			}
-			switch r.Type {
-			case elf.R_AARCH64_TLS_TPREL64:
-				off += tls.Offset
-			case elf.R_AARCH64_TLSDESC:
-				off += tls.Offset
-				if err := put64(be, target, tls.DescResolver); err != nil {
-					return err
-				}
-				target += 8
-			}
-			if err := put64(be, target, off); err != nil {
-				return err
-			}
-		case elf.R_AARCH64_TLS_DTPMOD64:
-			// The module number that __tls_get_addr gets back: here, the offset.
-			if err := put64(be, target, tls.Offset); err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("unhandled reloc type %s at 0x%x", r.Type, r.Offset)
+		if err := relocate(r); err != nil {
+			return err
 		}
 	}
 
@@ -155,6 +84,119 @@ func (img *Image) Apply(be emu.Backend, base uint64, tls TLS, resolve Resolver) 
 		}
 	}
 	return nil
+}
+
+// linker is an Apply in progress.
+type linker struct {
+	img     *Image
+	be      emu.Backend
+	base    uint64
+	tls     TLS
+	resolve Resolver
+}
+
+func (l *linker) arm64(r Reloc) error {
+	target, addend := l.base+r.Offset, uint64(r.Addend)
+	switch typ := elf.R_AARCH64(r.Type); typ {
+	case elf.R_AARCH64_NONE:
+		return nil
+	case elf.R_AARCH64_RELATIVE:
+		return put64(l.be, target, l.base+addend)
+	case elf.R_AARCH64_GLOB_DAT, elf.R_AARCH64_JUMP_SLOT, elf.R_AARCH64_ABS64,
+		elf.R_AARCH64_ABS32, elf.R_AARCH64_PREL32, elf.R_AARCH64_PREL64:
+		val, err := l.img.symValue(r.Sym, l.base, l.resolve)
+		if err != nil {
+			return err
+		}
+		val += addend
+		if typ == elf.R_AARCH64_PREL32 || typ == elf.R_AARCH64_PREL64 {
+			val -= target
+		}
+		if typ == elf.R_AARCH64_ABS32 || typ == elf.R_AARCH64_PREL32 {
+			return put32(l.be, target, uint32(val))
+		}
+		return put64(l.be, target, val)
+	case elf.R_AARCH64_COPY:
+		return l.copyObject(r)
+	case elf.R_AARCH64_TLS_TPREL64, elf.R_AARCH64_TLS_DTPREL64, elf.R_AARCH64_TLSDESC:
+		off, err := l.img.tlsValue(r)
+		if err != nil {
+			return err
+		}
+		if typ != elf.R_AARCH64_TLS_DTPREL64 {
+			off += l.tls.Offset
+		}
+		if typ == elf.R_AARCH64_TLSDESC {
+			if err := put64(l.be, target, l.tls.DescResolver); err != nil {
+				return err
+			}
+			target += 8
+		}
+		return put64(l.be, target, off)
+	case elf.R_AARCH64_TLS_DTPMOD64:
+		// The module number that __tls_get_addr gets back: here, the offset.
+		return put64(l.be, target, l.tls.Offset)
+	default:
+		return fmt.Errorf("unhandled reloc type %s at 0x%x", typ, r.Offset)
+	}
+}
+
+// arm32 is for tables without addends (REL): r.Addend is the word that was there.
+// As bionic does, that only counts where it means something: a lazily bound
+// JUMP_SLOT has the address of the PLT in it.
+func (l *linker) arm32(r Reloc) error {
+	target, addend := l.base+r.Offset, uint64(r.Addend)
+	switch typ := elf.R_ARM(r.Type); typ {
+	case elf.R_ARM_NONE:
+		return nil
+	case elf.R_ARM_RELATIVE:
+		return put32(l.be, target, uint32(l.base+addend))
+	case elf.R_ARM_GLOB_DAT, elf.R_ARM_JUMP_SLOT, elf.R_ARM_ABS32, elf.R_ARM_REL32:
+		val, err := l.img.symValue(r.Sym, l.base, l.resolve)
+		if err != nil {
+			return err
+		}
+		if typ == elf.R_ARM_ABS32 || typ == elf.R_ARM_REL32 {
+			val += addend
+		}
+		if typ == elf.R_ARM_REL32 {
+			val -= target
+		}
+		return put32(l.be, target, uint32(val))
+	case elf.R_ARM_COPY:
+		return l.copyObject(r)
+	case elf.R_ARM_TLS_TPOFF32, elf.R_ARM_TLS_DTPOFF32:
+		off, err := l.img.tlsValue(r)
+		if err != nil {
+			return err
+		}
+		if typ == elf.R_ARM_TLS_TPOFF32 {
+			off += l.tls.Offset
+		}
+		return put32(l.be, target, uint32(off))
+	case elf.R_ARM_TLS_DTPMOD32:
+		return put32(l.be, target, uint32(l.tls.Offset))
+	default:
+		return fmt.Errorf("unhandled reloc type %s at 0x%x", typ, r.Offset)
+	}
+}
+
+// copyObject services a COPY relocation: the initial contents of a variable that
+// is defined elsewhere.
+func (l *linker) copyObject(r Reloc) error {
+	if int(r.Sym) >= len(l.img.Syms) || l.resolve == nil {
+		return nil
+	}
+	s := l.img.Syms[r.Sym]
+	src, ok := l.resolve(s.Name, s.Bind == elf.STB_WEAK)
+	if s.Size == 0 || !ok || src == 0 {
+		return nil
+	}
+	data, err := l.be.MemRead(src, s.Size)
+	if err != nil {
+		return nil
+	}
+	return l.be.MemWrite(l.base+r.Offset, data)
 }
 
 // tlsValue is the offset in the module's TLS block that a relocation refers to.

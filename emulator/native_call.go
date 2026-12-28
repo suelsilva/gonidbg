@@ -257,6 +257,9 @@ func (e *Emulator) HasNativeMethod(className, name, sig string) bool {
 }
 
 func (e *Emulator) callNative(className, name, sig string, receiver uint64, args []JavaArg) (uint64, error) {
+	if e.abi.ptr == 4 {
+		return 0, fmt.Errorf("native methods: %w", errNot32)
+	}
 	key := className + "." + name + sig
 	fn, ok := e.resolveNativeAddr(className, name, sig)
 	if !ok {

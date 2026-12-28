@@ -34,6 +34,7 @@ func (r Region) End() uint64 { return r.Addr + r.Size }
 type Space struct {
 	regions []Region
 	mmapTop uint64
+	limit   uint64 // the end of the address space, or 0
 	// reserved are address ranges the embedder maps itself (import stubs, the
 	// main stack, TLS). They are not regions — they never show up in Regions()
 	// and cannot be unmapped through the Space — but Mmap must steer around
@@ -74,6 +75,9 @@ func (s *Space) occupied() []Region {
 
 func NewSpace() *Space { return &Space{mmapTop: MmapBase} }
 
+// SetLimit says where the address space ends. Mmap gives nothing past it.
+func (s *Space) SetLimit(end uint64) { s.limit = end }
+
 func pageUp(x uint64) uint64 { return (x + PageSize - 1) &^ (PageSize - 1) }
 
 // Map reserves an explicit fixed range (used by MAP_FIXED or segment placement).
@@ -97,7 +101,8 @@ func (s *Space) Map(addr, size uint64, prot int, desc string) error {
 }
 
 // Mmap allocates size bytes in the mmap arena, reusing the first free gap of at
-// least size bytes in [MmapBase, mmapTop) before advancing mmapTop.
+// least size bytes in [MmapBase, mmapTop) before advancing mmapTop. It returns 0 if
+// there is no room.
 func (s *Space) Mmap(size uint64, prot int, desc string) uint64 {
 	size = pageUp(size)
 	if size == 0 {
@@ -145,6 +150,9 @@ func (s *Space) Mmap(size uint64, prot int, desc string) uint64 {
 		cursor = s.mmapTop
 	}
 	addr := cursor
+	if s.limit != 0 && addr+size > s.limit {
+		return 0
+	}
 	s.mmapTop = addr + size
 	s.insertSorted(Region{addr, size, prot, desc})
 	return addr

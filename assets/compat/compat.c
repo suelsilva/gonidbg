@@ -7,6 +7,7 @@
 //
 // Build:
 //   aarch64-linux-android23-clang -shared -fPIC -O2 -fno-builtin -Wl,-soname,libcompat.so -s -o ../android/sdk23/lib64/libcompat.so compat.c
+//   armv7a-linux-androideabi23-clang with the same options and -o ../android/sdk23/lib/libcompat.so
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <complex.h>
@@ -567,6 +568,11 @@ E entry* hsearch(entry x, int act) { entry* r = 0; hsearch_r(x, act, &r, &shared
 
 // The loader puts the offset of the module's block where the module number goes.
 E void* __tls_get_addr(size_t* i) { return (char*)__builtin_thread_pointer() + i[0] + i[1]; }
+#ifdef __arm__
+E __attribute__((naked)) void __aeabi_read_tp(void) {  // changes no register but r0
+    __asm__(".arch armv7-a\n mrc p15, 0, r0, c13, c0, 3\n bx lr");
+}
+#endif
 
 // ---- libdl and liblog ----
 E void* dlvsym(void* h, const char* s, const char* v) { extern void* dlsym(void*, const char*); return dlsym(h, s); }

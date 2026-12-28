@@ -65,6 +65,10 @@ type Config struct {
 	ProcessName string
 	// Pid reported to the guest (getpid/gettid/...). 0 = a default (28859).
 	Pid int
+	// ABI is the kind of libraries to run: "arm64-v8a" or "armeabi-v7a", which only
+	// the "interp" engine does. Empty = that of SOPath, or else "arm64-v8a". As in
+	// Android, one process does not load both.
+	ABI string
 	// Engine selects the CPU backend: "interp" | "unicorn" | "dynarmic" | ""
 	// (auto / $GONIDBG_ENGINE / fastest compiled in).
 	Engine string
@@ -149,6 +153,7 @@ const (
 
 // Module is one loaded shared object.
 type Module struct {
+	abi    *abi
 	Name   string
 	Base   uint64
 	Img    *loader.Image
@@ -201,17 +206,18 @@ func (m *Module) Path() string {
 
 func (m *Module) guestPath(procName string) string {
 	if m.sysLib {
-		return "/system/lib64/" + m.Name
+		return "/system/" + m.abi.lib + "/" + m.Name
 	}
 	if procName == "" {
 		procName = "com.gonidbg.app"
 	}
-	return "/data/app/" + procName + "-1/lib/arm64/" + m.Name
+	return "/data/app/" + procName + "-1/lib/" + m.abi.appLib + "/" + m.Name
 }
 
 // Emulator is one isolated guest process.
 type Emulator struct {
 	cfg    Config
+	abi    *abi
 	engine string // resolved CPU engine name ("interp" / "unicorn" / "dynarmic")
 	be     emu.Backend
 	mem    *memory.Space
@@ -456,9 +462,13 @@ func (e *Emulator) Engine() string { return e.engine }
 // New boots an emulator: prepares the address space, maps bionic, and (if
 // Config.SOPath is set) loads + initializes the main library and its dependencies.
 func New(cfg Config) (_ *Emulator, err error) {
+	kind, err := chooseABI(&cfg)
+	if err != nil {
+		return nil, err
+	}
 	if cfg.AssetRoot == "" {
 		cfg.AssetRoot = Locate("assets")
-		if !hasSysroot(cfg.AssetRoot) {
+		if !kind.hasSysroot(cfg.AssetRoot) {
 			// Nothing usable on disk: fall back to the copy inside the binary.
 			dir, err := embeddedAssetRoot()
 			if err != nil {
@@ -467,13 +477,9 @@ func New(cfg Config) (_ *Emulator, err error) {
 			cfg.AssetRoot = dir
 		}
 	}
-	engine, err := emu.Resolve(cfg.Engine)
+	engine, be, err := kind.newBackend(cfg.Engine)
 	if err != nil {
-		return nil, fmt.Errorf("backend: %w", err)
-	}
-	be, err := emu.NewNamed(engine)
-	if err != nil {
-		return nil, fmt.Errorf("backend(%s): %w", engine, err)
+		return nil, err
 	}
 	defer func() {
 		if err != nil {
@@ -486,6 +492,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 	}
 	e := &Emulator{
 		cfg:          cfg,
+		abi:          kind,
 		engine:       engine,
 		be:           be,
 		mem:          memory.NewSpace(),
@@ -521,6 +528,9 @@ func New(cfg Config) (_ *Emulator, err error) {
 	e.mem.Reserve(stubBase, stubSize, "stubs")
 	e.mem.Reserve(stackBase, stackSize, "stack")
 	e.mem.Reserve(tlsBase, tlsSize, "tls")
+	if kind.ptr == 4 {
+		e.mem.SetLimit(kuserPage)
+	}
 	e.fs.SetMapsGen(e.formatMaps)
 	if cfg.FileResolver != nil {
 		e.fs.SetFallback(cfg.FileResolver)
@@ -560,6 +570,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Epoch:    cfg.Epoch,
 		RandSeed: cfg.RandSeed,
 		Uptime:   cfg.Uptime,
+		Arm32:    kind.ptr == 4,
 		Comm:     e.fs.Comm(),
 	}
 	if cfg.Uptime == 0 {
@@ -581,12 +592,17 @@ func New(cfg Config) (_ *Emulator, err error) {
 	if err := be.MemMap(tlsBase, tlsSize, emu.ProtRead|emu.ProtWrite); err != nil {
 		return nil, fmt.Errorf("map tls: %w", err)
 	}
+	if kind.ptr == 4 {
+		if err := e.mapKuserPage(); err != nil {
+			return nil, fmt.Errorf("map kernel helpers: %w", err)
+		}
+	}
 	registerHostFns(e)
 	// SP near top of stack (16-aligned).
 	_ = be.RegWrite(emu.RegSP, stackBase+stackSize-0x200)
 
 	e.initThread(mainThread, pid)
-	_ = be.RegWrite(emu.RegTPIDR_EL0, mainThread+tlsSlotsOff)
+	_ = be.RegWrite(emu.RegTPIDR_EL0, mainThread+e.abi.thread.slots)
 
 	// Route SVC: distinguish import-stub calls (by PC) from real syscalls.
 	if _, err := be.HookInterrupt(e.onInterrupt); err != nil {
@@ -619,7 +635,7 @@ const compatLib = "libcompat.so"
 // boot maps core bionic libraries, binds canonical host overrides into the
 // global symbol table, and (if configured) loads + initializes Config.SOPath.
 func (e *Emulator) boot() error {
-	lib := filepath.Join(e.cfg.AssetRoot, "android", "sdk23", "lib64")
+	lib := e.sysLibDir()
 	for _, l := range []string{"libc.so", "libm.so", "libdl.so"} {
 		m, err := e.loadModuleInternal(filepath.Join(lib, l), l, true)
 		if err != nil {
@@ -649,6 +665,11 @@ func (e *Emulator) boot() error {
 	}
 	e.main = m
 	return nil
+}
+
+// sysLibDir is where the system libraries of this kind are, on the host.
+func (e *Emulator) sysLibDir() string {
+	return filepath.Join(e.cfg.AssetRoot, "android", "sdk23", e.abi.lib)
 }
 
 // linkTouched records a change to the state linkSnapshot captures.
@@ -754,9 +775,8 @@ func (e *Emulator) loadModuleInternal(path, name string, sysLib bool) (*Module, 
 }
 
 func (e *Emulator) linkImage(img *loader.Image, path, name string, sysLib bool) (*Module, error) {
-	if img.Machine != elf.EM_AARCH64 {
-		// Its relocation types would be read as AArch64 ones that share the number.
-		return nil, fmt.Errorf("load %s: built for %v; only AArch64 (arm64-v8a) libraries can be loaded", name, img.Machine)
+	if img.Machine != e.abi.machine {
+		return nil, e.abi.wrongMachine(name, img.Machine)
 	}
 	e.loading[name] = true
 	if img.Soname != "" {
@@ -822,7 +842,7 @@ func (e *Emulator) linkImage(img *loader.Image, path, name string, sysLib bool) 
 					}
 					fnCopy(em, b)
 				}
-				_ = e.be.MemWrite(addr, []byte{0x01, 0x00, 0x00, 0xd4, 0xc0, 0x03, 0x5f, 0xd6})
+				_ = e.be.MemWrite(e.abi.trap(addr))
 			}
 			continue
 		}
@@ -832,7 +852,7 @@ func (e *Emulator) linkImage(img *loader.Image, path, name string, sysLib bool) 
 	}
 	_ = e.be.FlushCache()
 	img.DropLinkData()
-	m := &Module{Name: name, Base: base, Img: img, path: path, sysLib: sysLib, deps: deps, tls: tls.Offset}
+	m := &Module{abi: e.abi, Name: name, Base: base, Img: img, path: path, sysLib: sysLib, deps: deps, tls: tls.Offset}
 	e.modules = append(e.modules, m)
 	if img.TLSMemSz > 0 { // the threads there are get their copy now
 		e.initTLS(m, mainThread)
@@ -878,7 +898,7 @@ func (e *Emulator) locateNeeded(needed, parentPath string) (hostPath string, sys
 			return cand, false
 		}
 	}
-	sysDir := filepath.Join(e.cfg.AssetRoot, "android", "sdk23", "lib64")
+	sysDir := e.sysLibDir()
 	for _, fname := range []string{base, sysLibAlias(base)} {
 		if fname == "" {
 			continue
@@ -906,7 +926,7 @@ func (e *Emulator) resolveSymbol(name string, weak bool) (uint64, bool) {
 	}
 	if !e.compatTried && !e.cfg.DisableAutoNeeded {
 		e.compatTried = true
-		path := filepath.Join(e.cfg.AssetRoot, "android", "sdk23", "lib64", compatLib)
+		path := filepath.Join(e.sysLibDir(), compatLib)
 		if m, err := e.loadModuleInternal(path, compatLib, true); err == nil {
 			m.init.done = true
 		}
@@ -923,7 +943,7 @@ func (e *Emulator) makeStub(name string) uint64 {
 	e.linkTouched()
 	a := e.nextStub
 	e.nextStub += 8
-	_ = e.be.MemWrite(a, []byte{0x01, 0x00, 0x00, 0xd4, 0xc0, 0x03, 0x5f, 0xd6})
+	_ = e.be.MemWrite(a, e.abi.stub[:])
 	e.stubs[a] = name
 	return a
 }
@@ -931,28 +951,29 @@ func (e *Emulator) makeStub(name string) uint64 {
 // SetupJNI builds a JavaVM + JNIEnv in guest memory: both are pointers to
 // function tables filled with svc stubs, so any vm->/env-> call traps to Go.
 func (e *Emulator) SetupJNI() uint64 {
+	ptr := e.abi.ptr
 	const envSlots = 256 // > 232 JNINativeInterface entries
-	envTable := e.Alloc(envSlots*8, emu.ProtRead|emu.ProtWrite)
+	envTable := e.Alloc(envSlots*ptr, emu.ProtRead|emu.ProtWrite)
 	for i := 0; i < envSlots; i++ {
 		stub := e.makeStub(fmt.Sprintf("JNIEnv[%d]", i))
 		e.jniDispatch[stub] = i
-		_ = putU64(e.be, envTable+uint64(i)*8, stub)
+		e.putPtr(envTable+uint64(i)*ptr, stub)
 	}
 	envPtr := e.Alloc(8, emu.ProtRead|emu.ProtWrite)
-	_ = putU64(e.be, envPtr, envTable)
+	e.putPtr(envPtr, envTable)
 	e.jniEnv = envPtr
 
 	const vmSlots = 16 // JNIInvokeInterface
-	vmTable := e.Alloc(vmSlots*8, emu.ProtRead|emu.ProtWrite)
+	vmTable := e.Alloc(vmSlots*ptr, emu.ProtRead|emu.ProtWrite)
 	for i := 0; i < vmSlots; i++ {
-		_ = putU64(e.be, vmTable+uint64(i)*8, e.makeStub(fmt.Sprintf("JavaVM[%d]", i)))
+		e.putPtr(vmTable+uint64(i)*ptr, e.makeStub(fmt.Sprintf("JavaVM[%d]", i)))
 	}
 	e.getEnvStub = e.makeStub("JavaVM!GetEnv")
-	_ = putU64(e.be, vmTable+4*8, e.getEnvStub) // AttachCurrentThread
-	_ = putU64(e.be, vmTable+6*8, e.getEnvStub) // GetEnv
-	_ = putU64(e.be, vmTable+7*8, e.getEnvStub) // AttachCurrentThreadAsDaemon
+	e.putPtr(vmTable+4*ptr, e.getEnvStub) // AttachCurrentThread
+	e.putPtr(vmTable+6*ptr, e.getEnvStub) // GetEnv
+	e.putPtr(vmTable+7*ptr, e.getEnvStub) // AttachCurrentThreadAsDaemon
 	vmPtr := e.Alloc(8, emu.ProtRead|emu.ProtWrite)
-	_ = putU64(e.be, vmPtr, vmTable)
+	e.putPtr(vmPtr, vmTable)
 	e.javaVM = vmPtr
 	return vmPtr
 }
@@ -1024,10 +1045,10 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 		_ = b.Stop()
 		return
 	}
-	svc := pc - 4
+	svc := e.svcAt(b)
 	if svc == e.getEnvStub { // JavaVM->GetEnv / AttachCurrentThread*
 		envpp, _ := b.RegRead(emu.RegX1)
-		_ = putU64(b, envpp, e.jniEnv)
+		e.putPtr(envpp, e.jniEnv)
 		_ = b.RegWrite(emu.RegX0, 0) // JNI_OK
 		return
 	}
@@ -1036,6 +1057,11 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 		return
 	}
 	if idx, ok := e.jniDispatch[svc]; ok { // JNIEnv->function(...)
+		if e.abi.ptr == 4 {
+			e.stopNote = "JNI: " + errNot32.Error()
+			_ = b.Stop()
+			return
+		}
 		e.handleJNI(idx, b)
 		return
 	}
@@ -1055,7 +1081,7 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 		_ = b.RegWrite(emu.RegX0, 0)
 		return
 	}
-	num, _ := b.RegRead(emu.RegX8)
+	num, args := e.kctx.Call()
 	sched := isSchedSyscall(num)
 	if !e.canSuspend() { // (a thread that can be suspended is preempted instead, below)
 		count := &e.scCount
@@ -1076,8 +1102,8 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 		e.signalReturn(b)
 		return
 	}
-	if !sched || !e.handleSchedSyscall(b, num) {
-		e.kctx.Dispatch()
+	if !sched || !e.handleSchedSyscall(b, num, args) {
+		e.kctx.Dispatch(num, args)
 	}
 	if e.slice.yield == yieldNone && !e.kctx.Exited {
 		e.signalsDue(b)
@@ -1097,11 +1123,15 @@ var ErrCallTimeout = errors.New("guest call timed out")
 // (X0..X7, spilling args[8:] onto a 16-byte-aligned AAPCS64 stack frame),
 // returning X0. LR is set to a sentinel so emulation stops cleanly on return.
 //
+// In 32-bit code (R0..R3, then the stack) every argument is one word. A 64-bit one
+// is two, the low half first, starting at an even position; and of a 64-bit result
+// only the low half is returned.
+//
 // The call is bounded by Config.CallTimeout and, on a Pool worker, by the
 // context the worker was acquired with. Use CallFuncContext to pass a context
 // directly.
 func (e *Emulator) CallFunc(addr uint64, args ...uint64) (uint64, error) {
-	return e.callFunc(e.leaseCtx, addr, intArgs(args))
+	return e.callFunc(e.leaseCtx, addr, e.abi.intArgs(args))
 }
 
 // CallFuncContext is CallFunc with a context: when ctx is cancelled or its
@@ -1110,7 +1140,7 @@ func (e *Emulator) CallFunc(addr uint64, args ...uint64) (uint64, error) {
 // execution happened to be; Restore a snapshot (or discard the emulator) before
 // relying on it again.
 func (e *Emulator) CallFuncContext(ctx context.Context, addr uint64, args ...uint64) (uint64, error) {
-	return e.callFunc(ctx, addr, intArgs(args))
+	return e.callFunc(ctx, addr, e.abi.intArgs(args))
 }
 
 // interrupted reports why the watchdog stopped the call in progress, or nil.
@@ -1183,17 +1213,13 @@ func (e *Emulator) armWatchdog(ctx context.Context) (disarm func() error, err er
 	}, nil
 }
 
-// guestArgs are the arguments of a guest call by where AAPCS64 puts them.
+// guestArgs are the arguments of a guest call by where they go. (AAPCS64: X0..X7
+// and D0..D7; in 32 bits, R0..R3 and no others.)
 type guestArgs struct {
 	x     []uint64 // X0..X7
 	d     []uint64 // D0..D7, as raw bits
-	stack []uint64 // whatever did not fit, in order, one 8-byte slot each
+	stack []uint64 // whatever did not fit, in order, a slot each
 	fpRet bool     // the result is in D0 instead of X0
-}
-
-func intArgs(args []uint64) guestArgs {
-	n := min(len(args), 8)
-	return guestArgs{x: args[:n], stack: args[n:]}
 }
 
 func (e *Emulator) callFunc(ctx context.Context, addr uint64, args guestArgs) (ret uint64, err error) {
@@ -1260,12 +1286,14 @@ func (e *Emulator) callFunc(ctx context.Context, addr uint64, args guestArgs) (r
 		if err != nil {
 			return 0, err
 		}
-		space := (uint64(len(args.stack))*8 + 15) &^ 15 // 16-byte aligned per AAPCS64
+		space := (uint64(len(args.stack))*e.abi.slot + 15) &^ 15 // SP stays aligned
 		sp := origSP - space
-		for i, v := range args.stack {
-			if err := putU64(e.be, sp+uint64(i)*8, v); err != nil {
-				return 0, err
-			}
+		var words []byte
+		for _, v := range args.stack {
+			words = e.abi.appendPointer(words, v)
+		}
+		if err := e.be.MemWrite(sp, words); err != nil {
+			return 0, err
 		}
 		if err := e.be.RegWrite(emu.RegSP, sp); err != nil {
 			return 0, err
@@ -1404,7 +1432,7 @@ func (e *Emulator) runInit(m *Module) error {
 		return err
 	}
 	for i, addr := range ptrs {
-		if addr == 0 || addr == ^uint64(0) {
+		if addr == 0 || addr == e.abi.allOnes() {
 			continue
 		}
 		if _, err := e.CallFunc(addr); err != nil {
@@ -1414,22 +1442,16 @@ func (e *Emulator) runInit(m *Module) error {
 	return nil
 }
 
-func putU64(be emu.Backend, addr, val uint64) error {
-	var b [8]byte
-	binary.LittleEndian.PutUint64(b[:], val)
-	return be.MemWrite(addr, b[:])
-}
-
 // InitArrayPtrs reads the module's init_array function pointers from guest
 // memory AFTER relocation.
 func (e *Emulator) InitArrayPtrs(m *Module) ([]uint64, error) {
 	var ptrs []uint64
 	for i := 0; i < m.Img.InitArrayLen; i++ {
-		b, err := e.be.MemRead(m.Base+m.Img.InitArrayAddr+uint64(i)*8, 8)
+		p, err := e.ReadPointer(m.Base + m.Img.InitArrayAddr + uint64(i)*e.abi.ptr)
 		if err != nil {
 			return nil, err
 		}
-		ptrs = append(ptrs, binary.LittleEndian.Uint64(b))
+		ptrs = append(ptrs, p)
 	}
 	return ptrs, nil
 }

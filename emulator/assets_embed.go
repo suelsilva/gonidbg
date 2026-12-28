@@ -14,8 +14,8 @@ import (
 
 // hasSysroot reports whether dir holds the Android sysroot the emulator boots
 // from (it is enough to look for libc).
-func hasSysroot(dir string) bool {
-	st, err := os.Stat(filepath.Join(dir, "android", "sdk23", "lib64", "libc.so"))
+func (a *abi) hasSysroot(dir string) bool {
+	st, err := os.Stat(filepath.Join(dir, "android", "sdk23", a.lib, "libc.so"))
 	return err == nil && !st.IsDir()
 }
 
@@ -63,7 +63,7 @@ func unpackAssets(base string) (string, error) {
 		return "", err
 	}
 	final := filepath.Join(base, "assets-"+hex.EncodeToString(sum.Sum(nil))[:16])
-	if hasSysroot(final) {
+	if arm64ABI.hasSysroot(final) {
 		return final, nil
 	}
 	if err := os.MkdirAll(base, 0o755); err != nil {
@@ -93,7 +93,7 @@ func unpackAssets(base string) (string, error) {
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		// Another process unpacked the same contents first; use its copy.
-		if hasSysroot(final) {
+		if arm64ABI.hasSysroot(final) {
 			return final, nil
 		}
 		return "", err

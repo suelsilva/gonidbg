@@ -101,7 +101,7 @@ func TestLinkerAppliesRealSo(t *testing.T) {
 	// (b) a RELATIVE reloc resolved to base+addend.
 	checked := 0
 	for _, r := range img.Relocs {
-		if r.Type == elf.R_AARCH64_RELATIVE {
+		if r.Type == uint32(elf.R_AARCH64_RELATIVE) {
 			got, _ := be.MemRead(base+r.Offset, 8)
 			want := base + uint64(r.Addend)
 			if binary.LittleEndian.Uint64(got) != want {
@@ -121,7 +121,7 @@ func TestLinkerAppliesRealSo(t *testing.T) {
 
 	// (c) a JUMP_SLOT import points at a resolver-provided stub (non-zero).
 	for _, r := range img.Relocs {
-		if r.Type == elf.R_AARCH64_JUMP_SLOT {
+		if r.Type == uint32(elf.R_AARCH64_JUMP_SLOT) {
 			got, _ := be.MemRead(base+r.Offset, 8)
 			if binary.LittleEndian.Uint64(got) == 0 {
 				t.Fatalf("JUMP_SLOT @0x%x not resolved", r.Offset)

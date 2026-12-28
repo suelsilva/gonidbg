@@ -96,7 +96,7 @@ func (e *Emulator) LoadAPKLibrary(name string) (*Module, error) {
 	if !strings.HasSuffix(name, ".so") {
 		name = "lib" + name + ".so"
 	}
-	return e.LoadLibrary(apkPath + "lib/arm64-v8a/" + name)
+	return e.LoadLibrary(apkPath + "lib/" + e.abi.name + "/" + name)
 }
 
 func checkJNIVersion(v uint64) error {

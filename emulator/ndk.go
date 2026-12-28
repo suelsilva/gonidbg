@@ -40,7 +40,7 @@ func (e *Emulator) installNDK() {
 	e.ndk = ndkState{map[uint64]asset{}, map[uint64]*dvm.Bitmap{}}
 	for name, fn := range ndkFuncs {
 		e.hostByName[name] = func(e *Emulator, b emu.Backend) {
-			r := fn(e, func(i int) uint64 { v, _ := b.RegRead(emu.RegX0 + emu.Reg(i)); return v })
+			r := fn(e, func(i int) uint64 { return e.arg(b, i) })
 			_ = b.RegWrite(emu.RegX0, r)
 		}
 	}
@@ -192,7 +192,7 @@ var ndkFuncs = map[string]cFunc{
 			e.ndk.pixels[p] = b
 		}
 		if arg(2) != 0 {
-			_ = e.WriteU64(arg(2), p)
+			_ = e.WritePointer(arg(2), p)
 		}
 		return 0
 	},

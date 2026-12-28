@@ -18,6 +18,7 @@ import (
 // only thing bionic's linker looks at.
 type dynInfo struct {
 	f      *elf.File
+	c      class
 	fromPT bool
 	ents   []dynEnt // PT_DYNAMIC entries (fromPT only)
 	strtab []byte   // DT_STRTAB contents (fromPT only)
@@ -31,11 +32,10 @@ type dynEnt struct {
 const (
 	maxDynBytes = 1 << 20 // PT_DYNAMIC larger than this is not a real table
 	maxDynSyms  = 1 << 20
-	symEntSize  = 24 // sizeof(Elf64_Sym)
 )
 
 func newDynInfo(f *elf.File) (*dynInfo, error) {
-	d := &dynInfo{f: f}
+	d := &dynInfo{f: f, c: classOf(f)}
 	if f.SectionByType(elf.SHT_DYNAMIC) != nil {
 		return d, nil
 	}
@@ -52,8 +52,8 @@ func newDynInfo(f *elf.File) (*dynInfo, error) {
 		}
 		return d, nil // has sections but is not dynamic; nothing to link
 	}
-	if f.Class != elf.ELFCLASS64 || f.ByteOrder != binary.LittleEndian {
-		return nil, fmt.Errorf("PT_DYNAMIC of a %v %v ELF is not supported", f.Class, f.ByteOrder)
+	if f.ByteOrder != binary.LittleEndian {
+		return nil, fmt.Errorf("PT_DYNAMIC of a %v ELF is not supported", f.ByteOrder)
 	}
 	if dynProg.Filesz > maxDynBytes {
 		return nil, fmt.Errorf("PT_DYNAMIC is %d bytes", dynProg.Filesz)
@@ -63,12 +63,12 @@ func newDynInfo(f *elf.File) (*dynInfo, error) {
 		return nil, fmt.Errorf("read PT_DYNAMIC: %w", err)
 	}
 	d.fromPT = true
-	for off := 0; off+16 <= len(buf); off += 16 {
-		tag := elf.DynTag(binary.LittleEndian.Uint64(buf[off:]))
+	for off := 0; off+2*d.c.word <= len(buf); off += 2 * d.c.word {
+		tag := elf.DynTag(d.c.uint(buf[off:]))
 		if tag == elf.DT_NULL {
 			break
 		}
-		d.ents = append(d.ents, dynEnt{tag, binary.LittleEndian.Uint64(buf[off+8:])})
+		d.ents = append(d.ents, dynEnt{tag, d.c.uint(buf[off+d.c.word:])})
 	}
 	if st, sz := d.value(elf.DT_STRTAB), d.value(elf.DT_STRSZ); st != 0 && sz != 0 {
 		d.strtab = readVaddr(f, st, sz)
@@ -137,21 +137,13 @@ func (d *dynInfo) symbols() ([]elf.Symbol, error) {
 	if n <= 1 {
 		return nil, nil
 	}
-	data := readVaddr(d.f, symtab, uint64(n)*symEntSize)
+	data := readVaddr(d.f, symtab, uint64(n*d.c.symSize))
 	if data == nil {
 		return nil, fmt.Errorf("dynamic symbol table (%d entries at 0x%x) is not inside a loaded segment", n, symtab)
 	}
 	syms := make([]elf.Symbol, 0, n-1)
 	for i := 1; i < n; i++ {
-		e := data[i*symEntSize:]
-		syms = append(syms, elf.Symbol{
-			Name:    d.str(uint64(binary.LittleEndian.Uint32(e[0:]))),
-			Info:    e[4],
-			Other:   e[5],
-			Section: elf.SectionIndex(binary.LittleEndian.Uint16(e[6:])),
-			Value:   binary.LittleEndian.Uint64(e[8:]),
-			Size:    binary.LittleEndian.Uint64(e[16:]),
-		})
+		syms = append(syms, d.c.symbol(data[i*d.c.symSize:], d.str))
 	}
 	return syms, nil
 }
@@ -172,7 +164,7 @@ func (d *dynInfo) symCount() int {
 	if n == 0 {
 		// No usable hash table: linkers emit .dynstr right after .dynsym.
 		if sym, str := d.value(elf.DT_SYMTAB), d.value(elf.DT_STRTAB); str > sym {
-			n = int((str - sym) / symEntSize)
+			n = int((str - sym) / uint64(d.c.symSize))
 		}
 	}
 	return min(n, maxDynSyms)
@@ -191,7 +183,7 @@ func (d *dynInfo) gnuHashSymCount(addr uint64) int {
 	if nbuckets == 0 || nbuckets > maxDynSyms || bloomSize > maxDynSyms {
 		return 0
 	}
-	bucketsAt := addr + 16 + bloomSize*8
+	bucketsAt := addr + 16 + bloomSize*uint64(d.c.word)
 	buckets := readVaddr(d.f, bucketsAt, nbuckets*4)
 	if buckets == nil {
 		return 0

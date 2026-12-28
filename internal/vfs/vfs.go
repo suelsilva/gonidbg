@@ -137,6 +137,13 @@ func (v *VFS) hostPath(guest string) string {
 		if b := assetBase(guest); b != "" {
 			return filepath.Join(sdk, "lib64", b)
 		}
+	case strings.HasPrefix(guest, "/system/lib/"),
+		strings.HasPrefix(guest, "/vendor/lib/"),
+		strings.HasPrefix(guest, "/system/vendor/lib/"),
+		strings.HasPrefix(guest, "/apex/com.android.runtime/lib/"):
+		if b := assetBase(guest); b != "" {
+			return filepath.Join(sdk, "lib", b)
+		}
 	case guest == "/dev/__properties__":
 		return filepath.Join(sdk, "dev", "__properties__")
 	case guest == "/proc/stat":
@@ -203,7 +210,7 @@ func (v *VFS) IsDir(guest string) bool {
 	norm := v.normalizeProc(guest)
 	switch norm {
 	case "/", "/dev", "/proc", "/proc/self", "/proc/self/fd", "/proc/self/task",
-		"/system", "/system/bin", "/system/lib64", "/system/usr",
+		"/system", "/system/bin", "/system/lib", "/system/lib64", "/system/usr",
 		"/system/usr/share", "/system/usr/share/zoneinfo",
 		"/data", "/data/local", "/data/local/tmp",
 		"/sys", "/sys/devices", "/sys/devices/system", cpuDir:
@@ -277,8 +284,8 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 		for _, f := range []string{"online", "possible", "present"} {
 			add(f, false)
 		}
-	case "/system/lib64":
-		sdkLib := filepath.Join(v.assetRoot, "android", "sdk23", "lib64")
+	case "/system/lib", "/system/lib64":
+		sdkLib := filepath.Join(v.assetRoot, "android", "sdk23", path.Base(norm))
 		if ents, err := os.ReadDir(sdkLib); err == nil {
 			for _, e := range ents {
 				add(e.Name(), e.IsDir())
@@ -294,6 +301,7 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 		}
 	}
 	if norm == "/system" {
+		add("lib", true)
 		add("lib64", true)
 		add("usr", true)
 	}

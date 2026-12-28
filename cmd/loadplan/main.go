@@ -45,12 +45,12 @@ func main() {
 	fmt.Printf("\n== relocations: %d total ==\n", len(img.Relocs))
 	hist := img.RelocHistogram()
 	type kv struct {
-		t elf_R
+		t string
 		n int
 	}
 	var rows []kv
 	for t, n := range hist {
-		rows = append(rows, kv{elf_R(t), n})
+		rows = append(rows, kv{img.RelocName(t), n})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].n > rows[j].n })
 	for _, r := range rows {
@@ -87,5 +87,3 @@ func main() {
 		}
 	}
 }
-
-type elf_R = interface{ String() string }

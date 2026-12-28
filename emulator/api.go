@@ -22,6 +22,9 @@ const (
 // Alloc maps a fresh guest region with the given protection and returns its base.
 func (e *Emulator) Alloc(size uint64, prot int) uint64 {
 	a := e.mem.Mmap(size, prot, "alloc")
+	if a == 0 {
+		return 0 // only a 32-bit process can run out of addresses
+	}
 	_ = e.be.MemMap(a, (size+0xfff)&^0xfff, prot)
 	return a
 }
@@ -194,6 +197,9 @@ func (e *Emulator) Disasm(addr uint64, count int) ([]DisasmInsn, error) {
 	if e.closed() {
 		return nil, errClosed
 	}
+	if e.abi.ptr == 4 {
+		return nil, fmt.Errorf("disassemble: %w", errNot32)
+	}
 	if count <= 0 {
 		return nil, nil
 	}
@@ -312,23 +318,22 @@ func (h *Hook) Return(ret uint64) {
 type ReplaceFunc func(h *Hook) uint64
 
 // Replace makes calls to the function at addr run fn instead (the entry is
-// overwritten with an `svc #0; ret` trampoline, preserving the original 8 bytes
+// overwritten with an `svc #0; ret` trampoline, preserving the original bytes
 // so Unreplace can restore the native implementation). Works across all three
 // CPU backends (interp, unicorn, dynarmic).
 func (e *Emulator) Replace(addr uint64, fn ReplaceFunc) {
 	e.linkTouched()
+	at, code := e.abi.trap(addr)
 	if _, already := e.origBytes[addr]; !already {
-		if old, err := e.be.MemRead(addr, 8); err == nil && len(old) == 8 {
-			cp := make([]byte, 8)
-			copy(cp, old)
-			e.origBytes[addr] = cp
+		if old, err := e.be.MemRead(at, uint64(len(code))); err == nil {
+			e.origBytes[addr] = bytes.Clone(old)
 		}
 	}
 	e.replaced[addr] = func(em *Emulator, b emu.Backend) {
 		ret := fn(&Hook{em})
 		_ = b.RegWrite(emu.RegX0, ret)
 	}
-	_ = e.WriteBytes(addr, []byte{0x01, 0x00, 0x00, 0xd4, 0xc0, 0x03, 0x5f, 0xd6})
+	_ = e.WriteBytes(at, code)
 	_ = e.be.FlushCache()
 }
 
@@ -342,7 +347,7 @@ func (e *Emulator) ReplaceSymbol(name string, fn ReplaceFunc) error {
 	return nil
 }
 
-// Unreplace removes a Replace hook at addr and restores the original 8 bytes of
+// Unreplace removes a Replace hook at addr and restores the original bytes of
 // guest code (or canonical host stub). Returns true if a hook was removed.
 func (e *Emulator) Unreplace(addr uint64) bool {
 	if _, ok := e.replaced[addr]; !ok {
@@ -351,7 +356,8 @@ func (e *Emulator) Unreplace(addr uint64) bool {
 	e.linkTouched()
 	delete(e.replaced, addr)
 	if orig, ok := e.origBytes[addr]; ok {
-		_ = e.WriteBytes(addr, orig)
+		at, _ := e.abi.trap(addr)
+		_ = e.WriteBytes(at, orig)
 		delete(e.origBytes, addr)
 		_ = e.be.FlushCache()
 	}

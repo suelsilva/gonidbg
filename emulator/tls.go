@@ -6,7 +6,8 @@ import (
 	"github.com/sisi0318/gonidbg/internal/loader"
 )
 
-// A thread's block, as bionic lays it out (sdk23, LP64):
+// A thread's block, as bionic lays it out (sdk23; the offsets are those of 64 bits,
+// see threadLayout):
 //
 //	+0x000  pthread_internal_t, whose address is the pthread_t
 //	+0x0b0    its TLS slots, where TPIDR_EL0 points
@@ -15,7 +16,6 @@ import (
 //	+0x10b0 the thread-local variables of the libraries (ELF TLS, which the NDK
 //	        uses from API level 29 on), at the same offsets in every thread
 const (
-	tlsSlotsOff    = 0xb0
 	staticTLSStart = 0x1000 // from TPIDR_EL0
 
 	tlsSlotSelf       = 0
@@ -25,13 +25,13 @@ const (
 
 // initThread sets up what libc expects to find in a new block.
 func (e *Emulator) initThread(block uint64, tid int) {
-	slots := block + tlsSlotsOff
-	_ = putU64(e.be, slots+tlsSlotSelf*8, slots)
-	_ = putU64(e.be, slots+tlsSlotThread*8, block)
-	_ = e.WriteU32(block+pthreadTidOff, uint32(tid))
+	slots, ptr := block+e.abi.thread.slots, e.abi.ptr
+	e.putPtr(slots+tlsSlotSelf*ptr, slots)
+	e.putPtr(slots+tlsSlotThread*ptr, block)
+	_ = e.WriteU32(block+e.abi.thread.tid, uint32(tid))
 	if guard, ok := e.syms["__stack_chk_guard"]; ok {
-		v, _ := e.ReadU64(guard)
-		_ = putU64(e.be, slots+tlsSlotStackGuard*8, v)
+		v, _ := e.ReadPointer(guard)
+		e.putPtr(slots+tlsSlotStackGuard*ptr, v)
 	}
 }
 
@@ -40,15 +40,15 @@ func (e *Emulator) reserveTLS(img *loader.Image) (loader.TLS, error) {
 	if img.TLSMemSz == 0 {
 		return loader.TLS{}, nil
 	}
-	at := uint64(staticTLSStart)
+	at, slots := uint64(staticTLSStart), e.abi.thread.slots
 	for _, m := range e.modules {
 		if m.Img.TLSMemSz > 0 {
 			at = max(at, m.tls+m.Img.TLSMemSz)
 		}
 	}
-	at = (at+tlsSlotsOff+img.TLSAlign-1)&^(img.TLSAlign-1) - tlsSlotsOff // blocks are page-aligned
-	if tlsSlotsOff+at+img.TLSMemSz > fiberTLSSize {
-		return loader.TLS{}, fmt.Errorf("no room for %d bytes of thread-local storage: %d are left", img.TLSMemSz, fiberTLSSize-tlsSlotsOff-at)
+	at = (at+slots+img.TLSAlign-1)&^(img.TLSAlign-1) - slots // blocks are page-aligned
+	if slots+at+img.TLSMemSz > fiberTLSSize {
+		return loader.TLS{}, fmt.Errorf("no room for %d bytes of thread-local storage: %d are left", img.TLSMemSz, fiberTLSSize-slots-at)
 	}
 	if e.tlsDesc == 0 {
 		// ldr x0, [x0, #8] ; ret
@@ -71,5 +71,5 @@ func (e *Emulator) initTLS(m *Module, block uint64) {
 	if init, err := e.be.MemRead(m.Base+m.Img.TLSAddr, m.Img.TLSFileSz); err == nil {
 		copy(vars, init)
 	}
-	_ = e.be.MemWrite(block+tlsSlotsOff+m.tls, vars)
+	_ = e.be.MemWrite(block+e.abi.thread.slots+m.tls, vars)
 }

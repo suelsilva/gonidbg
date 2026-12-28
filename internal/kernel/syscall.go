@@ -200,6 +200,7 @@ type Context struct {
 
 	// Uptime is how long the device had been up when the emulator booted.
 	Uptime time.Duration
+	Arm32  bool   // the guest is 32-bit code
 	Comm   string // name of the main thread until prctl changes it
 	// HasThread reports whether tid is a live thread other than the main one.
 	HasThread func(tid int) bool
@@ -235,7 +236,7 @@ type Context struct {
 	wfiles     map[string][]byte // writable in-memory FS overlay
 	deleted    map[string]bool   // unlinked paths
 	dirs       map[string]bool   // directories created via mkdirat
-	unimpl     map[uint64]int    // counts of unimplemented syscall numbers hit
+	unimpl     map[uint64]int    // counts of unimplemented syscall numbers hit, in the guest's numbering
 	sig        signalState
 	names      map[int]string   // by tid, set with prctl
 	prctl      map[int32]uint64 // by the PR_GET_ option
@@ -713,38 +714,29 @@ var Names = map[uint64]string{
 	SYS_getrandom: "getrandom", SYS_statx: "statx",
 }
 
-// Dispatch reads the syscall number + args from the backend, runs the handler,
-// and writes the result to x0.
-func (c *Context) Dispatch() {
-	num, _ := c.B.RegRead(emu.RegX8)
-	var args [6]uint64
-	for i, r := range []emu.Reg{emu.RegX0, emu.RegX1, emu.RegX2, emu.RegX3, emu.RegX4, emu.RegX5} {
-		args[i], _ = c.B.RegRead(r)
-	}
+// Dispatch runs the handler of a system call, as Call gives it, and writes the
+// result to x0.
+func (c *Context) Dispatch(num uint64, args [6]uint64) {
 	var straceArgs string
 	if c.Strace != nil {
 		straceArgs = c.formatStraceArgs(num, args)
 	}
-	h, ok := table[num]
+	h := handlerOf(num)
 	var ret int64
-	if !ok || h == nil {
+	if h == nil {
 		if c.unimpl == nil {
 			c.unimpl = map[uint64]int{}
 		}
-		c.unimpl[num]++
+		c.unimpl[num&^arm32Call]++
 		if c.Verbose {
-			fmt.Printf("[syscall] UNIMPLEMENTED #%d (%s) args=%v\n", num, Names[num], args)
+			fmt.Printf("[syscall] UNIMPLEMENTED #%d (%s) args=%v\n", num&^arm32Call, Name(num), args)
 		}
 		ret = -ENOSYS
 	} else {
 		ret = h(c, args)
 	}
 	if c.Strace != nil {
-		name := Names[num]
-		if name == "" {
-			name = fmt.Sprintf("sys_%d", num)
-		}
-		fmt.Fprintf(c.Strace, "[strace] %s(%s) = %s\n", name, straceArgs, formatStraceRet(num, ret))
+		fmt.Fprintf(c.Strace, "[strace] %s(%s) = %s\n", Name(num), straceArgs, formatStraceRet(num, ret))
 	}
 	_ = c.B.RegWrite(emu.RegX0, uint64(ret))
 }
@@ -880,7 +872,9 @@ func sysMmap(c *Context, a [6]uint64) int64 {
 		if flags&mapAnon == 0 {
 			desc = descFileMap
 		}
-		addr = c.Mem.Mmap(length, prot, desc)
+		if addr = c.Mem.Mmap(length, prot, desc); addr == 0 {
+			return -ENOMEM
+		}
 	} else {
 		addr = 0x40000000
 	}
@@ -937,7 +931,9 @@ func sysMremap(c *Context, a [6]uint64) int64 {
 	}
 	var newAddr uint64
 	if c.Mem != nil {
-		newAddr = c.Mem.Mmap(newLen, prot, "mremap")
+		if newAddr = c.Mem.Mmap(newLen, prot, "mremap"); newAddr == 0 {
+			return -ENOMEM
+		}
 	} else {
 		newAddr = oldAddr + oldLen + 0x10000
 	}
@@ -2009,6 +2005,9 @@ func writeStatMode(c *Context, addr uint64, size int64, mode uint32, ino uint64)
 	binary.LittleEndian.PutUint64(st[48:], uint64(size))           // st_size
 	binary.LittleEndian.PutUint32(st[56:], 0x1000)                 // st_blksize
 	binary.LittleEndian.PutUint64(st[64:], uint64((size+511)/512)) // st_blocks
+	if c.Arm32 {
+		return c.B.MemWrite(addr, stat64(st[:], times[0], times[1]))
+	}
 	return c.B.MemWrite(addr, st[:])
 }
 
@@ -2420,7 +2419,7 @@ func sysUname(c *Context, a [6]uint64) int64 {
 	set(1, "localhost")
 	set(2, "4.14.117-gonidbg")
 	set(3, "#1 SMP PREEMPT")
-	set(4, "aarch64")
+	set(4, c.machine())
 	set(5, "localdomain")
 	if err := c.B.MemWrite(a[0], buf[:]); err != nil {
 		return -EFAULT

@@ -150,6 +150,24 @@ func (c *CPU) SetCPSR(v uint32) {
 	c.batchEnd = 0
 }
 
+// At is PC with the Thumb bit, as a function pointer has it.
+func (c *CPU) At() uint32 {
+	if c.Thumb {
+		return uint32(c.PC) | 1
+	}
+	return uint32(c.PC)
+}
+
+// GoTo makes a pointer like that the next instruction. Going to where it already is
+// changes nothing, not even in the middle of an IT block.
+func (c *CPU) GoTo(to uint32) {
+	if to == c.At() {
+		return
+	}
+	c.it = 0
+	c.exchange(to)
+}
+
 func (c *CPU) InsnCount() uint64 { return c.icount }
 
 // Stop asks a running Run to return before the next instruction.
@@ -157,7 +175,7 @@ func (c *CPU) Stop() { c.stopReq.Store(true) }
 
 // Release drops the address space, the decoded instructions and every hook.
 func (c *CPU) Release() {
-	c.Mem = arm64.NewMemory(&c.PC)
+	c.Mem.Reset()
 	c.arm, c.thumb, c.pages, c.pagesGen = nil, nil, [64]cachedPage{}, 0
 	c.codeHooks, c.intrHooks = nil, nil
 }

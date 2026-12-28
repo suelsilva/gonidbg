@@ -7,8 +7,8 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 Bundled third-party binaries (under assets/android/sdk23/)
 --------------------------------------------------------------------------------
 
-To emulate Android native libraries, this project bundles a small Android (AOSP)
-AArch64 sysroot. These are third-party binaries, redistributed under their
+To emulate Android native libraries, this project bundles two small Android (AOSP)
+sysroots, for AArch64 (lib64/) and 32-bit ARM (lib/). These are third-party binaries, redistributed under their
 respective licenses:
 
   - bionic libc.so / libm.so / libdl.so / liblog.so / libstdc++ (libstdcpp.so,

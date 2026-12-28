@@ -49,7 +49,7 @@ func TestLoadRejectsOtherMachines(t *testing.T) {
 	raw = append([]byte(nil), raw...)
 	binary.LittleEndian.PutUint16(raw[18:], 62) // e_machine = EM_X86_64
 	e := bootWith(t, "interp", func(*Config) {})
-	if _, err := e.LoadModuleBytes(raw, "x86.so"); err == nil || !strings.Contains(err.Error(), "AArch64") {
+	if _, err := e.LoadModuleBytes(raw, "x86.so"); err == nil || !strings.Contains(err.Error(), "EM_X86_64") {
 		t.Errorf("loading an x86-64 library: %v", err)
 	}
 }

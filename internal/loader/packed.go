@@ -2,7 +2,6 @@ package loader
 
 import (
 	"debug/elf"
-	"encoding/binary"
 	"fmt"
 )
 
@@ -73,7 +72,7 @@ func (s *sleb) next() (int64, error) {
 // may share an offset stride, an r_info, and/or an addend, so the common case
 // (a long run of consecutive RELATIVE entries 8 bytes apart) costs a few bytes
 // total. implicit supplies the addend for entries whose group carries none.
-func decodeAPS2(data []byte, implicit func(vaddr uint64) int64) ([]Reloc, error) {
+func (c class) decodeAPS2(data []byte, implicit func(vaddr uint64) int64) ([]Reloc, error) {
 	if len(data) < 4 || string(data[:4]) != "APS2" {
 		return nil, fmt.Errorf("packed relocs: want APS2 magic, got %q", data[:min(4, len(data))])
 	}
@@ -160,37 +159,34 @@ func decodeAPS2(data []byte, implicit func(vaddr uint64) int64) ([]Reloc, error)
 				// REL form: the value already at the patch site is the addend.
 				a = implicit(uint64(offset))
 			}
-			out = append(out, Reloc{
-				Offset: uint64(offset),
-				Type:   elf.R_AARCH64(uint64(info) & 0xffffffff),
-				Sym:    uint32(uint64(info) >> 32),
-				Addend: a,
-			})
+			typ, sym := c.info(uint64(info))
+			out = append(out, Reloc{Offset: uint64(offset), Type: typ, Sym: sym, Addend: a})
 		}
 	}
 	return out, nil
 }
 
-// decodeRELR expands an SHT_RELR section. Every entry is an R_AARCH64_RELATIVE
+// decodeRELR expands an SHT_RELR section. Every entry is a RELATIVE relocation
 // with an implicit addend; the section encodes only the addresses. An even word
-// is an address that resets the cursor, an odd word is a 63-bit bitmap of the
-// 8-byte slots following the cursor.
-func decodeRELR(data []byte, implicit func(vaddr uint64) int64) []Reloc {
+// is an address that resets the cursor, an odd word is a bitmap, of as many bits
+// as it has left, of the words following the cursor.
+func (c class) decodeRELR(data []byte, implicit func(vaddr uint64) int64) []Reloc {
 	var out []Reloc
 	emit := func(at uint64) {
 		a := int64(0)
 		if implicit != nil {
 			a = implicit(at)
 		}
-		out = append(out, Reloc{Offset: at, Type: elf.R_AARCH64_RELATIVE, Addend: a})
+		out = append(out, Reloc{Offset: at, Type: c.relative, Addend: a})
 	}
 	var where uint64
-	for off := 0; off+8 <= len(data); off += 8 {
-		e := binary.LittleEndian.Uint64(data[off:])
+	word := uint64(c.word)
+	for ; len(data) >= c.word; data = data[c.word:] {
+		e := c.uint(data)
 		if e&1 == 0 { // address entry
 			where = e
 			emit(where)
-			where += 8
+			where += word
 			continue
 		}
 		at := where
@@ -198,29 +194,9 @@ func decodeRELR(data []byte, implicit func(vaddr uint64) int64) []Reloc {
 			if bits&1 != 0 {
 				emit(at)
 			}
-			at += 8
+			at += word
 		}
-		where += 63 * 8
-	}
-	return out
-}
-
-// decodeREL expands a plain SHT_REL section (16-byte entries, implicit addend).
-func decodeREL(data []byte, implicit func(vaddr uint64) int64) []Reloc {
-	var out []Reloc
-	for off := 0; off+16 <= len(data); off += 16 {
-		rOff := binary.LittleEndian.Uint64(data[off:])
-		rInfo := binary.LittleEndian.Uint64(data[off+8:])
-		a := int64(0)
-		if implicit != nil {
-			a = implicit(rOff)
-		}
-		out = append(out, Reloc{
-			Offset: rOff,
-			Type:   elf.R_AARCH64(rInfo & 0xffffffff),
-			Sym:    uint32(rInfo >> 32),
-			Addend: a,
-		})
+		where += (8*word - 1) * word
 	}
 	return out
 }
@@ -229,16 +205,17 @@ func decodeREL(data []byte, implicit func(vaddr uint64) int64) []Reloc {
 // in the file image. REL and RELR carry no explicit addend — whatever the
 // linker left at the patch site is it.
 func implicitAddendFunc(f *elf.File) func(uint64) int64 {
+	c := classOf(f)
 	return func(vaddr uint64) int64 {
 		for _, p := range f.Progs {
-			if p.Type != elf.PT_LOAD || vaddr < p.Vaddr || vaddr+8 > p.Vaddr+p.Filesz {
+			if p.Type != elf.PT_LOAD || vaddr < p.Vaddr || vaddr+uint64(c.word) > p.Vaddr+p.Filesz {
 				continue
 			}
-			var b [8]byte
-			if _, err := p.ReadAt(b[:], int64(vaddr-p.Vaddr)); err != nil {
+			b := make([]byte, c.word)
+			if _, err := p.ReadAt(b, int64(vaddr-p.Vaddr)); err != nil {
 				return 0
 			}
-			return int64(binary.LittleEndian.Uint64(b[:]))
+			return c.int(b)
 		}
 		return 0 // .bss or unmapped: nothing was stored there
 	}

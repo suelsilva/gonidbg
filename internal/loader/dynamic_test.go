@@ -113,7 +113,7 @@ func TestPackedRelocHeaderDoesNotPreallocate(t *testing.T) {
 	stream := append([]byte("APS2"), 0x80, 0x80, 0x80, 0x08, 0x00) // count = 1<<24, offset = 0
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	_, err := decodeAPS2(stream, nil)
+	_, err := class64.decodeAPS2(stream, nil)
 	runtime.ReadMemStats(&after)
 	if err == nil {
 		t.Error("a stream that ends after its header decoded without error")

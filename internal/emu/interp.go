@@ -18,10 +18,15 @@ import (
 func init() { Register("interp", newInterpBackend) }
 
 type interpBackend struct {
+	interpMemory
 	c *arm64.CPU
 }
 
-func newInterpBackend() (Backend, error) { return &interpBackend{c: arm64.New()}, nil }
+func newInterpBackend() (Backend, error) {
+	b := &interpBackend{c: arm64.New()}
+	b.interpMemory = interpMemory{&b.c.Mem, b, 1 << 48}
+	return b, nil
+}
 
 // CodeHooksSupported: the interpreter calls code hooks per instruction.
 func (b *interpBackend) CodeHooksSupported() bool { return true }
@@ -78,37 +83,6 @@ func (b *interpBackend) ReadGPRegs() ([34]uint64, error) {
 	return b.c.ReadGPRegs(), nil
 }
 
-func (b *interpBackend) MemMap(addr, size uint64, prot int) error {
-	return b.c.Mem.Map(addr, size, prot)
-}
-
-func (b *interpBackend) MemUnmap(addr, size uint64) error { return b.c.Mem.Unmap(addr, size) }
-
-func (b *interpBackend) MemProtect(addr, size uint64, prot int) error {
-	return b.c.Mem.Protect(addr, size, prot)
-}
-
-func (b *interpBackend) MemWrite(addr uint64, data []byte) error {
-	if len(data) == 0 {
-		return nil
-	}
-	return b.c.Mem.HostWrite(addr, data)
-}
-
-func (b *interpBackend) MemRead(addr uint64, size uint64) ([]byte, error) {
-	if size == 0 {
-		return nil, nil
-	}
-	if size > MaxMemReadLen {
-		return nil, fmt.Errorf("mem_read @0x%x: size %d exceeds MaxMemReadLen (%d)", addr, size, uint64(MaxMemReadLen))
-	}
-	buf := make([]byte, size)
-	if err := b.c.Mem.HostRead(addr, buf); err != nil {
-		return nil, err
-	}
-	return buf, nil
-}
-
 // Hook callbacks are wrapped in guardHook so a panic in a syscall or JNI
 // handler stops emulation and surfaces as a failed call, exactly as it does on
 // the cgo backends (where an unguarded panic would abort the process).
@@ -124,30 +98,6 @@ func (b *interpBackend) HookInterrupt(fn InterruptHookFunc) (HookHandle, error) 
 	rm := b.c.AddInterruptHook(func(intno uint32) {
 		defer guardHook(b, "interrupt")
 		fn(b, intno)
-	})
-	return funcHook(rm), nil
-}
-
-func (b *interpBackend) HookMemInvalid(fn func(Backend, int, uint64, int, int64) bool) (HookHandle, error) {
-	rm := b.c.Mem.AddInvalidHook(func(kind int, addr uint64, size int, value int64) (handled bool) {
-		defer guardHook(b, "memory")
-		return fn(b, kind, addr, size, value)
-	})
-	return funcHook(rm), nil
-}
-
-func (b *interpBackend) HookMemRead(start, end uint64, fn func(Backend, uint64, int)) (HookHandle, error) {
-	rm := b.c.Mem.AddReadHook(start, end, func(addr uint64, size int, _ int64) {
-		defer guardHook(b, "memory")
-		fn(b, addr, size)
-	})
-	return funcHook(rm), nil
-}
-
-func (b *interpBackend) HookMemWrite(start, end uint64, fn func(Backend, uint64, int, int64)) (HookHandle, error) {
-	rm := b.c.Mem.AddWriteHook(start, end, func(addr uint64, size int, value int64) {
-		defer guardHook(b, "memory")
-		fn(b, addr, size, value)
 	})
 	return funcHook(rm), nil
 }
@@ -204,28 +154,6 @@ func (b *interpBackend) RestoreContext(ctx CPUContext) error {
 	b.c.RestoreContext(c.x)
 	return nil
 }
-
-type interpMemSnap struct{ s *arm64.MemSnapshot }
-
-func (m *interpMemSnap) Free() { m.s = nil }
-
-func (b *interpBackend) SnapshotMem() (MemSnapshot, error) {
-	return &interpMemSnap{s: b.c.Mem.SnapshotPages()}, nil
-}
-
-func (b *interpBackend) RestoreMem(ms MemSnapshot) error {
-	im, ok := ms.(*interpMemSnap)
-	if !ok || im.s == nil {
-		return fmt.Errorf("emu(interp): invalid memory snapshot")
-	}
-	b.c.Mem.RestorePages(im.s)
-	return nil
-}
-
-// FlushCache drops every decoded instruction. The interpreter also drops them
-// automatically on any write to the page they came from, so this is only
-// needed to match the other backends' contract.
-func (b *interpBackend) FlushCache() error { b.c.Mem.DropCode(); return nil }
 
 // Close releases the guest address space and the decoded instructions. The
 // backend stays safe to call afterwards -- every access reports unmapped

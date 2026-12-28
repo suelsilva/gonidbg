@@ -47,16 +47,16 @@ func defaultEnv() map[string]string {
 // setupDevice fills in what the guest reads from memory at start-up.
 func (e *Emulator) setupDevice() {
 	e.auxv = map[uint64]uint64{
-		4: 56, atPageSize: 0x1000, atUID: 10000, atEUID: 10000, atGID: 10000, atEGID: 10000, atHWCap: defaultHWCap,
-		atClkTck: 100, atSecure: 0, atHWCap2: 0, atRandom: e.atRandom, atPlatform: e.WriteCStringAlloc("aarch64"),
+		4: e.abi.phent, atPageSize: 0x1000, atUID: 10000, atEUID: 10000, atGID: 10000, atEGID: 10000, atHWCap: e.abi.hwcap,
+		atClkTck: 100, atSecure: 0, atHWCap2: 0, atRandom: e.atRandom, atPlatform: e.WriteCStringAlloc(e.abi.platform),
 	}
 	maps.Copy(e.auxv, e.cfg.Auxv)
 	e.fs.SetGen("/proc/self/auxv", func() []byte {
 		var b []byte
 		for _, k := range slices.Sorted(maps.Keys(e.auxv)) {
-			b = binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(b, k), e.auxv[k])
+			b = e.abi.appendPointer(e.abi.appendPointer(b, k), e.auxv[k])
 		}
-		return append(b, make([]byte, 16)...) // AT_NULL
+		return append(b, make([]byte, 2*e.abi.ptr)...) // AT_NULL
 	})
 	e.fs.SetGen("/proc/uptime", func() []byte { return uptimeLine(e.kctx.SinceBoot()) })
 
@@ -70,14 +70,14 @@ func (e *Emulator) setupDevice() {
 	}
 	e.fs.SetGen("/proc/self/environ", func() []byte { return []byte(strings.Join(vars, "\x00") + "\x00") })
 	if at, ok := e.syms["__progname"]; ok {
-		_ = putU64(e.be, at, e.WriteCStringAlloc(e.fs.ProcessName()))
+		e.putPtr(at, e.WriteCStringAlloc(e.fs.ProcessName()))
 	}
 	if at, ok := e.syms["environ"]; ok {
 		var ptrs []byte
 		for _, v := range vars {
-			ptrs = binary.LittleEndian.AppendUint64(ptrs, e.WriteCStringAlloc(v))
+			ptrs = e.abi.appendPointer(ptrs, e.WriteCStringAlloc(v))
 		}
-		_ = putU64(e.be, at, e.WriteScratch(append(ptrs, make([]byte, 8)...)))
+		e.putPtr(at, e.WriteScratch(append(ptrs, make([]byte, e.abi.ptr)...)))
 	}
 }
 
@@ -146,11 +146,14 @@ func hostSystemPropertyForeach(e *Emulator, b emu.Backend) {
 // hostDlIteratePhdr implements dl_iterate_phdr(callback, data). C++ exception
 // handling depends on it: without the list, no catch is ever found.
 func hostDlIteratePhdr(e *Emulator, b emu.Backend) {
-	const (
-		infoSize = 64 // struct dl_phdr_info
-		ePhoff   = 32
-		ePhnum   = 56
-	)
+	ptr := e.abi.ptr
+	// struct dl_phdr_info: address, name, headers and their number; then two
+	// counters of 64 bits and the TLS block, which are left at zero.
+	infoSize := 6*ptr + 16
+	ePhoff, ePhnum := 32, 56
+	if ptr == 4 {
+		ePhoff, ePhnum = 28, 44
+	}
 	fn, _ := b.RegRead(emu.RegX0)
 	data, _ := b.RegRead(emu.RegX0 + 1)
 	var ret uint64
@@ -159,11 +162,11 @@ func hostDlIteratePhdr(e *Emulator, b emu.Backend) {
 		if err != nil || string(header[:4]) != "\x7fELF" {
 			continue // its headers are not part of a segment
 		}
-		info := make([]byte, infoSize)
-		binary.LittleEndian.PutUint64(info, m.Base)
-		binary.LittleEndian.PutUint64(info[8:], e.internDlStr(m.guestPath(e.cfg.ProcessName)))
-		binary.LittleEndian.PutUint64(info[16:], m.Base+binary.LittleEndian.Uint64(header[ePhoff:]))
-		copy(info[24:26], header[ePhnum:])
+		info := make([]byte, 0, infoSize)
+		info = e.abi.appendPointer(info, m.Base)
+		info = e.abi.appendPointer(info, e.internDlStr(m.guestPath(e.cfg.ProcessName)))
+		info = e.abi.appendPointer(info, m.Base+e.abi.pointer(header[ePhoff:]))
+		info = append(info, header[ePhnum:ePhnum+2]...)[:infoSize]
 		p := e.WriteScratch(info)
 		ret, err = e.CallFunc(fn, p, infoSize, data)
 		e.Free(p)

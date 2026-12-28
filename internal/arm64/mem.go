@@ -151,6 +151,13 @@ func NewMemory(pc *uint64) *Memory {
 	return m
 }
 
+// Reset unmaps everything and drops the hooks.
+func (m *Memory) Reset() {
+	pc, gen := m.pc, m.codeGen
+	*m = Memory{codeGen: gen}
+	m.init(pc)
+}
+
 // Executing reports whether vpn is the page Execute gave last, and still good.
 func (m *Memory) Executing(vpn uint64) bool { return m.fetchVPN == vpn }
 

@@ -69,6 +69,9 @@ type insnTracer struct {
 // trace to w using the package-level TraceGate / TraceMax / SnapAt globals.
 // Resets the instruction counter at attachment time.
 func (e *Emulator) TraceInsns(w io.Writer, start, end, base uint64) (func(), error) {
+	if e.abi.ptr == 4 {
+		return nil, fmt.Errorf("TraceInsns: %w", errNot32)
+	}
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("TraceInsns: full instruction trace needs an engine with per-instruction hooks (current %q)", e.engine)
 	}
@@ -98,6 +101,9 @@ func (e *Emulator) TraceInsns(w io.Writer, start, end, base uint64) (func(), err
 // solely by cfg (ignoring package globals). Returns a stop function that
 // removes the hook and flushes w.
 func (e *Emulator) TraceWith(w io.Writer, cfg TraceConfig) (func(), error) {
+	if e.abi.ptr == 4 {
+		return nil, fmt.Errorf("TraceWith: %w", errNot32)
+	}
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("TraceWith: instruction trace needs an engine with per-instruction hooks (current %q)", e.engine)
 	}

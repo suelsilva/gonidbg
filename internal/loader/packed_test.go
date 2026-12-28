@@ -59,14 +59,14 @@ func TestDecodeAPS2Groups(t *testing.T) {
 	stream = append(stream, sleb128(1, 0)...)
 	stream = append(stream, sleb128(0x10, int64(5)<<32|int64(elf.R_AARCH64_GLOB_DAT))...)
 
-	got, err := decodeAPS2(stream, nil)
+	got, err := class64.decodeAPS2(stream, nil)
 	if err != nil {
 		t.Fatalf("decodeAPS2: %v", err)
 	}
 	want := []Reloc{
-		{Offset: 0x1008, Type: elf.R_AARCH64_RELATIVE, Addend: 0x2000},
-		{Offset: 0x1010, Type: elf.R_AARCH64_RELATIVE, Addend: 0x2000},
-		{Offset: 0x1020, Type: elf.R_AARCH64_GLOB_DAT, Sym: 5},
+		{Offset: 0x1008, Type: uint32(elf.R_AARCH64_RELATIVE), Addend: 0x2000},
+		{Offset: 0x1010, Type: uint32(elf.R_AARCH64_RELATIVE), Addend: 0x2000},
+		{Offset: 0x1020, Type: uint32(elf.R_AARCH64_GLOB_DAT), Sym: 5},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d relocs, want %d: %+v", len(got), len(want), got)
@@ -85,7 +85,7 @@ func TestDecodeAPS2Rejects(t *testing.T) {
 		"truncated":  append([]byte("APS2"), sleb128(4, 0x1000)...),
 		"huge count": append([]byte("APS2"), sleb128(maxPackedRelocs+1, 0)...),
 	} {
-		if _, err := decodeAPS2(in, nil); err == nil {
+		if _, err := class64.decodeAPS2(in, nil); err == nil {
 			t.Errorf("%s: expected an error, got nil", name)
 		}
 	}
@@ -97,7 +97,7 @@ func TestDecodeRELR(t *testing.T) {
 	binary.LittleEndian.PutUint64(data[0:], 0x1000)      // address entry
 	binary.LittleEndian.PutUint64(data[8:], 0b1011<<1|1) // bitmap: slots 0,1,3 after 0x1008
 
-	got := decodeRELR(data, nil)
+	got := class64.decodeRELR(data, nil)
 	want := []uint64{0x1000, 0x1008, 0x1010, 0x1020}
 	if len(got) != len(want) {
 		t.Fatalf("got %d relocs, want %d: %+v", len(got), len(want), got)
@@ -106,7 +106,7 @@ func TestDecodeRELR(t *testing.T) {
 		if got[i].Offset != w {
 			t.Errorf("reloc %d: offset %#x, want %#x", i, got[i].Offset, w)
 		}
-		if got[i].Type != elf.R_AARCH64_RELATIVE {
+		if got[i].Type != uint32(elf.R_AARCH64_RELATIVE) {
 			t.Errorf("reloc %d: type %v, want RELATIVE", i, got[i].Type)
 		}
 	}
@@ -144,7 +144,7 @@ func TestPackedRelocsRealLibrary(t *testing.T) {
 
 	// The packed section must contribute; .rela.plt alone is 449 entries.
 	hist := img.RelocHistogram()
-	if n := hist[elf.R_AARCH64_RELATIVE]; n == 0 {
+	if n := hist[uint32(elf.R_AARCH64_RELATIVE)]; n == 0 {
 		t.Errorf("no RELATIVE relocations decoded — the packed section was dropped")
 	}
 	if len(img.Relocs) <= 449 {
@@ -170,13 +170,13 @@ func TestPackedRelocsRealLibrary(t *testing.T) {
 			t.Fatalf("reloc %d: symbol index %d >= dynsym length %d", i, r.Sym, len(img.Syms))
 		}
 		switch r.Type {
-		case elf.R_AARCH64_RELATIVE, elf.R_AARCH64_GLOB_DAT,
-			elf.R_AARCH64_JUMP_SLOT, elf.R_AARCH64_ABS64:
+		case uint32(elf.R_AARCH64_RELATIVE), uint32(elf.R_AARCH64_GLOB_DAT),
+			uint32(elf.R_AARCH64_JUMP_SLOT), uint32(elf.R_AARCH64_ABS64):
 		default:
 			t.Fatalf("reloc %d: implausible type %v at %#x", i, r.Type, r.Offset)
 		}
 		// A symbol-bearing reloc must name a symbol; a RELATIVE must not.
-		if r.Type == elf.R_AARCH64_RELATIVE && r.Sym != 0 {
+		if r.Type == uint32(elf.R_AARCH64_RELATIVE) && r.Sym != 0 {
 			t.Fatalf("reloc %d: RELATIVE with symbol index %d", i, r.Sym)
 		}
 	}

@@ -35,6 +35,9 @@ type Debugger struct {
 
 // NewDebugger attaches an interactive debugger to e.
 func (e *Emulator) NewDebugger() (*Debugger, error) {
+	if e.abi.ptr == 4 {
+		return nil, fmt.Errorf("debugger: %w", errNot32)
+	}
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("debugger needs an engine with per-instruction hooks (current %q)", e.engine)
 	}

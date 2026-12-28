@@ -41,12 +41,6 @@ const (
 	// runnable the whole time.
 	sliceTime = 100 * time.Microsecond
 
-	// Offsets in bionic's pthread_internal_t (sdk23, LP64).
-	pthreadTidOff    = 0x10
-	pthreadAttrOff   = 0x18 // pthread_attr_t: flags, stack_base, stack_size, guard_size, ...
-	pthreadAttrSize  = 56
-	pthreadReturnOff = 0x70 // return_value, stored by pthread_exit
-
 	noTimeout = time.Duration(-1)
 	// maxWait caps one sleep or timeout, so that adding them up cannot overflow
 	// the virtual clock. Only the order of deadlines matters to the scheduler.
@@ -230,24 +224,25 @@ type hostWaiter struct {
 // its own stack and isolated bionic TLS block. attr is a pthread_attr_t, or 0.
 func (e *Emulator) newFiber(routine, arg, attr uint64) *fiber {
 	e.nextFiberID++
-	at := make([]byte, pthreadAttrSize)
+	// pthread_attr_t: flags, stack_base, stack_size, guard_size, ... The first is
+	// an int, in the space of a pointer.
+	layout, ptr := &e.abi.thread, e.abi.ptr
+	at := make([]byte, layout.attrSize)
 	if attr != 0 {
-		if b, err := e.be.MemRead(attr, pthreadAttrSize); err == nil {
+		if b, err := e.be.MemRead(attr, layout.attrSize); err == nil {
 			copy(at, b)
 		}
 	}
-	le := binary.LittleEndian
 	size := uint64(fiberStackSize)
-	if want := (le.Uint64(at[16:]) + 0xfff) &^ 0xfff; want > size {
+	if want := (e.abi.pointer(at[2*ptr:]) + 0xfff) &^ 0xfff; want > size {
 		size = min(want, maxFiberStack)
 	}
 	base := e.Alloc(size, emu.ProtRead|emu.ProtWrite)
 	tls := e.Alloc(fiberTLSSize, emu.ProtRead|emu.ProtWrite)
 	tid := e.kctx.Pid + e.nextFiberID
 	e.initThread(tls, tid)
-	le.PutUint64(at[8:], base) // pthread_getattr_np reports these
-	le.PutUint64(at[16:], size)
-	_ = e.be.MemWrite(tls+pthreadAttrOff, at)
+	copy(at[ptr:], e.abi.appendPointer(e.abi.appendPointer(nil, base), size)) // pthread_getattr_np reports these
+	_ = e.be.MemWrite(tls+layout.attr, at)
 	e.kctx.InheritSigMask(tid)
 	for _, m := range e.modules {
 		e.initTLS(m, tls)
@@ -261,7 +256,7 @@ func (e *Emulator) newFiber(routine, arg, attr uint64) *fiber {
 		sp:       base + size - 0x200, // 16-aligned, headroom
 		stack:    base,
 		tls:      tls,
-		detached: le.Uint32(at)&1 != 0,
+		detached: binary.LittleEndian.Uint32(at)&1 != 0,
 		state:    fsRunnable,
 	}
 	e.fibers = append(e.fibers, f)
@@ -277,10 +272,12 @@ func (e *Emulator) afterStartRoutine(libc *Module) uint64 {
 		if s.Name != "_ZL15__pthread_startPv" {
 			continue
 		}
-		for at := libc.Base + s.Offset; at < libc.Base+s.Offset+s.Size; at += 4 {
-			if op, ok := e.insnAt(at); ok && op&0xfffffc1f == 0xd63f0000 { // BLR
-				return at + 4
-			}
+		addr := libc.Base + s.Offset
+		if s.Thumb {
+			addr |= 1
+		}
+		if at := e.afterCall(addr, s.Size); at != 0 {
+			return at
 		}
 	}
 	if exit, ok := e.syms["pthread_exit"]; ok {
@@ -301,28 +298,29 @@ func (e *Emulator) listThread(t uint64) {
 	if e.threadList == 0 {
 		return
 	}
-	next, _ := e.ReadU64(e.threadList)
-	_ = e.WriteU64(t, next)
-	_ = e.WriteU64(t+8, 0)
+	prev := e.abi.ptr // the offset of that field
+	next, _ := e.ReadPointer(e.threadList)
+	e.putPtr(t, next)
+	e.putPtr(t+prev, 0)
 	if next != 0 {
-		_ = e.WriteU64(next+8, t)
+		e.putPtr(next+prev, t)
 	}
-	_ = e.WriteU64(e.threadList, t)
+	e.putPtr(e.threadList, t)
 }
 
 func (e *Emulator) unlistThread(t uint64) {
 	if e.threadList == 0 {
 		return
 	}
-	next, _ := e.ReadU64(t)
-	prev, _ := e.ReadU64(t + 8)
+	next, _ := e.ReadPointer(t)
+	prev, _ := e.ReadPointer(t + e.abi.ptr)
 	if next != 0 {
-		_ = e.WriteU64(next+8, prev)
+		e.putPtr(next+e.abi.ptr, prev)
 	}
 	if prev != 0 {
-		_ = e.WriteU64(prev, next)
-	} else if head, _ := e.ReadU64(e.threadList); head == t {
-		_ = e.WriteU64(e.threadList, next)
+		e.putPtr(prev, next)
+	} else if head, _ := e.ReadPointer(e.threadList); head == t {
+		e.putPtr(e.threadList, next)
 	}
 }
 
@@ -532,7 +530,7 @@ func (e *Emulator) loadFiber(f *fiber) (pc uint64, err error) {
 		if err := e.be.RegWrite(emu.RegSP, f.sp); err != nil {
 			return 0, err
 		}
-		_ = e.be.RegWrite(emu.RegTPIDR_EL0, f.tls+tlsSlotsOff)
+		_ = e.be.RegWrite(emu.RegTPIDR_EL0, f.tls+e.abi.thread.slots)
 		_ = e.be.RegWrite(emu.RegX0, f.arg)
 		// Returning from the start routine is calling pthread_exit, which runs the
 		// destructors of thread-local data.
@@ -591,7 +589,7 @@ func (e *Emulator) runFiberSlice(f *fiber) error {
 		return lost("fault", err)
 	}
 	if e.slice.yield == yieldExit {
-		f.ret, _ = e.ReadU64(f.tls + pthreadReturnOff)
+		f.ret, _ = e.ReadPointer(f.tls + e.abi.thread.result)
 		e.finishFiber(f)
 		return nil
 	}
@@ -803,11 +801,11 @@ func (e *Emulator) timespec(addr uint64) (d time.Duration, ok bool) {
 	if addr == 0 {
 		return 0, false
 	}
-	raw, err := e.be.MemRead(addr, 16)
+	raw, err := e.be.MemRead(addr, 2*e.abi.ptr) // two longs
 	if err != nil {
 		return 0, false
 	}
-	sec, nsec := int64(binary.LittleEndian.Uint64(raw)), int64(binary.LittleEndian.Uint64(raw[8:]))
+	sec, nsec := e.abi.long(raw), e.abi.long(raw[e.abi.ptr:])
 	if sec < 0 || nsec < 0 || nsec >= int64(time.Second) {
 		return 0, false
 	}
@@ -824,11 +822,7 @@ func (e *Emulator) untilGuestTime(clock int32, abs time.Duration) time.Duration 
 // handleWait services the calls that wait for a file, a timer or a signal (see
 // kernel.WaitFor). It returns false once there is an answer, or no more time, and
 // leaves giving it to the kernel layer.
-func (e *Emulator) handleWait(b emu.Backend, num uint64) bool {
-	var a [6]uint64
-	for i := range a {
-		a[i], _ = b.RegRead(emu.RegX0 + emu.Reg(i))
-	}
+func (e *Emulator) handleWait(b emu.Backend, num uint64, a [6]uint64) bool {
 	w, blocks := e.kctx.WaitFor(num, a)
 	var f *fiber
 	if e.canSuspend() {
@@ -881,13 +875,12 @@ func (e *Emulator) handleWait(b emu.Backend, num uint64) bool {
 			return false
 		}
 		f.expires = expires
-		pc, _ := b.RegRead(emu.RegPC)
-		e.slice.poll, e.slice.wait, e.slice.retry = look, left(), pc-4
+		e.slice.poll, e.slice.wait, e.slice.retry = look, left(), e.svcAt(b)
 		e.suspend(b, yieldPoll)
 		return true
 	}
 	for {
-		switch e.blockOn(b, "in "+kernel.Names[num], left(), look) {
+		switch e.blockOn(b, "in "+kernel.Name(num), left(), look) {
 		case schedReady, schedTimedOut:
 			if over, handled := settled(); over {
 				return handled
@@ -902,7 +895,7 @@ func (e *Emulator) handleWait(b emu.Backend, num uint64) bool {
 				_ = b.RegWrite(emu.RegX0, retEINTR)
 				return true
 			}
-			e.stopNote = "deadlock: blocked in " + kernel.Names[num] + " and no other thread can run"
+			e.stopNote = "deadlock: blocked in " + kernel.Name(num) + " and no other thread can run"
 			_ = b.Stop()
 			return true
 		default:
@@ -939,11 +932,11 @@ func isWaitSyscall(num uint64) bool {
 
 // handleSchedSyscall services the syscalls that block, wake or end a thread. It
 // returns false to leave the call to the kernel layer.
-func (e *Emulator) handleSchedSyscall(b emu.Backend, num uint64) bool {
+func (e *Emulator) handleSchedSyscall(b emu.Backend, num uint64, args [6]uint64) bool {
 	if isWaitSyscall(num) {
-		return e.handleWait(b, num)
+		return e.handleWait(b, num, args)
 	}
-	arg := func(i int) uint64 { v, _ := b.RegRead(emu.RegX0 + emu.Reg(i)); return v }
+	arg := func(i int) uint64 { return args[i] }
 	switch num {
 	case sysNRexit:
 		// exit ends one thread (pthread_exit gets here), exit_group the process.

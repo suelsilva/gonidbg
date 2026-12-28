@@ -632,7 +632,7 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 		ret = 0
 
 	case idx == jniGetJavaVM:
-		_ = putU64(b, e.jarg(b, 1), e.javaVM)
+		e.putPtr(e.jarg(b, 1), e.javaVM)
 		ret = 0
 
 	case idx == jniIsSameObject:

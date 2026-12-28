@@ -43,6 +43,9 @@ func registerHostFns(e *Emulator) {
 	e.hostByName["__android_log_buf_write"] = hostAndroidLogBufWrite
 
 	e.hostByName["dl_iterate_phdr"] = hostDlIteratePhdr
+	if e.abi.ptr == 4 {
+		e.hostByName["dl_unwind_find_exidx"] = hostFindExidx
+	}
 
 	e.installNDK()
 	e.loadProperties()
@@ -112,7 +115,7 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 	// 1) Try VFS guest path (covers FileResolver, AddFile, and /system/lib64/*).
 	guestPath := rawName
 	if !strings.HasPrefix(guestPath, "/") {
-		guestPath = "/system/lib64/" + base
+		guestPath = "/system/" + e.abi.lib + "/" + base
 	}
 	if data, verr := e.fs.Read(guestPath); verr == nil {
 		m, lerr := e.LoadModuleBytes(data, base)
@@ -177,6 +180,15 @@ func hostDlsym(e *Emulator, b emu.Backend) {
 		e.dlErr = "dlsym: invalid symbol name"
 		_ = b.RegWrite(emu.RegX0, 0)
 		return
+	}
+
+	if e.abi.ptr == 4 { // RTLD_DEFAULT and RTLD_NEXT have other values there
+		switch uint32(handle) {
+		case 0xffffffff:
+			handle = dlGlobalHandle
+		case 0xfffffffe:
+			handle = ^uint64(0)
+		}
 	}
 
 	// RTLD_NEXT (-1 on Android LP64, -2 on some libc headers): search modules
@@ -258,12 +270,7 @@ func hostDlerror(e *Emulator, b emu.Backend) {
 }
 
 // hostDladdr implements dladdr(const void* addr, Dl_info* info).
-// LP64 Dl_info layout (32 bytes):
-//
-//	+0x00 const char *dli_fname
-//	+0x08 void       *dli_fbase
-//	+0x10 const char *dli_sname
-//	+0x18 void       *dli_saddr
+// Dl_info is four pointers: dli_fname, dli_fbase, dli_sname and dli_saddr.
 func hostDladdr(e *Emulator, b emu.Backend) {
 	addr, _ := b.RegRead(emu.RegX0)
 	info, _ := b.RegRead(emu.RegX1)
@@ -273,8 +280,7 @@ func hostDladdr(e *Emulator, b emu.Backend) {
 	}
 	m := e.ModuleAt(addr)
 	if m == nil {
-		var zero [32]byte
-		_ = e.be.MemWrite(info, zero[:])
+		_ = e.be.MemWrite(info, make([]byte, 4*e.abi.ptr))
 		_ = b.RegWrite(emu.RegX0, 0)
 		return
 	}
@@ -284,10 +290,11 @@ func hostDladdr(e *Emulator, b emu.Backend) {
 		snamePtr = e.internDlStr(symName)
 		saddr = m.Base + symOff
 	}
-	_ = putU64(b, info+0x00, fnamePtr)
-	_ = putU64(b, info+0x08, m.Base)
-	_ = putU64(b, info+0x10, snamePtr)
-	_ = putU64(b, info+0x18, saddr)
+	var fields []byte
+	for _, v := range []uint64{fnamePtr, m.Base, snamePtr, saddr} {
+		fields = e.abi.appendPointer(fields, v)
+	}
+	_ = e.be.MemWrite(info, fields)
 	_ = b.RegWrite(emu.RegX0, 1)
 }
 
@@ -312,7 +319,7 @@ func hostPthreadCreate(e *Emulator, b emu.Backend) {
 		fmt.Printf("[pthread_create] fiber %d routine=0x%x (%s) arg=0x%x\n", f.id, routine, e.NearestSym(routine), arg)
 	}
 	if thr != 0 {
-		_ = putU64(b, thr, f.handle())
+		e.putPtr(thr, f.handle())
 	}
 	_ = b.RegWrite(emu.RegX0, 0)
 }
@@ -328,8 +335,7 @@ func hostPthreadJoin(e *Emulator, b emu.Backend) {
 	if f != nil && !f.detached && f.state != fsDone && f != e.slice.fiber {
 		if e.canSuspend() {
 			// Suspend the caller; it makes this call again once f is done.
-			pc, _ := b.RegRead(emu.RegPC)
-			e.slice.join, e.slice.retry = f, pc-4
+			e.slice.join, e.slice.retry = f, e.svcAt(b)
 			e.suspend(b, yieldJoin)
 			return
 		}
@@ -354,7 +360,7 @@ func hostPthreadJoin(e *Emulator, b emu.Backend) {
 		e.logf("[pthread_join] thread %d is blocked for good — returning EDEADLK", f.id)
 	}
 	if retp != 0 && rc == 0 {
-		_ = putU64(b, retp, result)
+		e.putPtr(retp, result)
 	}
 	_ = b.RegWrite(emu.RegX0, rc)
 }
