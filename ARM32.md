@@ -1,7 +1,7 @@
 # Plan: 32-bit libraries (`armeabi-v7a`)
 
-Status: **stages 1 and 2 done: there is an ARM and Thumb-2 CPU with VFPv4,
-without NEON. No library loads yet.** Same rules as the rest of the fork: Go
+Status: **stages 1 to 3 done: there is an ARM and Thumb-2 CPU with VFPv4 and
+NEON. No library loads yet.** Same rules as the rest of the fork: Go
 only, `interp` engine, no cgo, no JVM, no other module. Asking for a 32-bit
 library with `unicorn` or `dynarmic` is an error that says so.
 
@@ -76,7 +76,9 @@ Each ends with the 64-bit tests passing and its speed unchanged.
    that are not NEON match. Out of 860k encodings, random in 32 bits and all of
    the 16-bit ones, those LLVM knows and this does not are other coprocessors,
    the kernel's instructions and what the manual calls unpredictable.
-3. **NEON.** Same, for the vector instructions.
+3. **NEON: done.** All 49316 runs of stage 1 match. Of 300k random vector
+   encodings, the only ones LLVM knows and this does not name registers past
+   `D31` or use PC as an address.
 4. **Loading and libc.** ELF32, ABI description, thread pointer, helpers, mmap
    limit. Done when `libc`, `libm`, `libz` and `libcrypto` load, and a SHA-256
    from `libcrypto` is right.
@@ -88,8 +90,7 @@ Each ends with the 64-bit tests passing and its speed unchanged.
 8. **Audit.** Random programs built for ARM and Thumb, sabotage of the rules, a
    real library, speed against 64 bits.
 
-Stages 2 and 3 are most of the code: `internal/arm64` is 8.9k lines, and this
-should come to somewhat less, with one register width instead of two.
+Stages 2 and 3 are most of the code: 5.6k lines, to `internal/arm64`'s 8.9k.
 
 ## Risks
 
@@ -119,8 +120,8 @@ between two general registers and two `S` ones used the wrong `S` registers. Its
 
 The comparison also found what this translator does its own way. None of it is in
 the file, so it is tested from the manual: stage 2 does so for VFP, with exact
-arithmetic (`softfloat_test.go`) and cases worked out by hand, and **stage 3 has
-to do it for NEON**.
+arithmetic (`softfloat_test.go`) and cases worked out by hand, and stage 3 for
+NEON (`neon_test.go`).
 
 - which NaN comes out of an operation, and its sign;
 - `FPSCR`'s cumulative exception bits, except `QC`;

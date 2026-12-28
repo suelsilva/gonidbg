@@ -2,7 +2,6 @@ package arm32
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -56,19 +55,6 @@ func runCode(c *CPU, code []byte, thumb bool, in ref.State) (ref.State, []byte, 
 	return getState(c), mem, err
 }
 
-// pending tells the instructions of NEON, which are not here yet.
-func pending(asm string) bool {
-	if !vector.MatchString(asm) {
-		return false
-	}
-	return !scalar.MatchString(asm)
-}
-
-var (
-	vector = regexp.MustCompile(`(^|; )v`)
-	scalar = regexp.MustCompile(`^(vldr|vstr|vldm|vstm|vpush|vpop|vmrs|vmsr|movw r1)|^v[a-z]+[.\w]* (s\d|r\d|lr)|\.f64|^vmov(\.32|\.16|\.8)? d\d+(\[\d\])?, (r|lr)|^vdup\.\d+ [dq]\d+, (r|lr)`)
-)
-
 func TestAgainstReference(t *testing.T) {
 	codes, err := ref.Instructions()
 	if err != nil {
@@ -78,9 +64,6 @@ func TestAgainstReference(t *testing.T) {
 	bad := map[string]int{}
 	ran := 0
 	for _, code := range codes {
-		if pending(code.Asm) {
-			continue
-		}
 		for _, r := range code.Runs {
 			ran++
 			got, mem, err := runCode(c, code.Bytes, code.Thumb, ref.Input(r.Class, r.Seed))

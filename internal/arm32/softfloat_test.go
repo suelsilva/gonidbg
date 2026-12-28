@@ -407,6 +407,12 @@ func TestHardMatchesSoft(t *testing.T) {
 		f := []format{single, double}[k%2]
 		a := operand(r, f, uint64(f.bias())<<f.frac)
 		b := operand(r, f, a)
+		if r.IntN(8) == 0 {
+			a &= f.sign()
+		}
+		if r.IntN(8) == 0 {
+			b &= f.sign()
+		}
 		op := []uint32{vADD, vSUB, vMUL, vDIV}[r.IntN(4)]
 		got, ok := c.hard(op, a, b, f)
 		if !ok {
@@ -432,8 +438,10 @@ func TestHardMatchesSoft(t *testing.T) {
 	if used < 50000 {
 		t.Errorf("used only %d times", used)
 	}
-	c.FPSCR = 0
-	if _, ok := c.hard(vADD, 0x3f800000, 0x3f800000, single); ok {
-		t.Error("used while the exception has to be told")
+	for _, status := range []uint32{0, excIX | toPlusInf<<22, excIX | toMinusInf<<22, excIX | toZero<<22} {
+		c.FPSCR = status
+		if _, ok := c.hard(vADD, 0x3f800000, 0x3f800000, single); ok {
+			t.Errorf("used with FPSCR = %#x", status)
+		}
 	}
 }

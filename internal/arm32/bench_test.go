@@ -23,7 +23,9 @@ func benchRun(b *testing.B, thumb bool, body string, back string) {
 	c.AddInterruptHook(func(uint32) { c.PC, c.Thumb = 0x20000, thumb })
 	c.PC, c.Thumb = 0x20000, thumb
 	c.R[8], c.R[rSP], c.FPSCR = 0x2f000, 0x2f800, excIX
-	c.D[0], c.D[1], c.D[2] = 0, 0x3ff0000000000000, 0x3ff0000000000000
+	for k := range c.D {
+		c.D[k] = 0x3ff000003f800000 // good as a double and as two singles
+	}
 	b.ResetTimer()
 	if err := c.Run(0, uint64(b.N)); err != nil {
 		b.Fatal(err)
@@ -52,5 +54,13 @@ func BenchmarkITBlock(b *testing.B) { benchRun(b, true, "894208bf0131", svcThumb
 
 // vadd.f64 d0, d1, d2; vmul.f64 d3, d1, d2
 func BenchmarkVFP(b *testing.B) { benchRun(b, false, "020b31ee023b21ee", svcARM) }
+
+// vadd.i32 q0, q1, q2; veor q0, q1, q2; vld1.8 {d0, d1}, [r8]; vmull.u8 q0, d2, d4
+func BenchmarkNEON(b *testing.B) {
+	benchRun(b, false, "440822f2540102f30f0a28f4040c82f3", svcARM)
+}
+
+// vadd.f32 q0, q1, q2
+func BenchmarkNEONFloat(b *testing.B) { benchRun(b, false, "440d02f2", svcARM) }
 
 func BenchmarkDispatchFloor(b *testing.B) { benchRun(b, false, "00f020e3", svcARM) }

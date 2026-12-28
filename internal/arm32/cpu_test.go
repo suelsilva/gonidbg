@@ -223,7 +223,7 @@ func TestWaysOfRunning(t *testing.T) {
 		seen = append(seen, at)
 	})
 	for k, code := range codes {
-		if pending(code.Asm) || len(code.Bytes) < 5 && k%20 != 0 {
+		if len(code.Bytes) < 5 && k%20 != 0 {
 			continue
 		}
 		r := code.Runs[0]

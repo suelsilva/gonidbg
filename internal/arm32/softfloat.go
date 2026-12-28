@@ -530,18 +530,15 @@ func (p *fpu) fromInt(v int64, scale int, mode uint32, f format) uint64 {
 }
 
 // hard computes a common case with the host's arithmetic: rounding to nearest, on
-// numbers that are neither denormal nor NaN, with the same kind of result. What it
-// cannot tell is whether that was exact, so it is only for when IXC, which stays
-// set until the program clears it, is set already. ok says it was such a case.
+// zeros and normal numbers, with a result of the same kind. What it cannot tell is
+// whether that was exact, so it is only for when IXC, which stays set until the
+// program clears it, is set already. ok says it was such a case.
 func (c *CPU) hard(op uint32, a, b uint64, f format) (r uint64, ok bool) {
-	if c.FPSCR&(3<<22|excIX) != excIX {
+	if c.FPSCR&(3<<22|excIX) != excIX || !f.plain(a) || !f.plain(b) {
 		return 0, false
 	}
 	if f == single {
 		x, y := math.Float32frombits(uint32(a)), math.Float32frombits(uint32(b))
-		if !normal32(uint32(a)) || !normal32(uint32(b)) {
-			return 0, false
-		}
 		var z float32
 		switch op {
 		case vADD:
@@ -552,33 +549,32 @@ func (c *CPU) hard(op uint32, a, b uint64, f format) (r uint64, ok bool) {
 			z = x * y
 		case vDIV:
 			z = x / y
-		default:
-			return 0, false
 		}
-		v := math.Float32bits(z)
-		return uint64(v), normal32(v)
+		r = uint64(math.Float32bits(z))
+	} else {
+		x, y := math.Float64frombits(a), math.Float64frombits(b)
+		var z float64
+		switch op {
+		case vADD:
+			z = x + y
+		case vSUB:
+			z = x - y
+		case vMUL:
+			z = x * y
+		case vDIV:
+			z = x / y
+		}
+		r = math.Float64bits(z)
 	}
-	x, y := math.Float64frombits(a), math.Float64frombits(b)
-	if !normal64(a) || !normal64(b) {
-		return 0, false
+	if r&^f.sign() == 0 { // a sum, or a product or quotient of zero; or it was too small
+		return r, op == vADD || op == vSUB || a&^f.sign() == 0 || op == vMUL && b&^f.sign() == 0
 	}
-	var z float64
-	switch op {
-	case vADD:
-		z = x + y
-	case vSUB:
-		z = x - y
-	case vMUL:
-		z = x * y
-	case vDIV:
-		z = x / y
-	default:
-		return 0, false
-	}
-	v := math.Float64bits(z)
-	return v, normal64(v)
+	return r, f.plain(r)
 }
 
-// The smallest normal number is left out: rounding may have made it.
-func normal32(v uint32) bool { e := v >> 23 & 0xff; return e > 1 && e < 0xff }
-func normal64(v uint64) bool { e := v >> 52 & 0x7ff; return e > 1 && e < 0x7ff }
+// plain says that v is zero or a normal number. The smallest one is left out:
+// rounding may have made it.
+func (f format) plain(v uint64) bool {
+	e := v >> f.frac & uint64(f.expMax())
+	return e > 1 && e < uint64(f.expMax()) || v&^f.sign() == 0
+}
