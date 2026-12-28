@@ -153,7 +153,7 @@ func (vm *VM) LoadDex(d []byte) (n int, err error) {
 		clsIdx := uint32(le.Uint16(d[base:]))
 		typeIdx := uint32(le.Uint16(d[base+2:]))
 		nameIdx := u32(base + 4)
-		cls := vm.ResolveClass(descToName(typeDesc(clsIdx)))
+		cls := vm.mention(descToName(typeDesc(clsIdx)))
 		nm, ty := str(nameIdx), typeDesc(typeIdx)
 		cls.FieldID(vm, nm, ty, false)
 		fields[i] = fieldMeta{cls: cls, name: nm, ty: ty}
@@ -165,7 +165,7 @@ func (vm *VM) LoadDex(d []byte) (n int, err error) {
 		clsIdx := uint32(le.Uint16(d[base:]))
 		protoIdx := uint32(le.Uint16(d[base+2:]))
 		nameIdx := u32(base + 4)
-		cls := vm.ResolveClass(descToName(typeDesc(clsIdx)))
+		cls := vm.mention(descToName(typeDesc(clsIdx)))
 		nm, sg := str(nameIdx), protoSig(protoIdx)
 		cls.MethodID(vm, nm, sg, false)
 		methods[i] = methodMeta{cls: cls, name: nm, sig: sg}
@@ -179,15 +179,16 @@ func (vm *VM) LoadDex(d []byte) (n int, err error) {
 		ifacesOff := u32(base + 12)
 		classDataOff := u32(base + 24)
 
-		cls := vm.ResolveClass(descToName(typeDesc(clsIdx)))
+		cls := vm.mention(descToName(typeDesc(clsIdx)))
+		cls.defined = true
 		if superIdx != dexNoIndex {
-			cls.Super = vm.ResolveClass(descToName(typeDesc(superIdx)))
+			cls.Super = vm.mention(descToName(typeDesc(superIdx)))
 		}
 		if ifacesOff != 0 {
 			cnt := u32(ifacesOff)
 			for k := uint32(0); k < cnt; k++ {
 				ti := uint32(le.Uint16(d[ifacesOff+4+k*2:]))
-				iface := vm.ResolveClass(descToName(typeDesc(ti)))
+				iface := vm.mention(descToName(typeDesc(ti)))
 				cls.Interfaces = append(cls.Interfaces, iface)
 			}
 		}
@@ -207,7 +208,7 @@ func (vm *VM) LoadDex(d []byte) (n int, err error) {
 				fIdx += diff
 				if fIdx < uint32(len(fields)) {
 					fm := fields[fIdx]
-					fm.cls.FieldID(vm, fm.name, fm.ty, true)
+					fm.cls.FieldID(vm, fm.name, fm.ty, true).declared = true
 				}
 			}
 			fIdx = 0
@@ -216,6 +217,10 @@ func (vm *VM) LoadDex(d []byte) (n int, err error) {
 				diff, p = uleb(p)
 				_, p = uleb(p)
 				fIdx += diff
+				if fIdx < uint32(len(fields)) {
+					fm := fields[fIdx]
+					fm.cls.FieldID(vm, fm.name, fm.ty, false).declared = true
+				}
 			}
 			readMethods := func(cnt uint32) {
 				var mIdx uint32
@@ -225,9 +230,9 @@ func (vm *VM) LoadDex(d []byte) (n int, err error) {
 					acc, p = uleb(p)
 					_, p = uleb(p) // code_off
 					mIdx += diff
-					if mIdx < uint32(len(methods)) && acc&dexAccStatic != 0 {
+					if mIdx < uint32(len(methods)) {
 						mm := methods[mIdx]
-						mm.cls.MethodID(vm, mm.name, mm.sig, true)
+						mm.cls.MethodID(vm, mm.name, mm.sig, acc&dexAccStatic != 0).declared = true
 					}
 				}
 			}
@@ -235,5 +240,19 @@ func (vm *VM) LoadDex(d []byte) (n int, err error) {
 			readMethods(vMethods)
 		}
 	}
+	vm.dexLoaded = true
 	return int(classDefsSize), nil
+}
+
+// mention is ResolveClass for a name found in a DEX: being mentioned there does
+// not make the class exist.
+func (vm *VM) mention(name string) *Class {
+	vm.mu.Lock()
+	c := vm.classes[name]
+	if c == nil {
+		c = &Class{Name: name, methods: map[string]*Method{}, fields: map[string]*Field{}, referenced: true}
+		vm.classes[name] = c
+	}
+	vm.mu.Unlock()
+	return c
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/sisi0318/gonidbg/internal/kernel"
 )
 
 // Cooperative thread scheduler: each pthread_create'd guest thread becomes a
@@ -57,6 +58,7 @@ const (
 	fsWaiting                    // on a futex uaddr, until woken or (if timed) its deadline
 	fsSleeping                   // until its deadline
 	fsJoining                    // until the fiber it joins has finished
+	fsPolling                    // until poll reports something, or (if timed) its deadline
 	fsDone                       // returned, exited or faulted
 )
 
@@ -67,6 +69,7 @@ const (
 	yieldFutexWait
 	yieldSleep
 	yieldJoin
+	yieldPoll
 	yieldExit
 )
 
@@ -88,6 +91,7 @@ const (
 	timerAbstime = 1
 
 	// Negated errno values as a syscall returns them.
+	retEINTR     = ^uint64(4 - 1)
 	retEAGAIN    = ^uint64(11 - 1)
 	retEFAULT    = ^uint64(14 - 1)
 	retETIMEDOUT = ^uint64(110 - 1)
@@ -106,8 +110,9 @@ type fiber struct {
 	ctx      *savedCPU // saved full CPU context while suspended
 	state    fiberState
 	waitAddr uint64        // fsWaiting: futex uaddr
-	timed    bool          // fsWaiting: the wait has a deadline
-	deadline time.Duration // fsWaiting (timed), fsSleeping: on Emulator.schedNow's clock
+	timed    bool          // fsWaiting, fsPolling: the wait has a deadline
+	poll     func() bool   // fsPolling: something is ready
+	deadline time.Duration // fsWaiting and fsPolling (timed), fsSleeping: on Emulator.schedNow's clock
 	joining  *fiber        // fsJoining
 	slices   int           // slices used in the current RunThreads call
 	ret      uint64        // result for pthread_join, once state == fsDone
@@ -179,8 +184,15 @@ func (f *fiber) ready(now time.Duration) bool {
 		return f.timed && f.deadline <= now
 	case fsJoining:
 		return f.joining.state == fsDone
+	case fsPolling:
+		return f.timed && f.deadline <= now || f.poll()
 	}
 	return false
+}
+
+// hasDeadline reports whether time alone will make f runnable.
+func (f *fiber) hasDeadline() bool {
+	return f.state == fsSleeping || (f.state == fsWaiting || f.state == fsPolling) && f.timed
 }
 
 // sliceState is the bookkeeping of the slice in progress. Slices nest — a
@@ -196,7 +208,8 @@ type sliceState struct {
 	addr  uint64
 	wait  time.Duration // yieldFutexWait (or noTimeout), yieldSleep
 	join  *fiber        // yieldJoin
-	retry uint64        // yieldJoin: PC of the call to repeat when resumed
+	poll  func() bool   // yieldPoll
+	retry uint64        // yieldJoin, yieldPoll: PC of the call to repeat when resumed
 }
 
 // hostWaiter is a thread waiting on a futex without being suspended (blockOn).
@@ -265,7 +278,7 @@ func (e *Emulator) RunThreadsContext(ctx context.Context) (ran int, err error) {
 	runnable := false
 	for _, f := range e.fibers {
 		f.slices = 0
-		runnable = runnable || f.ready(e.schedNow) || f.state == fsSleeping || (f.state == fsWaiting && f.timed)
+		runnable = runnable || f.ready(e.schedNow) || f.hasDeadline()
 	}
 	if !runnable {
 		return 0, nil
@@ -373,7 +386,7 @@ func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) 
 // slices left becomes runnable.
 func (e *Emulator) nextDeadline(budget int) (at time.Duration, ok bool) {
 	for _, f := range e.fibers {
-		if f.state != fsSleeping && !(f.state == fsWaiting && f.timed) {
+		if !f.hasDeadline() {
 			continue
 		}
 		if budget > 0 && f.slices >= budget {
@@ -455,10 +468,12 @@ func (e *Emulator) loadFiber(f *fiber) (pc uint64, err error) {
 // startSlice runs guest code from pc, for a bounded number of instructions on
 // engines that can count them. expired reports that the bound ended the run.
 func (e *Emulator) startSlice(pc uint64) (expired bool, err error) {
-	if sr, ok := e.be.(emu.SliceRunner); ok {
-		return sr.StartSlice(pc, sentinel, fiberSliceInsn)
-	}
-	return false, e.be.Start(pc, sentinel)
+	return e.run(pc, func(pc uint64) (bool, error) {
+		if sr, ok := e.be.(emu.SliceRunner); ok {
+			return sr.StartSlice(pc, sentinel, fiberSliceInsn)
+		}
+		return false, e.be.Start(pc, sentinel)
+	})
 }
 
 // runFiberSlice runs f until it finishes, blocks, or is preempted. A fault ends
@@ -506,7 +521,7 @@ func (e *Emulator) runFiberSlice(f *fiber) error {
 		return lost("stopped", fmt.Errorf("%s", e.stopNote))
 	}
 
-	if e.slice.yield == yieldJoin {
+	if e.slice.yield == yieldJoin || e.slice.yield == yieldPoll {
 		_ = e.be.RegWrite(emu.RegPC, e.slice.retry)
 	}
 	ctx, err := e.be.SaveContext()
@@ -527,6 +542,11 @@ func (e *Emulator) runFiberSlice(f *fiber) error {
 		f.state, f.deadline = fsSleeping, e.schedNow+s.wait
 	case yieldJoin:
 		f.state, f.joining = fsJoining, s.join
+	case yieldPoll:
+		if f.poll == nil { // a repeated call keeps its deadline
+			f.timed, f.deadline = s.wait >= 0, e.schedNow+s.wait
+		}
+		f.state, f.poll = fsPolling, s.poll
 	default:
 		f.state = fsRunnable
 	}
@@ -665,13 +685,63 @@ func (e *Emulator) timespec(addr uint64) (d time.Duration, ok bool) {
 }
 
 // untilGuestTime converts an absolute guest clock reading to a duration from now.
-func (e *Emulator) untilGuestTime(abs time.Duration) time.Duration {
-	return max(0, abs-time.Duration(e.kctx.Now().UnixNano()))
+func (e *Emulator) untilGuestTime(clock int32, abs time.Duration) time.Duration {
+	now, _ := e.kctx.Clock(clock)
+	return max(0, abs-now)
+}
+
+// handlePoll services ppoll, pselect6 and epoll_pwait, which wait for another
+// thread to write to a pipe or an eventfd. It returns false to leave an answer
+// that is available now to the kernel layer.
+func (e *Emulator) handlePoll(b emu.Backend, num uint64) bool {
+	var a [6]uint64
+	for i := range a {
+		a[i], _ = b.RegRead(emu.RegX0 + emu.Reg(i))
+	}
+	ready := func() bool { _, again := e.kctx.Poll(num, a); return !again }
+	timeout := e.kctx.PollTimeout(num, a)
+	if timeout == 0 || ready() {
+		if e.canSuspend() {
+			e.slice.fiber.poll = nil
+		}
+		return false
+	}
+	timeout = min(timeout, maxWait)
+	if e.canSuspend() {
+		if f := e.slice.fiber; f.poll != nil && f.timed && f.deadline <= e.schedNow {
+			f.poll = nil // repeated because its time ran out
+			return false
+		}
+		pc, _ := b.RegRead(emu.RegPC)
+		e.slice.poll, e.slice.wait, e.slice.retry = ready, timeout, pc-4
+		e.suspend(b, yieldPoll)
+		return true
+	}
+	before := e.schedNow
+	switch e.blockOn(b, "in poll", timeout, ready) {
+	case schedReady:
+		e.stuckWaits = 0
+		return false
+	case schedTimedOut:
+		e.stuckWaits = 0
+		e.kctx.AdvanceClock(e.schedNow - before)
+		return false
+	case schedIdle:
+		// Nobody is left to make it ready: on a device it would hang. As futexWait
+		// does, get past it a few times.
+		if e.stuckWaits++; e.stuckWaits < maxStuckWaits {
+			_ = b.RegWrite(emu.RegX0, retEINTR)
+			return true
+		}
+		e.stopNote = "deadlock: blocked in poll and no other thread can run"
+		_ = b.Stop()
+	}
+	return true
 }
 
 func isSchedSyscall(num uint64) bool {
 	switch num {
-	case sysNRexit, sysNRfutex, sysNRnanosleep, sysNRclockNanosleep, sysNRschedYield:
+	case sysNRexit, kernel.SYS_ppoll, kernel.SYS_pselect6, kernel.SYS_epoll_pwait, sysNRfutex, sysNRnanosleep, sysNRclockNanosleep, sysNRschedYield:
 		return true
 	}
 	return false
@@ -700,7 +770,11 @@ func (e *Emulator) handleSchedSyscall(b emu.Backend, num uint64) bool {
 			if d, ok := e.timespec(arg(3)); ok {
 				timeout = d
 				if op&0x7f == futexOpWaitBitset { // an absolute time, unlike FUTEX_WAIT's
-					timeout = e.untilGuestTime(d)
+					clock := int32(kernel.ClockMonotonic)
+					if op&futexClockRealtime != 0 {
+						clock = 0
+					}
+					timeout = e.untilGuestTime(clock, d)
 				}
 				timeout = min(timeout, maxWait)
 			}
@@ -710,6 +784,8 @@ func (e *Emulator) handleSchedSyscall(b emu.Backend, num uint64) bool {
 		default:
 			_ = b.RegWrite(emu.RegX0, 0)
 		}
+	case kernel.SYS_ppoll, kernel.SYS_pselect6, kernel.SYS_epoll_pwait:
+		return e.handlePoll(b, num)
 	case sysNRnanosleep, sysNRclockNanosleep, sysNRschedYield:
 		var d time.Duration
 		switch num {
@@ -718,7 +794,7 @@ func (e *Emulator) handleSchedSyscall(b emu.Backend, num uint64) bool {
 		case sysNRclockNanosleep:
 			d, _ = e.timespec(arg(2))
 			if arg(1)&timerAbstime != 0 {
-				d = e.untilGuestTime(d)
+				d = e.untilGuestTime(int32(arg(0)), d)
 			}
 		}
 		d = min(d, maxWait)

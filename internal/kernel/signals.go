@@ -1,0 +1,442 @@
+package kernel
+
+import (
+	"encoding/binary"
+
+	"github.com/sisi0318/gonidbg/internal/emu"
+)
+
+// Signals: dispositions, per-thread masks and what is pending. The emulator
+// delivers them (it owns the registers); this file decides which and to whom.
+
+const (
+	SIGILL  = 4
+	SIGTRAP = 5
+	SIGBUS  = 7
+	SIGKILL = 9
+	SIGSEGV = 11
+	SIGCHLD = 17
+	SIGCONT = 18
+	SIGSTOP = 19
+
+	sigURG   = 23
+	sigWINCH = 28
+	maxSig   = 64
+
+	SA_SIGINFO   = 0x00000004
+	SA_RESTORER  = 0x04000000
+	SA_ONSTACK   = 0x08000000
+	SA_NODEFER   = 0x40000000
+	SA_RESETHAND = 0x80000000
+
+	sigDFL = 0
+	sigIGN = 1
+
+	siUser  = 0
+	siTkill = -6
+
+	ssOnStack = 1
+	ssDisable = 2
+	minStack  = 5120 // MINSIGSTKSZ on arm64
+)
+
+// SigInfo is the part of siginfo_t this kernel fills in.
+type SigInfo struct {
+	Signo int
+	Code  int32
+	Addr  uint64 // faults: si_addr
+	Pid   int    // kill and tkill: the sender
+}
+
+// SigAction is struct kernel_sigaction.
+type SigAction struct{ Handler, Flags, Restorer, Mask uint64 }
+
+// AltStack is what sigaltstack registered for a thread.
+type AltStack struct{ Base, Size uint64 }
+
+type pendingSignal struct {
+	tid  int // 0: the process, so whichever thread runs first
+	info SigInfo
+}
+
+type signalState struct {
+	actions map[int]SigAction
+	masks   map[int]uint64 // by tid
+	stacks  map[int]AltStack
+	pending []pendingSignal
+}
+
+func (s signalState) clone() signalState {
+	return signalState{copyMap(s.actions), copyMap(s.masks), copyMap(s.stacks), append([]pendingSignal(nil), s.pending...)}
+}
+
+func copyMap[K comparable, V any](in map[K]V) map[K]V {
+	if in == nil {
+		return nil
+	}
+	out := make(map[K]V, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func set[K comparable, V any](m *map[K]V, k K, v V) {
+	if *m == nil {
+		*m = map[K]V{}
+	}
+	(*m)[k] = v
+}
+
+func (c *Context) tid() int {
+	if c.Tid != 0 {
+		return c.Tid
+	}
+	return c.Pid
+}
+
+func sigBit(sig int) uint64 { return 1 << (sig - 1) }
+
+// SigMask returns the running thread's blocked signals; SetSigMask replaces them.
+func (c *Context) SigMask() uint64 { return c.sig.masks[c.tid()] }
+
+func (c *Context) SetSigMask(mask uint64) {
+	set(&c.sig.masks, c.tid(), mask&^(sigBit(SIGKILL)|sigBit(SIGSTOP)))
+}
+
+// AltStack returns the running thread's alternate signal stack (Size 0: none).
+func (c *Context) AltStack() AltStack { return c.sig.stacks[c.tid()] }
+
+// ignored reports whether a signal with this disposition does nothing.
+func (a SigAction) ignored(sig int) bool {
+	if a.Handler != sigDFL {
+		return a.Handler == sigIGN
+	}
+	return sig == SIGCHLD || sig == SIGCONT || sig == sigURG || sig == sigWINCH
+}
+
+// Handled reports whether the guest installed a function for the signal.
+func (a SigAction) Handled() bool { return a.Handler != sigDFL && a.Handler != sigIGN }
+
+// raise queues a signal for tid (0: the process).
+func (c *Context) raise(tid int, info SigInfo) {
+	blocked := tid != 0 && c.sig.masks[tid]&sigBit(info.Signo) != 0
+	if !blocked && c.sig.actions[info.Signo].ignored(info.Signo) {
+		return
+	}
+	c.sig.pending = append(c.sig.pending, pendingSignal{tid, info})
+}
+
+func (c *Context) nextSignal() int {
+	for i, p := range c.sig.pending {
+		if (p.tid == 0 || p.tid == c.tid()) && c.SigMask()&sigBit(p.info.Signo) == 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// SignalReady reports whether TakeSignal has something for the running thread.
+func (c *Context) SignalReady() bool { return len(c.sig.pending) > 0 && c.nextSignal() >= 0 }
+
+// TakeSignal removes the next signal the running thread must act on.
+func (c *Context) TakeSignal() (SigInfo, SigAction, bool) {
+	for {
+		i := c.nextSignal()
+		if i < 0 {
+			return SigInfo{}, SigAction{}, false
+		}
+		info := c.sig.pending[i].info
+		c.sig.pending = append(c.sig.pending[:i:i], c.sig.pending[i+1:]...)
+		if act := c.sig.actions[info.Signo]; !act.ignored(info.Signo) {
+			return info, act, true
+		}
+	}
+}
+
+// FaultAction returns the handler for a signal the CPU raised. A blocked or
+// ignored one kills the process on Linux, so it has none.
+func (c *Context) FaultAction(sig int) (SigAction, bool) {
+	act := c.sig.actions[sig]
+	return act, act.Handled() && c.SigMask()&sigBit(sig) == 0
+}
+
+// EnterHandler blocks what act says while its handler runs, and returns the mask
+// to put back.
+func (c *Context) EnterHandler(sig int, act SigAction) (old uint64) {
+	old = c.SigMask()
+	mask := old | act.Mask
+	if act.Flags&SA_NODEFER == 0 {
+		mask |= sigBit(sig)
+	}
+	c.SetSigMask(mask)
+	if act.Flags&SA_RESETHAND != 0 {
+		delete(c.sig.actions, sig)
+	}
+	return old
+}
+
+// Kill ends the process as an unhandled signal does.
+func (c *Context) Kill(sig int) {
+	c.Exited = true
+	c.ExitCode = 128 + sig
+}
+
+func sysRtSigaction(c *Context, a [6]uint64) int64 {
+	sig := int(int32(a[0]))
+	if sig < 1 || sig > maxSig || a[1] != 0 && (sig == SIGKILL || sig == SIGSTOP) {
+		return -EINVAL
+	}
+	var act SigAction
+	if a[1] != 0 {
+		b, err := c.B.MemRead(a[1], 32)
+		if err != nil {
+			return -EFAULT
+		}
+		le := binary.LittleEndian
+		act = SigAction{le.Uint64(b), le.Uint64(b[8:]), le.Uint64(b[16:]), le.Uint64(b[24:])}
+	}
+	if a[2] != 0 {
+		old := c.sig.actions[sig]
+		var b []byte
+		for _, v := range []uint64{old.Handler, old.Flags, old.Restorer, old.Mask} {
+			b = binary.LittleEndian.AppendUint64(b, v)
+		}
+		if err := c.B.MemWrite(a[2], b); err != nil {
+			return -EFAULT
+		}
+	}
+	if a[1] != 0 {
+		set(&c.sig.actions, sig, act)
+	}
+	return 0
+}
+
+func sysRtSigprocmask(c *Context, a [6]uint64) int64 {
+	old := c.SigMask()
+	mask := old
+	if a[1] != 0 {
+		b, err := c.B.MemRead(a[1], 8)
+		if err != nil {
+			return -EFAULT
+		}
+		v := binary.LittleEndian.Uint64(b)
+		switch a[0] {
+		case 0: // SIG_BLOCK
+			mask |= v
+		case 1: // SIG_UNBLOCK
+			mask &^= v
+		case 2: // SIG_SETMASK
+			mask = v
+		default:
+			return -EINVAL
+		}
+	}
+	if a[2] != 0 {
+		if err := c.B.MemWrite(a[2], binary.LittleEndian.AppendUint64(nil, old)); err != nil {
+			return -EFAULT
+		}
+	}
+	c.SetSigMask(mask)
+	return 0
+}
+
+func sysRtSigpending(c *Context, a [6]uint64) int64 {
+	var mask uint64
+	for _, p := range c.sig.pending {
+		if p.tid == 0 || p.tid == c.tid() {
+			mask |= sigBit(p.info.Signo)
+		}
+	}
+	if err := c.B.MemWrite(a[0], binary.LittleEndian.AppendUint64(nil, mask&c.SigMask())); err != nil {
+		return -EFAULT
+	}
+	return 0
+}
+
+func sysRtSigtimedwait(c *Context, a [6]uint64) int64 {
+	b, err := c.B.MemRead(a[0], 8)
+	if err != nil {
+		return -EFAULT
+	}
+	want := binary.LittleEndian.Uint64(b)
+	for i, p := range c.sig.pending {
+		if (p.tid != 0 && p.tid != c.tid()) || want&sigBit(p.info.Signo) == 0 {
+			continue
+		}
+		if a[1] != 0 {
+			if err := c.B.MemWrite(a[1], p.info.Bytes()); err != nil {
+				return -EFAULT
+			}
+		}
+		c.sig.pending = append(c.sig.pending[:i:i], c.sig.pending[i+1:]...)
+		return int64(p.info.Signo)
+	}
+	return -EAGAIN
+}
+
+// Bytes is the siginfo_t.
+func (s SigInfo) Bytes() []byte {
+	b := make([]byte, 128)
+	binary.LittleEndian.PutUint32(b, uint32(s.Signo))
+	binary.LittleEndian.PutUint32(b[8:], uint32(s.Code))
+	if s.Pid != 0 {
+		binary.LittleEndian.PutUint32(b[16:], uint32(s.Pid))
+		binary.LittleEndian.PutUint32(b[20:], appUID)
+	} else {
+		binary.LittleEndian.PutUint64(b[16:], s.Addr)
+	}
+	return b
+}
+
+func sysSigaltstack(c *Context, a [6]uint64) int64 {
+	old := c.AltStack()
+	if a[1] != 0 {
+		b := make([]byte, 24)
+		binary.LittleEndian.PutUint64(b, old.Base)
+		binary.LittleEndian.PutUint64(b[16:], old.Size)
+		switch sp, _ := c.B.RegRead(emu.RegSP); {
+		case old.Size == 0:
+			binary.LittleEndian.PutUint32(b[8:], ssDisable)
+		case sp-old.Base < old.Size:
+			binary.LittleEndian.PutUint32(b[8:], ssOnStack)
+		}
+		if err := c.B.MemWrite(a[1], b); err != nil {
+			return -EFAULT
+		}
+	}
+	if a[0] == 0 {
+		return 0
+	}
+	b, err := c.B.MemRead(a[0], 24)
+	if err != nil {
+		return -EFAULT
+	}
+	s := AltStack{binary.LittleEndian.Uint64(b), binary.LittleEndian.Uint64(b[16:])}
+	switch flags := binary.LittleEndian.Uint32(b[8:]); {
+	case flags&ssDisable != 0:
+		s = AltStack{}
+	case flags&^ssOnStack != 0:
+		return -EINVAL
+	case s.Size < minStack:
+		return -ENOMEM
+	}
+	set(&c.sig.stacks, c.tid(), s)
+	return 0
+}
+
+func validSignal(sig uint64) bool { return int32(sig) >= 0 && int32(sig) <= maxSig }
+
+func sysKill(c *Context, a [6]uint64) int64 {
+	if !validSignal(a[1]) {
+		return -EINVAL
+	}
+	// The process is alone in its group, so 0, -1 and -pid mean itself too.
+	if pid := int(int32(a[0])); pid != c.Pid && pid != 0 && pid != -1 && pid != -c.Pid {
+		return -ESRCH
+	}
+	if a[1] != 0 {
+		c.raise(0, SigInfo{Signo: int(a[1]), Code: siUser, Pid: c.Pid})
+	}
+	return 0
+}
+
+func (c *Context) tkill(tid int, sig uint64) int64 {
+	switch {
+	case tid <= 0 || !validSignal(sig):
+		return -EINVAL
+	case tid != c.Pid && (c.HasThread == nil || !c.HasThread(tid)):
+		return -ESRCH
+	case sig != 0:
+		c.raise(tid, SigInfo{Signo: int(sig), Code: siTkill, Pid: c.Pid})
+	}
+	return 0
+}
+
+func sysTkill(c *Context, a [6]uint64) int64 { return c.tkill(int(int32(a[0])), a[1]) }
+
+func sysTgkill(c *Context, a [6]uint64) int64 {
+	if tgid := int(int32(a[0])); tgid <= 0 {
+		return -EINVAL
+	} else if tgid != c.Pid {
+		return -ESRCH
+	}
+	return c.tkill(int(int32(a[1])), a[2])
+}
+
+// prctl options that read something back, or that a caller checks.
+const (
+	prSetPdeathsig  = 1
+	prGetPdeathsig  = 2
+	prGetDumpable   = 3
+	prSetDumpable   = 4
+	prSetName       = 15
+	prGetName       = 16
+	prGetSeccomp    = 21
+	prSetTimerSlack = 29
+	prGetTimerSlack = 30
+	prSetNoNewPriv  = 38
+	prGetNoNewPriv  = 39
+	prSetVMA        = 0x53564d41
+	prSetPtracer    = 0x59616d61
+	taskCommLen     = 16
+)
+
+func sysPrctl(c *Context, a [6]uint64) int64 {
+	switch op := int32(a[0]); op {
+	case prSetName:
+		b := make([]byte, taskCommLen-1)
+		n := 0
+		for ; n < len(b); n++ {
+			ch, err := c.B.MemRead(a[1]+uint64(n), 1)
+			if err != nil {
+				return -EFAULT
+			}
+			if ch[0] == 0 {
+				break
+			}
+			b[n] = ch[0]
+		}
+		set(&c.names, c.tid(), string(b[:n]))
+	case prGetName:
+		b := make([]byte, taskCommLen)
+		copy(b[:taskCommLen-1], c.ThreadName())
+		if err := c.B.MemWrite(a[1], b); err != nil {
+			return -EFAULT
+		}
+	case prGetDumpable, prGetNoNewPriv:
+		return int64(c.prctl[op])
+	case prSetDumpable, prSetNoNewPriv:
+		if a[1] > 1 {
+			return -EINVAL
+		}
+		get := int32(prGetDumpable)
+		if op == prSetNoNewPriv {
+			get = prGetNoNewPriv
+		}
+		set(&c.prctl, get, a[1])
+	case prGetPdeathsig:
+		if err := c.B.MemWrite(a[1], binary.LittleEndian.AppendUint32(nil, uint32(c.prctl[op]))); err != nil {
+			return -EFAULT
+		}
+	case prSetPdeathsig:
+		if !validSignal(a[1]) {
+			return -EINVAL
+		}
+		set(&c.prctl, prGetPdeathsig, a[1])
+	case prGetTimerSlack:
+		return 50000 // ns, the default
+	case prGetSeccomp, prSetTimerSlack, prSetVMA, prSetPtracer:
+	default:
+		return -EINVAL
+	}
+	return 0
+}
+
+// ThreadName is the running thread's name: what prctl set, or the process's.
+func (c *Context) ThreadName() string {
+	if n, ok := c.names[c.tid()]; ok {
+		return n
+	}
+	return c.Comm
+}

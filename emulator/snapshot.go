@@ -41,6 +41,7 @@ type Snapshot struct {
 	natives      map[string]uint64
 	props        map[string]string
 	dlStrCache   map[string]uint64
+	propInfos    map[string]uint64
 	locals       localRefs         // JNI local references of the main thread
 	globalRefs   map[dvm.Ref]uint8 // JNI global references
 	files        vfs.Files         // AddFile
@@ -276,6 +277,7 @@ func (e *Emulator) Snapshot() (*Snapshot, error) {
 		natives:      natives,
 		props:        props,
 		dlStrCache:   dlStrCache,
+		propInfos:    maps.Clone(e.propInfos),
 		locals:       e.mainJNI.refs.clone(),
 		globalRefs:   maps.Clone(e.globalRefs),
 		files:        e.fs.Files(),
@@ -399,6 +401,8 @@ func (e *Emulator) Restore(snap *Snapshot) error {
 	for k, v := range snap.dlStrCache {
 		e.dlStrCache[k] = v
 	}
+	e.propInfos = maps.Clone(snap.propInfos)
+	e.dropSignalFrames()
 	e.dlErr = ""
 	e.fs.SetFiles(snap.files)
 	e.classFilter = snap.classFilter

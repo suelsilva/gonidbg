@@ -73,11 +73,14 @@ const (
 	SYS_sched_getaffinity = 123
 	SYS_sched_yield       = 124
 	SYS_kill              = 129
+	SYS_sigaltstack       = 132
 	SYS_tkill             = 130
 	SYS_tgkill            = 131
 	SYS_rt_sigaction      = 134
 	SYS_rt_sigprocmask    = 135
+	SYS_rt_sigpending     = 136
 	SYS_rt_sigtimedwait   = 137
+	SYS_rt_sigreturn      = 139
 	SYS_getresuid         = 148
 	SYS_getresgid         = 150
 	SYS_times             = 153
@@ -86,6 +89,7 @@ const (
 	SYS_uname             = 160
 	SYS_getrusage         = 165
 	SYS_prctl             = 167
+	SYS_getcpu            = 168
 	SYS_gettimeofday      = 169
 	SYS_getpid            = 172
 	SYS_getppid           = 173
@@ -120,6 +124,7 @@ const (
 const (
 	EPERM   = 1
 	ENOENT  = 2
+	ESRCH   = 3
 	EBADF   = 9
 	EAGAIN  = 11
 	ENOMEM  = 12
@@ -129,6 +134,7 @@ const (
 	ENOTDIR = 20
 	EISDIR  = 21
 	EINVAL  = 22
+	ENOTTY  = 25
 	EFBIG   = 27
 	ESPIPE  = 29
 	EPIPE   = 32
@@ -137,6 +143,9 @@ const (
 
 	ENOTEMPTY = 39
 )
+
+// appUID is the uid and gid the guest runs as, u0_a0.
+const appUID = 10000
 
 // maxRWLen is Linux's MAX_RW_COUNT.
 const maxRWLen = 0x7ffff000
@@ -173,6 +182,13 @@ type Context struct {
 	// stream seeded with it instead of host entropy.
 	RandSeed int64
 
+	// Uptime is how long the device had been up when the emulator booted.
+	Uptime time.Duration
+	Comm   string // name of the main thread until prctl changes it
+	// HasThread reports whether tid is a live thread other than the main one.
+	HasThread func(tid int) bool
+
+	booted time.Time     // host time the emulator booted, for the clocks that count from there
 	slept  time.Duration // sleeps added to a pinned clock (AdvanceClock)
 	brkCur uint64        // current program break (0 = uninitialized)
 	Exited bool          // guest called exit/exit_group
@@ -190,7 +206,10 @@ type Context struct {
 	deleted    map[string]bool   // unlinked paths
 	dirs       map[string]bool   // directories created via mkdirat
 	unimpl     map[uint64]int    // counts of unimplemented syscall numbers hit
-	rng        *rand.ChaCha8     // pinned getrandom stream; nil unless RandSeed is set
+	sig        signalState
+	names      map[int]string   // by tid, set with prctl
+	prctl      map[int32]uint64 // by the PR_GET_ option
+	rng        *rand.ChaCha8    // pinned getrandom stream; nil unless RandSeed is set
 }
 
 // UnimplementedHits returns a copy of unimplemented syscall numbers and hit counts.
@@ -224,6 +243,9 @@ type openFile struct {
 	kind     int
 	pipeID   int
 	eventVal uint64
+	epoll    []epollItem // fkEpoll; replaced, never modified in place
+	ashSize  int64       // /dev/ashmem
+	ashName  string
 	writable bool // backed by Context.wfiles[path]
 	// unlinkedFrom is the path this file had before it was unlinked while open
 	// (path is then an orphanPrefix key).
@@ -276,6 +298,9 @@ type State struct {
 	wfiles     map[string][]byte
 	deleted    map[string]bool
 	dirs       map[string]bool
+	sig        signalState
+	names      map[int]string
+	prctl      map[int32]uint64
 	rng        []byte
 }
 
@@ -294,6 +319,9 @@ func (c *Context) Snapshot() State {
 		wfiles:     copyWfiles(c.wfiles),
 		deleted:    copyBoolMap(c.deleted),
 		dirs:       copyBoolMap(c.dirs),
+		sig:        c.sig.clone(),
+		names:      copyMap(c.names),
+		prctl:      copyMap(c.prctl),
 	}
 	if c.rng != nil {
 		st.rng, _ = c.rng.MarshalBinary()
@@ -328,6 +356,9 @@ func (c *Context) Restore(st State) {
 	c.wfiles = copyWfiles(st.wfiles)
 	c.deleted = copyBoolMap(st.deleted)
 	c.dirs = copyBoolMap(st.dirs)
+	c.sig = st.sig.clone()
+	c.names = copyMap(st.names)
+	c.prctl = copyMap(st.prctl)
 	switch {
 	case st.rng != nil && c.rng != nil:
 		_ = c.rng.UnmarshalBinary(st.rng)
@@ -411,30 +442,33 @@ var table = map[uint64]Handler{
 	},
 	SYS_getpgid:         func(c *Context, _ [6]uint64) int64 { return int64(c.Pid) },
 	SYS_getsid:          func(c *Context, _ [6]uint64) int64 { return int64(c.Pid) },
-	SYS_getuid:          func(c *Context, _ [6]uint64) int64 { return 10000 },
-	SYS_geteuid:         func(c *Context, _ [6]uint64) int64 { return 10000 },
-	SYS_getgid:          func(c *Context, _ [6]uint64) int64 { return 10000 },
-	SYS_getegid:         func(c *Context, _ [6]uint64) int64 { return 10000 },
+	SYS_getuid:          func(c *Context, _ [6]uint64) int64 { return appUID },
+	SYS_geteuid:         func(c *Context, _ [6]uint64) int64 { return appUID },
+	SYS_getgid:          func(c *Context, _ [6]uint64) int64 { return appUID },
+	SYS_getegid:         func(c *Context, _ [6]uint64) int64 { return appUID },
 	SYS_getresuid:       sysGetresugid,
 	SYS_getresgid:       sysGetresugid,
 	SYS_set_tid_address: func(c *Context, _ [6]uint64) int64 { return int64(c.Pid) },
 	SYS_set_robust_list: func(c *Context, _ [6]uint64) int64 { return 0 },
-	SYS_rt_sigaction:    func(c *Context, _ [6]uint64) int64 { return 0 },
-	SYS_rt_sigprocmask:  func(c *Context, _ [6]uint64) int64 { return 0 },
-	SYS_rt_sigtimedwait: func(c *Context, _ [6]uint64) int64 { return -EAGAIN },
-	SYS_prctl:           func(c *Context, _ [6]uint64) int64 { return 0 },
+	SYS_rt_sigaction:    sysRtSigaction,
+	SYS_rt_sigprocmask:  sysRtSigprocmask,
+	SYS_rt_sigtimedwait: sysRtSigtimedwait,
+	SYS_rt_sigpending:   sysRtSigpending,
+	SYS_sigaltstack:     sysSigaltstack,
+	SYS_getcpu:          sysGetcpu,
+	SYS_prctl:           sysPrctl,
 	SYS_madvise:         sysMadvise,
 	SYS_fsync:           func(c *Context, _ [6]uint64) int64 { return 0 },
 	SYS_fdatasync:       func(c *Context, _ [6]uint64) int64 { return 0 },
 	SYS_ptrace:          func(c *Context, _ [6]uint64) int64 { return -EPERM },
-	SYS_kill:            func(c *Context, _ [6]uint64) int64 { return 0 },
-	SYS_tkill:           func(c *Context, _ [6]uint64) int64 { return 0 },
-	SYS_tgkill:          func(c *Context, _ [6]uint64) int64 { return 0 },
-	SYS_ppoll:           func(c *Context, _ [6]uint64) int64 { return 0 },
-	SYS_pselect6:        func(c *Context, _ [6]uint64) int64 { return 0 },
+	SYS_kill:            sysKill,
+	SYS_tkill:           sysTkill,
+	SYS_tgkill:          sysTgkill,
+	SYS_ppoll:           sysPpoll,
+	SYS_pselect6:        sysPselect6,
 	SYS_epoll_create1:   sysEpollCreate,
-	SYS_epoll_ctl:       func(c *Context, _ [6]uint64) int64 { return 0 },
-	SYS_epoll_pwait:     func(c *Context, _ [6]uint64) int64 { return 0 },
+	SYS_epoll_ctl:       sysEpollCtl,
+	SYS_epoll_pwait:     sysEpollPwait,
 
 	// Offline sandbox: deny socket creation with -EACCES (like an Android app
 	// without android.permission.INTERNET) rather than -ENOSYS, which anti-tamper
@@ -518,6 +552,8 @@ var Names = map[uint64]string{
 	SYS_sched_getaffinity: "sched_getaffinity", SYS_sched_yield: "sched_yield",
 	SYS_kill: "kill", SYS_tkill: "tkill", SYS_tgkill: "tgkill",
 	SYS_rt_sigaction: "rt_sigaction", SYS_rt_sigprocmask: "rt_sigprocmask",
+	SYS_rt_sigpending: "rt_sigpending", SYS_rt_sigreturn: "rt_sigreturn",
+	SYS_sigaltstack: "sigaltstack", SYS_getcpu: "getcpu",
 	SYS_rt_sigtimedwait: "rt_sigtimedwait", SYS_getresuid: "getresuid",
 	SYS_getresgid: "getresgid", SYS_times: "times", SYS_getpgid: "getpgid",
 	SYS_getsid: "getsid", SYS_uname: "uname", SYS_getrusage: "getrusage",
@@ -1112,7 +1148,7 @@ func sysOpenat(c *Context, a [6]uint64) int64 {
 	case "/dev/ashmem":
 		// Every open is a new anonymous region: a nameless overlay file, which is
 		// zero-filled wherever it was not written and goes away with its last
-		// descriptor. ioctl accepts the size and name requests as it does any.
+		// descriptor. See ashmemIoctl.
 		c.nextOrphan++
 		key := orphanPrefix + strconv.Itoa(c.nextOrphan)
 		c.wstore()[key] = nil
@@ -1852,6 +1888,52 @@ func (c *Context) Now() time.Time {
 	return time.Now()
 }
 
+// Clock ids (time.h).
+const (
+	clockRealtime       = 0
+	ClockMonotonic      = 1
+	clockProcessCPU     = 2
+	clockThreadCPU      = 3
+	clockMonotonicRaw   = 4
+	clockRealtimeCoarse = 5
+	clockMonoCoarse     = 6
+	clockBoottime       = 7
+	clockRealtimeAlarm  = 8
+	clockBoottimeAlarm  = 9
+)
+
+// Elapsed is the time since the emulator booted: skipped sleeps on a pinned
+// clock, host time otherwise.
+func (c *Context) Elapsed() time.Duration {
+	if c.Epoch != 0 {
+		return c.slept
+	}
+	if c.booted.IsZero() {
+		c.booted = time.Now()
+	}
+	return time.Since(c.booted)
+}
+
+// SinceBoot is how long the device has been up.
+func (c *Context) SinceBoot() time.Duration { return c.Uptime + c.Elapsed() }
+
+// Clock reads a clock as time since its own zero: 1970 for the real-time ones,
+// the device's boot for the monotonic ones, the start of the process for CPU time.
+func (c *Context) Clock(id int32) (time.Duration, bool) {
+	switch id {
+	case clockRealtime, clockRealtimeCoarse, clockRealtimeAlarm:
+		return time.Duration(c.Now().UnixNano()), true
+	case ClockMonotonic, clockMonotonicRaw, clockMonoCoarse, clockBoottime, clockBoottimeAlarm:
+		return c.SinceBoot(), true
+	case clockProcessCPU, clockThreadCPU:
+		return c.Elapsed(), true
+	}
+	if id < 0 { // the CPU clock of a process or thread, from clock_getcpuclockid
+		return c.Elapsed(), true
+	}
+	return 0, false
+}
+
 // AdvanceClock accounts for a sleep of d that the emulator skipped. Only a
 // pinned clock needs it: it would otherwise stand still, and a guest that sleeps
 // until some time has passed would never get there. The host clock is left alone
@@ -1864,17 +1946,32 @@ func (c *Context) AdvanceClock(d time.Duration) {
 }
 
 func sysClockGettime(c *Context, a [6]uint64) int64 {
-	now := c.Now()
+	now, ok := c.Clock(int32(a[0]))
+	if !ok {
+		return -EINVAL
+	}
 	var b [16]byte
-	binary.LittleEndian.PutUint64(b[0:], uint64(now.Unix()))
-	binary.LittleEndian.PutUint64(b[8:], uint64(now.Nanosecond()))
+	binary.LittleEndian.PutUint64(b[0:], uint64(now/time.Second))
+	binary.LittleEndian.PutUint64(b[8:], uint64(now%time.Second))
 	if err := c.B.MemWrite(a[1], b[:]); err != nil {
 		return -EFAULT
 	}
 	return 0
 }
 
+func sysGetcpu(c *Context, a [6]uint64) int64 {
+	for _, p := range a[:2] { // cpu 0, node 0
+		if p != 0 && c.B.MemWrite(p, make([]byte, 4)) != nil {
+			return -EFAULT
+		}
+	}
+	return 0
+}
+
 func sysClockGetres(c *Context, a [6]uint64) int64 {
+	if _, ok := c.Clock(int32(a[0])); !ok {
+		return -EINVAL
+	}
 	if a[1] != 0 {
 		var b [16]byte
 		binary.LittleEndian.PutUint64(b[8:], 1) // 1 ns resolution
@@ -1907,7 +2004,7 @@ func sysTimes(c *Context, a [6]uint64) int64 {
 			return -EFAULT
 		}
 	}
-	return 100000
+	return int64(c.SinceBoot() / (10 * time.Millisecond)) // clock ticks, 100 a second
 }
 
 func sysGetrusage(c *Context, a [6]uint64) int64 {
@@ -2077,7 +2174,7 @@ func sysUname(c *Context, a [6]uint64) int64 {
 func sysSysinfo(c *Context, a [6]uint64) int64 {
 	var st [112]byte
 	put := func(off int, v uint64) { binary.LittleEndian.PutUint64(st[off:], v) }
-	put(0, 1000)                               // uptime (s)
+	put(0, uint64(c.SinceBoot()/time.Second))
 	put(32, 4*1024*1024*1024)                  // totalram
 	put(40, 2*1024*1024*1024)                  // freeram
 	binary.LittleEndian.PutUint16(st[80:], 64) // procs
@@ -2106,7 +2203,7 @@ func sysReadlinkat(c *Context, a [6]uint64) int64 {
 			return -ENOENT
 		}
 		if fdNum >= 0 && fdNum <= 2 {
-			target = "/dev/pts/0"
+			target = "/dev/null"
 		} else if f := c.fdTable()[int32(fdNum)]; f != nil {
 			target = f.name()
 		} else {
@@ -2278,13 +2375,6 @@ func sysPrlimit64(c *Context, a [6]uint64) int64 {
 		if err := c.B.MemWrite(old, b[:]); err != nil {
 			return -EFAULT
 		}
-	}
-	return 0
-}
-
-func sysIoctl(c *Context, a [6]uint64) int64 {
-	if c.Verbose {
-		fmt.Printf("[ioctl] fd=%d req=0x%x -> 0\n", a[0], a[1])
 	}
 	return 0
 }

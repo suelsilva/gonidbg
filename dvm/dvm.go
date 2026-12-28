@@ -130,18 +130,25 @@ type Class struct {
 	Interfaces []*Class
 	methods    map[string]*Method // key: "name(sig)"
 	fields     map[string]*Field  // key: "name:sig"
+
+	defined    bool // a DEX has its definition
+	referenced bool // known only because a DEX mentions it
 }
 
 type Method struct {
 	ID        Ref
 	Name, Sig string
 	Static    bool
+
+	declared bool // in a class a DEX defines, by the class itself
 }
 
 type Field struct {
 	ID        Ref
 	Name, Sig string
 	Static    bool
+
+	declared bool // in a class a DEX defines, by the class itself
 }
 
 // Jni is the host callback surface, mirroring unidbg's AbstractJni. Embed
@@ -212,6 +219,8 @@ type VM struct {
 	nextRef Ref
 	nextID  Ref
 	jni     Jni
+
+	dexLoaded bool
 }
 
 func NewVM() *VM {
@@ -237,6 +246,7 @@ func (vm *VM) ResolveClass(name string, super ...*Class) *Class {
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
 	if c, ok := vm.classes[name]; ok {
+		c.referenced = false // whoever asks vouches for it
 		if len(super) > 0 && c.Super == nil {
 			c.Super = super[0]
 		}

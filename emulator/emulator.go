@@ -28,6 +28,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -94,6 +95,18 @@ type Config struct {
 	JNITrace io.Writer
 	// Verbose logs each syscall / JNI call / unresolved import.
 	Verbose bool
+	// Auxv overrides values of the auxiliary vector (getauxval, /proc/self/auxv),
+	// by AT_ number: AT_HWCAP, for one, to describe the CPU of a given device.
+	Auxv map[uint64]uint64
+	// Env is the guest's environment; nil gives it the usual Android variables.
+	Env map[string]string
+	// Uptime is how long the device had been up when the emulator boots, for the
+	// monotonic clocks, sysinfo and /proc/uptime. 0 = a default (1000 s).
+	Uptime time.Duration
+	// FindClass, if set, tells FindClass whether a class exists. Without it a
+	// class of the app exists if DexPath has it (or it was resolved through VM),
+	// and every class does if no DEX was loaded: there is nothing to go by.
+	FindClass func(name string) bool
 	// Epoch, if non-zero, pins the guest clock (gettimeofday/clock_gettime) to this
 	// fixed Unix time (seconds) instead of the host clock — for deterministic,
 	// reproducible runs. It moves only when the calling guest thread sleeps or a
@@ -125,7 +138,8 @@ const (
 	stackSize  = 0x00800000
 	tlsBase    = 0xD0000000 // thread-local storage block
 	tlsSize    = 0x00010000
-	sentinel   = 0xFFFFFF00 // LR for top-level calls; emu stops when PC hits it
+	mainThread = tlsBase + 0x1000 // the main thread's pthread_internal_t
+	sentinel   = 0xFFFFFF00       // LR for top-level calls; emu stops when PC hits it
 )
 
 // Module is one loaded shared object.
@@ -213,6 +227,15 @@ type Emulator struct {
 	// host callback (a Replace hook, a JNI handler, dlopen running a library's
 	// initializers) calls back into guest code while an outer call is suspended.
 	callDepth int
+
+	// Signals (signals.go).
+	sigFrames map[uint64]*signalFrame // by frame address
+	sigReturn uint64                  // stub a handler returns to
+	fault     *faultInfo              // set by the engine's hooks for run
+	resume    bool                    // the engine was stopped only to deliver signals
+
+	auxv      map[uint64]uint64 // AT_ number -> value
+	propInfos map[string]uint64 // property name -> guest prop_info
 	// linkGen identifies the current state of the module table and the symbol,
 	// stub and host-function maps (everything linkSnapshot captures). It changes
 	// on every mutation and is never reused — linkSeq only counts up — so
@@ -331,12 +354,13 @@ func (e *Emulator) SetProperty(key, val string) {
 	}
 	e.props[key] = val
 	if _, ok := e.hostByName["__system_property_get"]; !ok {
-		e.installHostFn("__system_property_get", hostSystemPropertyGet)
+		e.installPropertyFns(e.installHostFn)
 	}
 }
 
 // GetProperty resolves a system property using the same precedence as
-// __system_property_get: SetProperty -> Config.Properties -> Config.PropertyProvider.
+// __system_property_get: SetProperty -> Config.Properties -> Config.PropertyProvider ->
+// /system/build.prop.
 func (e *Emulator) GetProperty(key string) (string, bool) {
 	if v, ok := e.props[key]; ok {
 		return v, true
@@ -345,9 +369,11 @@ func (e *Emulator) GetProperty(key string) (string, bool) {
 		return v, true
 	}
 	if e.cfg.PropertyProvider != nil {
-		return e.cfg.PropertyProvider(key)
+		if v, ok := e.cfg.PropertyProvider(key); ok {
+			return v, true
+		}
 	}
-	return "", false
+	return e.buildProp(key)
 }
 
 // StubHits returns a snapshot of how many times each unresolved import stub
@@ -471,6 +497,8 @@ func New(cfg Config) (_ *Emulator, err error) {
 		arrayPins:    map[uint64]dvm.Ref{},
 		jniScratch:   map[uint64]bool{},
 		staticFields: map[string]uint64{},
+		propInfos:    map[string]uint64{},
+		sigFrames:    map[uint64]*signalFrame{},
 	}
 	// These three are mapped on the engine directly, below; tell the mmap arena
 	// (which starts at 0x40000000) so it grows around them instead of into them.
@@ -505,6 +533,15 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Strace:   cfg.Strace,
 		Epoch:    cfg.Epoch,
 		RandSeed: cfg.RandSeed,
+		Uptime:   cfg.Uptime,
+		Comm:     e.fs.Comm(),
+	}
+	if cfg.Uptime == 0 {
+		e.kctx.Uptime = defaultUptime
+	}
+	e.kctx.Elapsed() // starts the clock
+	e.kctx.HasThread = func(tid int) bool {
+		return slices.ContainsFunc(e.fibers, func(f *fiber) bool { return f.tid == tid && f.state != fsDone })
 	}
 
 	// Reserve fixed regions before registerHostFns (which allocates AT_RANDOM / stubs).
@@ -526,12 +563,11 @@ func New(cfg Config) (_ *Emulator, err error) {
 	const (
 		tlsSlotSelf     = 0 // __get_tls()[0] = tls base
 		tlsSlotThreadID = 1 // -> pthread_internal_t*
-		pthreadStruct   = tlsBase + 0x1000
 	)
 	_ = be.RegWrite(emu.RegTPIDR_EL0, tlsBase)
 	_ = putU64(be, tlsBase+tlsSlotSelf*8, tlsBase)
-	_ = putU64(be, tlsBase+tlsSlotThreadID*8, pthreadStruct)
-	_ = e.WriteU32(pthreadStruct+0x10, uint32(pid))
+	_ = putU64(be, tlsBase+tlsSlotThreadID*8, mainThread)
+	_ = e.WriteU32(mainThread+0x10, uint32(pid))
 
 	// Route SVC: distinguish import-stub calls (by PC) from real syscalls.
 	if _, err := be.HookInterrupt(e.onInterrupt); err != nil {
@@ -540,6 +576,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 	// Diagnose unmapped/protected accesses during bring-up.
 	if _, err := be.HookMemInvalid(func(b emu.Backend, typ int, addr uint64, size int, val int64) bool {
 		pc, _ := b.RegRead(emu.RegPC)
+		e.memFault(addr, pc)
 		if e.cfg.Verbose {
 			fmt.Printf("[mem] INVALID access type=%d addr=0x%x size=%d value=0x%x pc=0x%x (%s)\n",
 				typ, addr, size, uint64(val), pc, e.NearestSym(pc))
@@ -573,6 +610,11 @@ func (e *Emulator) boot() error {
 	// all target the exact same interceptable stub address as PLT/GOT relocations.
 	for name, fn := range e.hostByName {
 		e.ensureHostStub(name, fn)
+	}
+	e.sigReturn = e.makeStub("rt_sigreturn")
+	e.setupDevice()
+	if err := e.registerMainThread(e.modules[0]); err != nil {
+		return fmt.Errorf("register the main thread: %w", err)
 	}
 	if e.cfg.SOPath == "" {
 		return nil
@@ -912,6 +954,9 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 	if intno != emu.IntrSVC {
 		insn, _ := e.insnAt(pc)
 		e.stopNote = fmt.Sprintf("non-syscall exception %d (insn %#08x)", intno, insn)
+		if insn&0xffe0001f == 0xd4200000 { // BRK
+			e.fault = &faultInfo{kernel.SIGTRAP, trapBrkpt, pc, pc}
+		}
 		e.logf("[cpu] non-syscall exception at pc=0x%x (insn=%#08x intno=%d) %s — stopping",
 			pc, insn, intno, e.NearestSym(pc))
 		_ = b.Stop()
@@ -934,6 +979,10 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 	}
 	if fn, ok := e.hostImpl[svc]; ok { // Go-implemented libc/libdl function
 		fn(e, b)
+		return
+	}
+	if svc == e.sigReturn {
+		e.signalReturn(b)
 		return
 	}
 	if name, ok := e.stubs[svc]; ok {
@@ -961,8 +1010,15 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 			return
 		}
 	}
+	if num == kernel.SYS_rt_sigreturn {
+		e.signalReturn(b)
+		return
+	}
 	if !sched || !e.handleSchedSyscall(b, num) {
 		e.kctx.Dispatch()
+	}
+	if e.slice.yield == yieldNone && !e.kctx.Exited {
+		e.signalsDue(b)
 	}
 	if e.canSuspend() && e.slice.yield == yieldNone {
 		if e.slice.ops++; e.slice.ops > fiberSliceCap {
@@ -1184,18 +1240,27 @@ func (e *Emulator) callFunc(ctx context.Context, addr uint64, args guestArgs) (r
 // runGuest runs guest code at addr with regArgs in X0.. and LR on the sentinel,
 // and reports X0 and the PC execution stopped at.
 func (e *Emulator) runGuest(addr uint64, regArgs []uint64) (x0, pc uint64, err error) {
-	if fc, ok := e.be.(emu.FastCaller); ok {
-		return fc.FastCall(addr, sentinel, regArgs)
-	}
-	for i, a := range regArgs {
-		if err := e.be.RegWrite(emu.RegX0+emu.Reg(i), a); err != nil {
+	fc, fast := e.be.(emu.FastCaller)
+	fast = fast && !e.kctx.SignalReady() // a handler would run first, and needs the registers set
+	if !fast {
+		for i, a := range regArgs {
+			if err := e.be.RegWrite(emu.RegX0+emu.Reg(i), a); err != nil {
+				return 0, 0, err
+			}
+		}
+		if err := e.be.RegWrite(emu.RegLR, sentinel); err != nil {
 			return 0, 0, err
 		}
 	}
-	if err := e.be.RegWrite(emu.RegLR, sentinel); err != nil {
-		return 0, 0, err
-	}
-	if err := e.be.Start(addr, sentinel); err != nil {
+	_, err = e.run(addr, func(at uint64) (bool, error) {
+		if fast { // only the first leg; after a signal the registers are the guest's
+			fast = false
+			_, _, err := fc.FastCall(at, sentinel, regArgs)
+			return false, err
+		}
+		return false, e.be.Start(at, sentinel)
+	})
+	if err != nil {
 		return 0, 0, err
 	}
 	if pc, err = e.be.RegRead(emu.RegPC); err != nil {

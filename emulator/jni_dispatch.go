@@ -281,9 +281,13 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 		name, _ := e.ReadCStr(e.jarg(b, 2))
 		sig, _ := e.ReadCStr(e.jarg(b, 3))
 		if cls != nil {
-			m := cls.MethodID(e.vm, name, sig, idx == jniGetStaticMethodID)
-			e.methods[m.ID] = &methodRef{cls: cls, m: m}
-			ret = uint64(m.ID)
+			if static := idx == jniGetStaticMethodID; cls.HasMethod(e.vm, name, sig, static) == dvm.Missing {
+				e.throwMissing("java/lang/NoSuchMethodError", "method", cls, name+sig, static)
+			} else {
+				m := cls.MethodID(e.vm, name, sig, static)
+				e.methods[m.ID] = &methodRef{cls: cls, m: m}
+				ret = uint64(m.ID)
+			}
 			detail = fmt.Sprintf("%s.%s%s", cls.Name, name, sig)
 		}
 
@@ -333,9 +337,13 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 		name, _ := e.ReadCStr(e.jarg(b, 2))
 		sig, _ := e.ReadCStr(e.jarg(b, 3))
 		if cls != nil {
-			f := cls.FieldID(e.vm, name, sig, idx == jniGetStaticFieldID)
-			e.fields[f.ID] = &fieldRef{cls: cls, f: f}
-			ret = uint64(f.ID)
+			if static := idx == jniGetStaticFieldID; cls.HasField(e.vm, name, sig, static) == dvm.Missing {
+				e.throwMissing("java/lang/NoSuchFieldError", "field", cls, name+":"+sig, static)
+			} else {
+				f := cls.FieldID(e.vm, name, sig, static)
+				e.fields[f.ID] = &fieldRef{cls: cls, f: f}
+				ret = uint64(f.ID)
+			}
 			detail = fmt.Sprintf("%s.%s:%s", cls.Name, name, sig)
 		}
 
@@ -446,16 +454,16 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 	case idx == jniNewStringUTF:
 		if p := e.jarg(b, 1); p != 0 { // NewStringUTF(NULL) is NULL
 			s, _ := e.ReadCStr(p)
-			ret = e.local(dvm.NewString(e.vm, s))
+			ret = e.local(dvm.NewString(e.vm, dvm.DecodeMUTF8([]byte(s))))
 		}
 
 	case idx == jniGetStringLength:
 		ret = uint64(len(utf16.Encode([]rune(e.gstr(e.jarg(b, 1))))))
 	case idx == jniGetStringUTFLength:
-		ret = uint64(len(e.gstr(e.jarg(b, 1))))
+		ret = uint64(len(dvm.EncodeMUTF8(e.gstr(e.jarg(b, 1)))))
 	case idx == jniGetStringUTFChars:
 		s := e.gstr(e.jarg(b, 1))
-		ret = e.WriteScratch(append([]byte(s), 0))
+		ret = e.WriteScratch(append(dvm.EncodeMUTF8(s), 0))
 		e.jniScratch[ret] = true
 		if cp := e.jarg(b, 2); cp != 0 {
 			_ = e.be.MemWrite(cp, []byte{1})
@@ -486,11 +494,15 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 				binary.LittleEndian.PutUint16(out[i*2:], c)
 			}
 			_ = e.be.MemWrite(e.jarg(b, 4), out)
+		} else {
+			e.throwRegion("java/lang/StringIndexOutOfBoundsException", e.jarg(b, 2), e.jarg(b, 3), len(u))
 		}
 	case idx == jniGetStringUTFRegion:
 		u := utf16.Encode([]rune(e.gstr(e.jarg(b, 1))))
 		if s, end, ok := jregion(e.jarg(b, 2), e.jarg(b, 3), len(u)); ok {
-			_ = e.be.MemWrite(e.jarg(b, 4), append([]byte(string(utf16.Decode(u[s:end]))), 0))
+			_ = e.be.MemWrite(e.jarg(b, 4), append(dvm.EncodeMUTF8(string(utf16.Decode(u[s:end]))), 0))
+		} else {
+			e.throwRegion("java/lang/StringIndexOutOfBoundsException", e.jarg(b, 2), e.jarg(b, 3), len(u))
 		}
 
 	case idx == jniGetArrayLength:
@@ -508,6 +520,9 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 	case idx == jniGetObjectArrayElement:
 		if o := e.vm.Deref(dvm.Ref(int32(e.jarg(b, 1)))); o != nil {
 			i := int(int32(e.jarg(b, 2)))
+			if n := arrayLength(o); i < 0 || i >= n {
+				e.throwIndex(n, int64(i))
+			}
 			switch a := o.Value.(type) {
 			case []dvm.Ref:
 				if i >= 0 && i < len(a) {
@@ -522,6 +537,9 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 	case idx == jniSetObjectArrayElement:
 		if o := e.vm.Deref(dvm.Ref(int32(e.jarg(b, 1)))); o != nil {
 			i := int(int32(e.jarg(b, 2)))
+			if n := arrayLength(o); i < 0 || i >= n {
+				e.throwIndex(n, int64(i))
+			}
 			valRef := dvm.Ref(int32(e.jarg(b, 3)))
 			switch a := o.Value.(type) {
 			case []dvm.Ref:
@@ -984,6 +1002,7 @@ func (e *Emulator) getPrimArrayRegion(arrRef, rawStart, rawLen, dst uint64) {
 	n := arrayLength(o)
 	s, end, ok := jregion(rawStart, rawLen, n)
 	if !ok {
+		e.throwRegion("java/lang/ArrayIndexOutOfBoundsException", rawStart, rawLen, n)
 		return
 	}
 	raw, esz := encodePrimSlice(o)
@@ -998,6 +1017,7 @@ func (e *Emulator) setPrimArrayRegion(arrRef, rawStart, rawLen, src uint64) {
 	n := arrayLength(o)
 	s, end, ok := jregion(rawStart, rawLen, n)
 	if !ok {
+		e.throwRegion("java/lang/ArrayIndexOutOfBoundsException", rawStart, rawLen, n)
 		return
 	}
 	_, esz := encodePrimSlice(o)
@@ -1483,10 +1503,31 @@ func (e *Emulator) staticFieldInfo(b emu.Backend) (*dvm.Class, string) {
 }
 
 func (e *Emulator) classAllowed(name string) bool {
-	if e.classFilter == nil {
-		return true
+	switch {
+	case e.classFilter != nil:
+		return e.classFilter[name]
+	case e.cfg.FindClass != nil:
+		return e.cfg.FindClass(name)
 	}
-	return e.classFilter[name]
+	return e.vm.HasClass(name) != dvm.Missing
+}
+
+// throwMissing is the error ART raises for a member that does not exist.
+func (e *Emulator) throwMissing(class, what string, cls *dvm.Class, member string, static bool) {
+	kind := "non-static"
+	if static {
+		kind = "static"
+	}
+	e.throwNew(e.vm.ResolveClass(class), fmt.Sprintf("no %s %s \"L%s;.%s\"", kind, what, cls.Name, member))
+}
+
+// throwIndex is the exception of an array access out of bounds.
+func (e *Emulator) throwIndex(length int, index int64) {
+	e.throwNew(e.vm.ResolveClass("java/lang/ArrayIndexOutOfBoundsException"), fmt.Sprintf("length=%d; index=%d", length, index))
+}
+
+func (e *Emulator) throwRegion(class string, start, n uint64, length int) {
+	e.throwNew(e.vm.ResolveClass(class), fmt.Sprintf("offset=%d length=%d src.length=%d", int32(start), int32(n), length))
 }
 
 func (e *Emulator) gstr(ref uint64) string {

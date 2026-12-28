@@ -434,7 +434,7 @@ func TestPinnedClockCountsSleeps(t *testing.T) {
 			e := bootWith(t, engine, func(c *Config) { c.Epoch = epoch })
 			out := e.Malloc(16)
 			now := func() uint64 {
-				if _, err := e.CallSymbol("clock_gettime", 1, out); err != nil {
+				if _, err := e.CallSymbol("clock_gettime", 0, out); err != nil {
 					t.Fatal(err)
 				}
 				v, _ := e.ReadU64(out)

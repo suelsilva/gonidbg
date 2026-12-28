@@ -205,8 +205,13 @@ func (v *VFS) IsDir(guest string) bool {
 	case "/", "/dev", "/proc", "/proc/self", "/proc/self/fd", "/proc/self/task",
 		"/system", "/system/bin", "/system/lib64", "/system/usr",
 		"/system/usr/share", "/system/usr/share/zoneinfo",
-		"/data", "/data/local", "/data/local/tmp":
+		"/data", "/data/local", "/data/local/tmp",
+		"/sys", "/sys/devices", "/sys/devices/system", cpuDir:
 		return true
+	}
+	if n, ok := strings.CutPrefix(norm, cpuDir+"/cpu"); ok {
+		i, err := strconv.Atoi(n)
+		return err == nil && i >= 0 && i < cpuCount && strconv.Itoa(i) == n
 	}
 	if norm == "/proc/self/task/"+strconv.Itoa(v.pid) {
 		return true
@@ -238,7 +243,7 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 
 	switch norm {
 	case "/":
-		for _, d := range []string{"dev", "proc", "system", "data"} {
+		for _, d := range []string{"dev", "proc", "sys", "system", "data"} {
 			add(d, true)
 		}
 	case "/dev":
@@ -248,17 +253,30 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 	case "/proc":
 		add("self", true)
 		add(strconv.Itoa(v.pid), true)
-		for _, f := range []string{"cpuinfo", "meminfo", "stat", "version"} {
+		for _, f := range []string{"cpuinfo", "meminfo", "stat", "uptime", "version"} {
 			add(f, false)
 		}
 	case "/proc/self":
 		add("fd", true)
 		add("task", true)
-		for _, f := range []string{"cmdline", "comm", "maps", "stat", "status", "auxv"} {
+		for _, f := range []string{"auxv", "cmdline", "comm", "environ", "maps", "stat", "status"} {
 			add(f, false)
 		}
 	case "/proc/self/task":
 		add(strconv.Itoa(v.pid), true)
+	case "/sys":
+		add("devices", true)
+	case "/sys/devices":
+		add("system", true)
+	case "/sys/devices/system":
+		add("cpu", true)
+	case cpuDir:
+		for i := range cpuCount {
+			add("cpu"+strconv.Itoa(i), true)
+		}
+		for _, f := range []string{"online", "possible", "present"} {
+			add(f, false)
+		}
 	case "/system/lib64":
 		sdkLib := filepath.Join(v.assetRoot, "android", "sdk23", "lib64")
 		if ents, err := os.ReadDir(sdkLib); err == nil {
@@ -325,6 +343,39 @@ func (v *VFS) comm() string {
 	return comm
 }
 
+// The cores every file agrees on; sched_getaffinity reports the same ones.
+const (
+	cpuCount = 8
+	cpuDir   = "/sys/devices/system/cpu"
+)
+
+// procStat is the bundled /proc/stat with a line for every core.
+func (v *VFS) procStat() ([]byte, error) {
+	raw, err := os.ReadFile(v.hostPath("/proc/stat"))
+	if err != nil {
+		return nil, err
+	}
+	var b strings.Builder
+	cores := 0
+	var last string
+	for line := range strings.Lines(string(raw)) {
+		isCore := strings.HasPrefix(line, "cpu") && !strings.HasPrefix(line, "cpu ")
+		if cores > 0 && !isCore { // the first line after the cores
+			for ; cores < cpuCount; cores++ {
+				_, times, _ := strings.Cut(last, " ")
+				fmt.Fprintf(&b, "cpu%d %s", cores, times)
+			}
+			cores = -1 // written
+		}
+		if isCore {
+			last = line
+			cores++
+		}
+		b.WriteString(line)
+	}
+	return []byte(b.String()), nil
+}
+
 // registerSynthetic installs the /proc, /dev, and /system files bionic and
 // common Android native libraries probe.
 func (v *VFS) registerSynthetic() {
@@ -344,6 +395,10 @@ func (v *VFS) registerSynthetic() {
 			v.pid, v.comm(), v.pid)), nil
 	}
 	v.synth["/proc/self/maps"] = func() ([]byte, error) { return []byte{}, nil }
+	for _, f := range []string{"online", "possible", "present"} {
+		v.synth[cpuDir+"/"+f] = func() ([]byte, error) { return fmt.Appendf(nil, "0-%d\n", cpuCount-1), nil }
+	}
+	v.synth["/proc/stat"] = v.procStat
 	v.synth["/proc/self/auxv"] = func() ([]byte, error) { return []byte{}, nil }
 	v.synth["/proc/sys/kernel/random/boot_id"] = func() ([]byte, error) {
 		return []byte("00000000-0000-0000-0000-000000000000\n"), nil
@@ -356,7 +411,7 @@ func (v *VFS) registerSynthetic() {
 	}
 	v.synth["/proc/cpuinfo"] = func() ([]byte, error) {
 		var b strings.Builder
-		for i := 0; i < 8; i++ {
+		for i := range cpuCount {
 			fmt.Fprintf(&b, "processor\t: %d\nBogoMIPS\t: 38.40\nFeatures\t: fp asimd evtstrm aes pmull sha1 sha2 crc32\nCPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x0\nCPU part\t: 0xd08\nCPU revision\t: 3\n\n", i)
 		}
 		b.WriteString("Hardware\t: Qualcomm Technologies, Inc MSM8998\n")
@@ -384,6 +439,17 @@ func (v *VFS) registerSynthetic() {
 func (v *VFS) SetMaps(content string) {
 	v.synth["/proc/self/maps"] = func() ([]byte, error) { return []byte(content), nil }
 }
+
+// SetGen installs a generator for one synthetic file.
+func (v *VFS) SetGen(guest string, fn func() []byte) {
+	v.synth[guest] = func() ([]byte, error) { return fn(), nil }
+}
+
+// ProcessName is the emulated process name.
+func (v *VFS) ProcessName() string { return v.procName }
+
+// Comm is the kernel's name for the process.
+func (v *VFS) Comm() string { return v.comm() }
 
 // SetMapsGen installs a lazy generator for /proc/self/maps so the map reflects
 // live modules and regions without regenerating strings on every allocation.

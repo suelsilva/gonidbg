@@ -119,7 +119,7 @@ flowchart TD
 - **O(log N) Symbol Lookup**: Pre-sorted `.dynsym` + `.symtab` table for fast, deterministic `module!symbol+0xNN` resolution.
 
 ### 3. Linux Syscalls, Android VFS & Cooperative Threads (`internal/kernel` & `vfs` & `scheduler.go`)
-- **65+ AArch64 Syscalls**: Anonymous & **file-backed `mmap`**, `munmap`, `mprotect`, `mremap`, `brk`, `openat` (including relative directory `dirfd`), `read`/`write`/`pread64`/`pwrite64`/`readv`/`writev`, `lseek`, `ftruncate`, `dup`/`dup3`/`fcntl`, `pipe2`, `eventfd2`, `epoll_*`, `ppoll`, `fstat`/`newfstatat`/`statx`/`statfs`/`fstatfs`, `readlinkat` (including `/proc/self/fd/<N>`), `getdents64`, `unlinkat`/`renameat2`, `uname`, `sysinfo`, `prctl`, `prlimit64`, `clock_gettime`, `getrandom`, `ptrace` (`-EPERM`), and more.
+- **65+ AArch64 Syscalls**: Anonymous & **file-backed `mmap`**, `munmap`, `mprotect`, `mremap`, `brk`, `openat` (including relative directory `dirfd`), `read`/`write`/`pread64`/`pwrite64`/`readv`/`writev`, `lseek`, `ftruncate`, `dup`/`dup3`/`fcntl`, `pipe2`, `eventfd2`, `epoll_*`, `ppoll`/`pselect6` (real readiness, blocking across threads), `rt_sigaction`/`rt_sigprocmask`/`kill`/`tgkill`, `fstat`/`newfstatat`/`statx`/`statfs`/`fstatfs`, `readlinkat` (including `/proc/self/fd/<N>`), `getdents64`, `unlinkat`/`renameat2`, `uname`, `sysinfo`, `prctl`, `prlimit64`, `clock_gettime`, `getrandom`, `ptrace` (`-EPERM`), and more.
 - **Dynamic Android VFS**: Live `/proc/self/maps` generator, `/proc/self/{cmdline,comm,stat,status,auxv}`, `/proc/<pid>/*`, `/proc/{cpuinfo,meminfo,stat,version}`, `/system/build.prop`, `/dev/{null,zero,urandom,random,__properties__}`, `e.AddFile` in-memory file injection, and `Config.FileResolver` (`IOResolver`).
 - **Cooperative `pthread` Scheduler**: `pthread_create` spawns fibers with isolated 1 MiB stacks, isolated 16 KiB Bionic TLS blocks (`TPIDR_EL0` + `pthread_internal_t`), distinct `tid`s (`SYS_gettid`), and full `CPUContext` save/restore across `futex` (`WAIT`/`WAKE`/`WAIT_BITSET`/`WAKE_BITSET`/`WAKE_OP` with `*uaddr != val -> -EAGAIN` validation), `nanosleep`, `sched_yield`, and preemption slices (by syscall count, and by instruction count on `interp` / `dynarmic`). When the main thread blocks in `pthread_join`, on a mutex, condition variable or semaphore, or in a sleep, the other threads run right there — no explicit `RunThreads()` needed. Sleeps and timeouts are ordered on a virtual clock, so the host never waits for them, and a real deadlock comes back as an error instead of a hang.
 
@@ -381,6 +381,10 @@ BenchmarkLoadStore-24              189991320         3.21 ns/op      0 B/op     
 | `vm.addFilterFoundClass(...)` | `e.SetFoundClassFilter([]string{"..."})` |
 | APK / DEX class metadata loading | `Config{DexPath: "app.apk"}` or `e.LoadDex("classes.dex")` |
 | `IOResolver` file redirection | `e.AddFile("/guest/path", bytes)` or `Config{FileResolver: fn}` |
+| Signal handlers | Delivered on the guest stack (`SIGSEGV`, `SIGTRAP`, `SIGILL`, `raise`/`kill`), with an editable `ucontext` |
+| `getauxval` / environment / uptime of a given device | `Config.Auxv`, `Config.Env`, `Config.Uptime` |
+| Which classes exist | From `Config.DexPath`, or `Config.FindClass` |
+| Float arguments and results of a hooked function | `Hook.FReg`, `Hook.SetFReg` |
 | `SystemPropertyHook` | `e.SetProperty("ro.build...", "...")`, `Config.Properties`, or `Config.PropertyProvider` |
 | `HookZz.replace` / `Dobby.replace` | `e.Replace(addr, fn)` / `e.ReplaceSymbol(name, fn)` (reversible via `Unreplace`) |
 | `HookZz.wrap` / inline instruction hook | `e.HookAddr(addr, fn)` / `e.HookSymbol(name, fn)` / `e.HookRange(...)` |

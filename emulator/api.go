@@ -274,6 +274,25 @@ func (h *Hook) SetArg(i int, v uint64) {
 	}
 }
 
+// FReg returns the raw bits of floating-point register Di (0-based, D0..D7): the
+// float and double arguments of a C function, numbered apart from the integer
+// ones, and in D0 its result. See math.Float64frombits; a float is the low 32
+// bits, for math.Float32frombits.
+func (h *Hook) FReg(i int) uint64 {
+	if i < 0 || i > 7 {
+		return 0
+	}
+	v, _ := h.e.be.RegRead(emu.RegD0 + emu.Reg(i))
+	return v
+}
+
+// SetFReg writes the raw bits of Di (0..7), clearing the rest of the register.
+func (h *Hook) SetFReg(i int, bits uint64) {
+	if i >= 0 && i <= 7 {
+		_ = h.e.be.RegWrite(emu.RegD0+emu.Reg(i), bits)
+	}
+}
+
 // PC / SP / LR read those registers.
 func (h *Hook) PC() uint64 { v, _ := h.e.be.RegRead(emu.RegPC); return v }
 func (h *Hook) SP() uint64 { v, _ := h.e.be.RegRead(emu.RegSP); return v }

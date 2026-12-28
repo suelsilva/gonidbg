@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -42,15 +43,24 @@ func registerHostFns(e *Emulator) {
 	e.hostByName["__android_log_write"] = hostAndroidLogWrite
 	e.hostByName["__android_log_buf_write"] = hostAndroidLogBufWrite
 
-	// __system_property_get: override when the host app supplies static
-	// Properties or a PropertyProvider; otherwise leave it to /dev/__properties__.
-	if e.cfg.PropertyProvider != nil || len(e.cfg.Properties) > 0 {
-		e.hostByName["__system_property_get"] = hostSystemPropertyGet
+	e.hostByName["dl_iterate_phdr"] = hostDlIteratePhdr
+
+	// A property area that came with the asset root or FileResolver is a device's
+	// own; bionic reads it, unless the host app supplies properties.
+	area, _ := e.fs.Read("/dev/__properties__")
+	if e.cfg.PropertyProvider != nil || len(e.cfg.Properties) > 0 || !bytes.Contains(area, []byte("ro.")) {
+		e.installPropertyFns(func(name string, fn hostFn) { e.hostByName[name] = fn })
 	}
 }
 
+func (e *Emulator) installPropertyFns(install func(string, hostFn)) {
+	install("__system_property_get", hostSystemPropertyGet)
+	install("__system_property_find", hostSystemPropertyFind)
+	install("__system_property_foreach", hostSystemPropertyForeach)
+}
+
 // hostSystemPropertyGet implements __system_property_get(name, value) via
-// Emulator.GetProperty (SetProperty -> Config.Properties -> PropertyProvider).
+// Emulator.GetProperty.
 func hostSystemPropertyGet(e *Emulator, b emu.Backend) {
 	namePtr, _ := b.RegRead(emu.RegX0)
 	buf, _ := b.RegRead(emu.RegX1)
@@ -408,26 +418,6 @@ func hostAndroidLogBufWrite(e *Emulator, b emu.Backend) {
 // hostGetauxval implements getauxval(type) without bionic's __libc_auxv.
 func hostGetauxval(e *Emulator, b emu.Backend) {
 	t, _ := b.RegRead(emu.RegX0)
-	var v uint64
-	switch t {
-	case 4: // AT_PHENT
-		v = 56
-	case 6: // AT_PAGESZ
-		v = 0x1000
-	case 11, 12, 13, 14: // AT_UID, AT_EUID, AT_GID, AT_EGID
-		v = 10000
-	case 16: // AT_HWCAP (kept 0 for deterministic code paths across backends)
-		v = 0
-	case 17: // AT_CLKTCK
-		v = 100
-	case 23: // AT_SECURE
-		v = 0
-	case 25: // AT_RANDOM -> pointer to 16 random bytes
-		v = e.atRandom
-	case 26: // AT_HWCAP2
-		v = 0
-	default:
-		v = 0
-	}
+	v := e.auxv[t]
 	_ = b.RegWrite(emu.RegX0, v)
 }
