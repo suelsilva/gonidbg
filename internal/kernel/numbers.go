@@ -54,6 +54,7 @@ const (
 	SYS_setsid                 = 157
 	SYS_getgroups              = 158
 	SYS_getrlimit              = 163
+	SYS_setrlimit              = 164
 	SYS_umask                  = 166
 	SYS_settimeofday           = 170
 	SYS_socketpair             = 199
@@ -138,6 +139,7 @@ func init() {
 		SYS_setsid:                 "setsid",
 		SYS_getgroups:              "getgroups",
 		SYS_getrlimit:              "getrlimit",
+		SYS_setrlimit:              "setrlimit",
 		SYS_umask:                  "umask",
 		SYS_settimeofday:           "settimeofday",
 		SYS_socketpair:             "socketpair",

@@ -211,20 +211,17 @@ func sysRtSigaction(c *Context, a [6]uint64) int64 {
 	}
 	var act SigAction
 	if a[1] != 0 {
-		b, err := c.B.MemRead(a[1], 32)
-		if err != nil {
+		w, ok := c.words(a[1], 3)
+		mask, err := c.B.MemRead(a[1]+3*c.word(), 8)
+		if !ok || err != nil {
 			return -EFAULT
 		}
-		le := binary.LittleEndian
-		act = SigAction{le.Uint64(b), le.Uint64(b[8:]), le.Uint64(b[16:]), le.Uint64(b[24:])}
+		act = SigAction{w[0], w[1], w[2], binary.LittleEndian.Uint64(mask)}
 	}
 	if a[2] != 0 {
 		old := c.sig.actions[sig]
-		var b []byte
-		for _, v := range []uint64{old.Handler, old.Flags, old.Restorer, old.Mask} {
-			b = binary.LittleEndian.AppendUint64(b, v)
-		}
-		if err := c.B.MemWrite(a[2], b); err != nil {
+		b := c.appendWords(nil, old.Handler, old.Flags, old.Restorer)
+		if err := c.B.MemWrite(a[2], binary.LittleEndian.AppendUint64(b, old.Mask)); err != nil {
 			return -EFAULT
 		}
 	}
@@ -263,14 +260,19 @@ func sysRtSigprocmask(c *Context, a [6]uint64) int64 {
 	return 0
 }
 
-func sysRtSigpending(c *Context, a [6]uint64) int64 {
+// blockedPending are the signals that wait for the running thread to unblock them.
+func (c *Context) blockedPending() uint64 {
 	var mask uint64
 	for _, p := range c.sig.pending {
 		if p.tid == 0 || p.tid == c.tid() {
 			mask |= sigBit(p.info.Signo)
 		}
 	}
-	if err := c.B.MemWrite(a[0], binary.LittleEndian.AppendUint64(nil, mask&c.SigMask())); err != nil {
+	return mask & c.SigMask()
+}
+
+func sysRtSigpending(c *Context, a [6]uint64) int64 {
+	if err := c.B.MemWrite(a[0], binary.LittleEndian.AppendUint64(nil, c.blockedPending())); err != nil {
 		return -EFAULT
 	}
 	return 0
@@ -286,7 +288,7 @@ func sysRtSigtimedwait(c *Context, a [6]uint64) int64 {
 		return -EAGAIN
 	}
 	info := c.takePending(i)
-	if a[1] != 0 && c.B.MemWrite(a[1], info.Bytes()) != nil {
+	if a[1] != 0 && c.B.MemWrite(a[1], info.Bytes(c.word())) != nil {
 		return -EFAULT
 	}
 	return int64(info.Signo)
@@ -309,9 +311,27 @@ func (c *Context) takePending(i int) SigInfo {
 	return info
 }
 
-// Bytes is the siginfo_t.
-func (s SigInfo) Bytes() []byte {
+// Bytes is the siginfo_t, for longs of the given size.
+func (s SigInfo) Bytes(word uint64) []byte {
 	b := make([]byte, 128)
+	if word == 4 {
+		// The fields start right after si_code, and a sigval has 4 bytes.
+		le := binary.LittleEndian
+		le.PutUint32(b, uint32(s.Signo))
+		le.PutUint32(b[8:], uint32(s.Code))
+		switch {
+		case s.Pid != 0:
+			le.PutUint32(b[12:], uint32(s.Pid))
+			le.PutUint32(b[16:], appUID)
+			le.PutUint32(b[20:], uint32(s.Value))
+		case s.Addr == 0 && (s.Value != 0 || s.Timer != 0):
+			le.PutUint32(b[12:], uint32(s.Timer))
+			le.PutUint32(b[20:], uint32(s.Value))
+		default:
+			le.PutUint32(b[12:], uint32(s.Addr))
+		}
+		return b
+	}
 	binary.LittleEndian.PutUint32(b, uint32(s.Signo))
 	binary.LittleEndian.PutUint32(b[8:], uint32(s.Code))
 	if s.Pid != 0 {
@@ -330,33 +350,34 @@ func (s SigInfo) Bytes() []byte {
 func sysSigaltstack(c *Context, a [6]uint64) int64 {
 	old := c.AltStack()
 	if a[1] != 0 {
-		b := make([]byte, 24)
-		binary.LittleEndian.PutUint64(b, old.Base)
-		binary.LittleEndian.PutUint64(b[16:], old.Size)
+		flags := uint64(0) // an int, in the space of a long
 		switch sp, _ := c.B.RegRead(emu.RegSP); {
 		case old.Size == 0:
-			binary.LittleEndian.PutUint32(b[8:], ssDisable)
+			flags = ssDisable
 		case sp-old.Base < old.Size:
-			binary.LittleEndian.PutUint32(b[8:], ssOnStack)
+			flags = ssOnStack
 		}
-		if err := c.B.MemWrite(a[1], b); err != nil {
-			return -EFAULT
+		if err := c.putWords(a[1], old.Base, flags, old.Size); err != 0 {
+			return err
 		}
 	}
 	if a[0] == 0 {
 		return 0
 	}
-	b, err := c.B.MemRead(a[0], 24)
-	if err != nil {
+	w, ok := c.words(a[0], 3)
+	if !ok {
 		return -EFAULT
 	}
-	s := AltStack{binary.LittleEndian.Uint64(b), binary.LittleEndian.Uint64(b[16:])}
-	switch flags := binary.LittleEndian.Uint32(b[8:]); {
+	s, least := AltStack{w[0], w[2]}, uint64(minStack)
+	if c.Arm32 {
+		least = 2048
+	}
+	switch flags := uint32(w[1]); {
 	case flags&ssDisable != 0:
 		s = AltStack{}
 	case flags&^ssOnStack != 0:
 		return -EINVAL
-	case s.Size < minStack:
+	case s.Size < least:
 		return -ENOMEM
 	}
 	set(&c.sig.stacks, c.tid(), s)

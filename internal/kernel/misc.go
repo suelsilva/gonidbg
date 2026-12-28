@@ -92,12 +92,12 @@ func sysUtimensat(c *Context, a [6]uint64) int64 {
 	if a[2] == 0 {
 		t = [2]time.Duration{now, now}
 	} else {
-		b, err := c.B.MemRead(a[2], 32)
-		if err != nil {
+		w, ok := c.words(a[2], 4)
+		if !ok {
 			return -EFAULT
 		}
 		for i := range t {
-			sec, nsec := binary.LittleEndian.Uint64(b[i*16:]), binary.LittleEndian.Uint64(b[i*16+8:])
+			sec, nsec := w[2*i], w[2*i+1]
 			switch nsec {
 			case utimeNow:
 				t[i] = now
@@ -206,7 +206,10 @@ func sysMemfdCreate(c *Context, a [6]uint64) int64 {
 	return int64(c.allocFd(&openFile{path: key, unlinkedFrom: "/memfd:" + name, flags: oRDWR, writable: true}))
 }
 
-func sysSendfile(c *Context, a [6]uint64) int64 {
+func sysSendfile(c *Context, a [6]uint64) int64 { return c.sendfile(a, c.word()) }
+
+// sendfile has an offset of the given size in memory, if any.
+func (c *Context) sendfile(a [6]uint64, size uint64) int64 {
 	in := c.fdTable()[int32(a[1])]
 	if in == nil || onFd(c, a) != 0 {
 		return -EBADF
@@ -216,11 +219,11 @@ func sysSendfile(c *Context, a [6]uint64) int64 {
 	}
 	pos := in.pos
 	if a[2] != 0 {
-		b, err := c.B.MemRead(a[2], 8)
+		b, err := c.B.MemRead(a[2], size)
 		if err != nil {
 			return -EFAULT
 		}
-		pos = int64(binary.LittleEndian.Uint64(b))
+		pos = int64(binary.LittleEndian.Uint64(append(b, make([]byte, 8)...)))
 	}
 	data := c.fileData(in)
 	if pos < 0 || pos >= int64(len(data)) {
@@ -233,7 +236,7 @@ func sysSendfile(c *Context, a [6]uint64) int64 {
 		return n
 	}
 	if a[2] != 0 {
-		_ = c.B.MemWrite(a[2], binary.LittleEndian.AppendUint64(nil, uint64(pos+n)))
+		_ = c.B.MemWrite(a[2], binary.LittleEndian.AppendUint64(nil, uint64(pos+n))[:size])
 	} else {
 		in.pos = pos + n
 	}
@@ -437,7 +440,11 @@ func (c *Context) queueInfo(tid int, sig, at uint64) int64 {
 		return -EFAULT
 	}
 	if sig != 0 {
-		c.raise(tid, SigInfo{Signo: int(sig), Code: int32(binary.LittleEndian.Uint32(b[8:])), Pid: c.Pid, Value: binary.LittleEndian.Uint64(b[24:])})
+		value := binary.LittleEndian.Uint64(b[24:])
+		if c.Arm32 {
+			value = uint64(binary.LittleEndian.Uint32(b[20:]))
+		}
+		c.raise(tid, SigInfo{Signo: int(sig), Code: int32(binary.LittleEndian.Uint32(b[8:])), Pid: c.Pid, Value: value})
 	}
 	return 0
 }

@@ -1,8 +1,8 @@
 # Plan: 32-bit libraries (`armeabi-v7a`)
 
-Status: **stages 1 to 4 done: 32-bit libraries load and their C and C++ functions
-run, with threads. JNI, signals and part of the system calls are missing, and say
-so.** Same rules as the rest of the fork: Go
+Status: **stages 1 to 5 done: 32-bit libraries load and their C and C++ functions
+run, with threads, signals and the system calls of the 64-bit side. JNI is missing,
+and says so.** Same rules as the rest of the fork: Go
 only, `interp` engine, no cgo, no JVM, no other module. Asking for a 32-bit
 library with `unicorn` or `dynarmic` is an error that says so.
 
@@ -84,13 +84,15 @@ Each ends with the 64-bit tests passing and its speed unchanged.
    the bundled libraries load, `libcrypto`'s SHA-256 is right, and the libc report
    of stage 1 comes out the same as ARM and as Thumb code. C++ exceptions, ELF TLS
    and threads, planned for stage 6, came along (`emulator/testdata/arm32.c`).
-5. **Kernel.** `internal/kernel/arm32.go` has every number, and `arm32Differs` the
-   calls whose structures or arguments are still to be done: they fail with
-   `ENOSYS` and are listed by `UnimplementedSyscalls`. Done when `kernel.c` gives
-   in 32 bits what it gives in 64.
-6. **JNI and signals.** Calls both ways, `va_list`, signal frames, pools, and what
-   Java and `/proc/cpuinfo` say of the CPU. Done when the libraries in
-   `emulator/testdata` pass.
+5. **Kernel: done.** Structures of longs are read and written by word
+   (`internal/kernel/words.go`), and `internal/kernel/arm32.go` has the numbers,
+   the arguments in pairs of registers and the calls that arm64 left out. Signal
+   frames, planned for stage 6, came along, since timers and waits need them.
+   `kernel.c` and the native functions of `device.c` give in 32 bits, as ARM and as
+   Thumb code, what they give in 64; `arm32.c` makes the old calls by number.
+   What is not served is listed in `internal/kernel/arm32_test.go`.
+6. **JNI.** Calls both ways, `va_list`, pools, and what Java and `/proc/cpuinfo`
+   say of the CPU. Done when the libraries in `emulator/testdata` pass.
 7. **Tools.** Disassembly, trace, debugger, `ReplaceSymbol` and inline hooks.
 8. **Audit.** Random programs built for ARM and Thumb, sabotage of the rules, a
    real library, speed against 64 bits.

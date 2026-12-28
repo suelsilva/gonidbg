@@ -2,8 +2,9 @@
 // device data and the Java side. Each function answers for one behaviour, so that
 // a test can name what is wrong.
 //
-// Build (the prebuilt is device.so), with the NDK's compiler:
+// Build (the prebuilts are device.so and device-arm32.so), with the NDK's compiler:
 //   aarch64-linux-android24-clang++ -x c++ -shared -fPIC -O1 -fno-builtin -static-libstdc++ -s -o device.so device.c
+//   armv7a-linux-androideabi24-clang++ -mthumb with the same options and -o device-arm32.so
 #include <dirent.h>
 #include <elf.h>
 #include <errno.h>
@@ -41,12 +42,35 @@ static void install(int sig, void (*fn)(int, siginfo_t*, void*), int flags) {
     a.sa_flags = SA_SIGINFO | flags;
     sigaction(sig, &a, 0);
 }
-static void count(int s, siginfo_t* i, void*) { hits++, last = s * 1000 + i->si_code + 100; }
+// next moves the interrupted code past the current instruction.
+static void next(void* c) {
+#ifdef __arm__
+    mcontext_t& m = ((ucontext_t*)c)->uc_mcontext;
+    bool narrow = m.arm_cpsr & 0x20 && *(unsigned short*)m.arm_pc >> 11 < 0x1d;
+    m.arm_pc += narrow ? 2 : 4;
+    unsigned it = m.arm_cpsr >> 25 & 3 | m.arm_cpsr >> 8 & 0xfc;  // and past its place in an IT block
+    it = it & 7 ? it & 0xe0 | it << 1 & 0x1f : 0;
+    m.arm_cpsr = m.arm_cpsr & ~0x0600fc00 | (it & 3) << 25 | (it & 0xfc) << 8;
+#else
+    ((ucontext_t*)c)->uc_mcontext.pc += 4;
+#endif
+}
+static void count(int s, siginfo_t* i, void* c) {
+    hits++, last = s * 1000 + i->si_code + 100;
+    if (i->si_code <= 0 && (i->si_pid != getpid() || i->si_uid != getuid())) last = -2;
+#ifdef __arm__
+    if (((ucontext_t*)c)->uc_mcontext.arm_pc & 1) last = -3;  // the mode is in the CPSR
+#endif
+}
 static void leave(int, siginfo_t* i, void*) { where = (long)i->si_addr; siglongjmp(out, 1); }
 static void skip(int, siginfo_t* i, void* c) {  // continue after the faulting instruction
     where = (long)i->si_addr;
-    ((ucontext_t*)c)->uc_mcontext.pc += 4;
+    next(c);
+#ifdef __arm__
+    ((ucontext_t*)c)->uc_mcontext.arm_r0 = 77;
+#else
     ((ucontext_t*)c)->uc_mcontext.regs[0] = 77;
+#endif
 }
 
 T int sig_action_old() {
@@ -56,6 +80,18 @@ T int sig_action_old() {
     return o.sa_sigaction == count && (o.sa_flags & SA_SIGINFO);
 }
 T int sig_raise() { install(SIGUSR1, count, 0); hits = 0; int r = raise(SIGUSR1); return hits == 1 && r == 0 ? last : -1; }
+T int sig_inline() {  // from a system call that is not in libc, which has them all in ARM code
+    install(SIGUSR1, count, 0);
+    hits = 0;
+#ifdef __arm__
+    register int r0 __asm__("r0") = getpid(), r1 __asm__("r1") = SIGUSR1;
+    __asm__ volatile("mov r4, r7\n mov r7, #37\n svc #0\n mov r7, r4" : "+r"(r0) : "r"(r1) : "r4", "memory");
+#else
+    register long x0 __asm__("x0") = getpid(), x1 __asm__("x1") = SIGUSR1, x8 __asm__("x8") = 129;
+    __asm__ volatile("svc #0" : "+r"(x0) : "r"(x1), "r"(x8) : "memory");
+#endif
+    return hits == 1 ? last : -1;
+}
 T int sig_kill() { install(SIGUSR2, count, 0); hits = 0; kill(getpid(), SIGUSR2); return hits == 1 ? last : -1; }
 T int sig_blocked() {
     install(SIGUSR1, count, 0);
@@ -82,14 +118,35 @@ T long segv_longjmp(long* bad) {
 }
 T long segv_skip(long* bad) {
     install(SIGSEGV, skip, 0);
+#ifdef __arm__
+    register long x0 __asm__("r0") = 0, x1 __asm__("r1") = (long)bad;
+    __asm__ volatile("ldr r0, [r1]" : "+r"(x0) : "r"(x1) : "memory");
+#else
     register long x0 __asm__("x0") = 0, x1 __asm__("x1") = (long)bad;
     __asm__ volatile("ldr x0, [x1]" : "+r"(x0) : "r"(x1) : "memory");
+#endif
     return x0;
 }
 T int trap_skip() {
     install(SIGTRAP, skip, 0);
+#ifdef __arm__
+    register long x0 __asm__("r0") = 0;
+    __asm__ volatile("bkpt #0" : "+r"(x0) : : "memory");
+#else
     register long x0 __asm__("x0") = 0;
     __asm__ volatile("brk #0" : "+r"(x0) : : "memory");
+#endif
+    return x0;
+}
+T int ill_skip() {
+    install(SIGILL, skip, 0);
+#ifdef __arm__
+    register long x0 __asm__("r0") = 0;
+    __asm__ volatile("udf #0" : "+r"(x0) : : "memory");
+#else
+    register long x0 __asm__("x0") = 0;
+    __asm__ volatile("udf #0" : "+r"(x0) : : "memory");
+#endif
     return x0;
 }
 T double sig_keeps_fp(double v) {  // a handler may not disturb the interrupted registers
@@ -99,15 +156,90 @@ T double sig_keeps_fp(double v) {  // a handler may not disturb the interrupted 
     return a + b;
 }
 static void trash(int, siginfo_t*, void* c) {
-    ((ucontext_t*)c)->uc_mcontext.pc += 4;
+    next(c);
+#ifdef __arm__
+    __asm__ volatile("movs r3, #1\n vmov.i8 q0, #0xff\n vmov.i8 q10, #0xff" : : : "cc", "r3", "q0", "q10");
+#else
     __asm__ volatile("mov x9, #1\n cmp x9, #0\n movi v0.16b, #0xff\n movi v20.16b, #0xff" : : : "cc", "x9", "v0", "v20");
+#endif
 }
 T int sig_keeps_state(long* bad) {  // flags and vector registers across a handler that overwrites them
     install(SIGSEGV, trash, 0);
+#ifdef __arm__
+    // The fault is inside an IT block, in Thumb code: the rest of it has to run.
+    int all, hi;
+    __asm__ volatile("vmov.i8 q10, #7\n mov %0, #0\n cmp %0, %0\n itttt eq\n addeq %0, %0, #1\n ldreq r3, [%2]\n addeq %0, %0, #2\n addeq %0, %0, #4\n"
+                     "it eq\n addeq %0, %0, #8\n vmov.32 %1, d21[1]"
+                     : "=&r"(all), "=&r"(hi) : "r"(bad) : "r3", "q0", "q10", "cc", "memory");
+    return all == 15 && hi == 0x07070707;
+#else
     long eq, hi;
     __asm__ volatile("movi v20.16b, #7\n cmp xzr, xzr\n ldr x9, [%2]\n cset %0, eq\n mov %1, v20.d[1]"
                      : "=&r"(eq), "=&r"(hi) : "r"(bad) : "x9", "v0", "v20", "cc", "memory");
     return eq == 1 && hi == 0x0707070707070707;
+#endif
+}
+// What a handler changes in the interrupted code: LR, SP, the flags and the mask.
+static void change(int, siginfo_t*, void* c) {
+    ucontext_t* u = (ucontext_t*)c;
+    next(c);
+    sigaddset(&u->uc_sigmask, SIGUSR2);
+#ifdef __arm__
+    u->uc_mcontext.arm_lr = 0x1234, u->uc_mcontext.arm_sp -= 64, u->uc_mcontext.arm_cpsr ^= 1u << 30;
+#else
+    u->uc_mcontext.regs[30] = 0x1234, u->uc_mcontext.sp -= 64, u->uc_mcontext.pstate ^= 1u << 30;
+#endif
+}
+T int sig_changes(long* bad) {
+    install(SIGSEGV, change, 0);
+    long lr, moved, equal;
+#ifdef __arm__
+    __asm__ volatile("mov r4, sp\n movs r3, #1\n ldr r3, [%3]\n ite eq\n moveq %2, #1\n movne %2, #0\n mov r3, sp\n sub %1, r4, r3\n mov sp, r4\n mov %0, lr"
+                     : "=&r"(lr), "=&r"(moved), "=&r"(equal) : "r"(bad) : "r3", "r4", "lr", "cc", "memory");
+#else
+    __asm__ volatile("mov x19, sp\n mov x9, #1\n cmp x9, #0\n ldr x9, [%3]\n cset %2, eq\n mov x9, sp\n sub %1, x19, x9\n mov sp, x19\n mov %0, x30"
+                     : "=&r"(lr), "=&r"(moved), "=&r"(equal) : "r"(bad) : "x9", "x19", "x30", "cc", "memory");
+#endif
+    sigset_t s;
+    sigprocmask(SIG_SETMASK, 0, &s);
+    int blocked = sigismember(&s, SIGUSR2);
+    sigemptyset(&s);
+    sigprocmask(SIG_SETMASK, &s, 0);
+    return lr != 0x1234 ? -1 : moved != 64 ? -2 : equal != 1 ? -3 : blocked != 1 ? -4 : 1;
+}
+// What a handler is told of the interrupted code.
+static struct { unsigned long sp, pc, reg; unsigned long long vec; int ok; } told;
+static void look(int, siginfo_t*, void* c) {
+    ucontext_t* u = (ucontext_t*)c;
+#ifdef __arm__
+    told.sp = u->uc_mcontext.arm_sp, told.pc = u->uc_mcontext.arm_pc, told.reg = u->uc_mcontext.arm_r4;
+    unsigned* v = (unsigned*)u->uc_regspace;
+    told.ok = v[0] == 0x56465001 && v[1] == 288;
+    memcpy(&told.vec, v + 2 + 2 * 21, 8);
+#else
+    told.sp = u->uc_mcontext.sp, told.pc = u->uc_mcontext.pc, told.reg = u->uc_mcontext.regs[19];
+    struct fpsimd_context* f = (struct fpsimd_context*)u->uc_mcontext.__reserved;
+    told.ok = f->head.magic == FPSIMD_MAGIC && *(unsigned long*)__builtin_frame_address(1) == u->uc_mcontext.regs[29];  // the caller, for unwinders
+    told.vec = (unsigned long long)f->vregs[20];
+#endif
+    told.ok += sigismember(&u->uc_sigmask, SIGUSR2) && !sigismember(&u->uc_sigmask, SIGUSR1) ? 2 : 0;
+    next(c);
+}
+T int sig_told(long* bad) {
+    install(SIGSEGV, look, 0);
+    sigset_t s;
+    sigemptyset(&s), sigaddset(&s, SIGUSR2);
+    sigprocmask(SIG_BLOCK, &s, 0);
+    unsigned long sp, pc;
+#ifdef __arm__
+    __asm__ volatile("vmov.i8 d21, #0x5a\n mov r4, #0x1234\n mov %0, sp\n adr %1, 1f\n .balign 4\n 1: ldr r3, [%2]"
+                     : "=&r"(sp), "=&r"(pc) : "r"(bad) : "r3", "r4", "d21", "memory");
+#else
+    __asm__ volatile("movi v20.16b, #0x5a\n mov x19, #0x1234\n mov %0, sp\n adr %1, 1f\n 1: ldr x9, [%2]"
+                     : "=&r"(sp), "=&r"(pc) : "r"(bad) : "x9", "x19", "v20", "memory");
+#endif
+    sigprocmask(SIG_UNBLOCK, &s, 0);
+    return told.ok == 3 && told.sp == sp && told.pc == (pc & ~1ul) && told.reg == 0x1234 && told.vec == 0x5a5a5a5a5a5a5a5aull ? 1 : -told.ok - 1;
 }
 static volatile int depth, deepest;
 static void again(int s, siginfo_t*, void*) {
@@ -241,7 +373,7 @@ T int devices() {
     arc4random();  // which kills the process if that fails
     char name[256] = "";
     f = open("/dev/ashmem", O_RDWR);
-    if (ioctl(f, 0x41007701, "region") || ioctl(f, 0x40087703, 8192)) return -2;
+    if (ioctl(f, 0x41007701, "region") || ioctl(f, _IOW(0x77, 3, size_t), 8192)) return -2;
     if (ioctl(f, 0x81007702, name) || strcmp(name, "region") || ioctl(f, 0x7704) != 8192) return -3;
     int* m = (int*)mmap(0, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0);
     if (m == MAP_FAILED || (m[2000] = 7, m[2000]) != 7) return -4;
@@ -285,7 +417,7 @@ T int cores() {
 }
 T long aux(long k) { return getauxval(k); }
 T int aux_file(long k) {  // /proc/self/auxv agrees with getauxval
-    Elf64_auxv_t v[32];
+    ElfW(auxv_t) v[32];
     int f = open("/proc/self/auxv", O_RDONLY), n = read(f, v, sizeof v) / sizeof *v;
     close(f);
     for (int i = 0; i < n; i++)
@@ -309,7 +441,7 @@ T int modules(int stop) {
     int r = dl_iterate_phdr([](struct dl_phdr_info* i, size_t s, void* d) -> int {
         int* c = (int*)d;
         for (int k = 0; k < i->dlpi_phnum; k++)
-            if (i->dlpi_phdr[k].p_type == PT_DYNAMIC && i->dlpi_name[0] == '/' && s >= 32) { c[0]++; break; }
+            if (i->dlpi_phdr[k].p_type == PT_DYNAMIC && i->dlpi_name[0] == '/' && s >= 4 * sizeof(void*)) { c[0]++; break; }
         return c[0] == c[1] ? 42 : 0;
     }, c);
     return c[0] * 100 + r;

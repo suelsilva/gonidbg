@@ -154,29 +154,6 @@ func sooner(a, b time.Duration) time.Duration {
 	return a
 }
 
-// timespec reads a relative struct timespec; an invalid one is no time at all.
-func (c *Context) timespec(addr uint64) time.Duration {
-	b, err := c.B.MemRead(addr, 16)
-	if err != nil {
-		return 0
-	}
-	return timespecOf(b)
-}
-
-func timespecOf(b []byte) time.Duration {
-	sec, nsec := int64(binary.LittleEndian.Uint64(b)), int64(binary.LittleEndian.Uint64(b[8:]))
-	if sec < 0 || nsec < 0 || nsec >= int64(time.Second) {
-		return 0
-	}
-	const maxSec = 1 << 32 // stay clear of overflow
-	return time.Duration(min(sec, maxSec))*time.Second + time.Duration(nsec)
-}
-
-func putTimespec(b []byte, d time.Duration) {
-	binary.LittleEndian.PutUint64(b, uint64(d/time.Second))
-	binary.LittleEndian.PutUint64(b[8:], uint64(d%time.Second))
-}
-
 // ---- timers ----------------------------------------------------------------
 
 // timer is a timerfd, a POSIX timer or an interval timer. Times are on
@@ -226,24 +203,22 @@ func (t *timer) update(now time.Duration) {
 }
 
 // itimerspec is it_interval then it_value.
-func (c *Context) setTimer(t *timer, spec, old uint64, absolute bool) int64 {
+func (c *Context) setTimer(t *timer, at, old uint64, absolute bool) int64 {
 	now := c.virtualNow()
 	if old != 0 {
 		if err := c.getTimer(t, old); err != 0 {
 			return err
 		}
 	}
-	b, err := c.B.MemRead(spec, 32)
-	if err != nil {
+	w, ok := c.words(at, 4)
+	if !ok {
 		return -EFAULT
 	}
-	for _, at := range []int{8, 24} {
-		if binary.LittleEndian.Uint64(b[at:]) >= uint64(time.Second) {
-			return -EINVAL
-		}
+	if c.signed(w[0]) < 0 || c.signed(w[2]) < 0 || w[1] >= uint64(time.Second) || w[3] >= uint64(time.Second) {
+		return -EINVAL
 	}
-	value := timespecOf(b[16:])
-	t.interval, t.count = timespecOf(b), 0
+	value := c.timespecOf(w[2:])
+	t.interval, t.count = c.timespecOf(w), 0
 	if t.armed = value != 0; absolute {
 		clock, _ := c.Clock(t.clock)
 		value = max(0, value-clock)
@@ -253,13 +228,9 @@ func (c *Context) setTimer(t *timer, spec, old uint64, absolute bool) int64 {
 }
 
 func (c *Context) getTimer(t *timer, addr uint64) int64 {
-	b := make([]byte, 32)
-	putTimespec(b, t.interval)
-	putTimespec(b[16:], max(0, t.remaining(c.virtualNow())))
-	if c.B.MemWrite(addr, b) != nil {
-		return -EFAULT
-	}
-	return 0
+	every, everyNs := spec(t.interval)
+	left, leftNs := spec(max(0, t.remaining(c.virtualNow())))
+	return c.putWords(addr, every, everyNs, left, leftNs)
 }
 
 // itimerReal is the key of setitimer's ITIMER_REAL among the POSIX timers.
@@ -337,18 +308,19 @@ func sysTimerCreate(c *Context, a [6]uint64) int64 {
 	c.timerID++
 	t := timer{clock: int32(a[0]), signo: 14, value: uint64(c.timerID - 1)} // SIGALRM by default
 	if a[1] != 0 {
-		b, err := c.B.MemRead(a[1], 20) // sigev_value, sigev_signo, sigev_notify, tid
-		if err != nil {
+		value, ok := c.words(a[1], 1)
+		b, err := c.B.MemRead(a[1]+c.word(), 12) // sigev_signo, sigev_notify, tid
+		if !ok || err != nil {
 			return -EFAULT
 		}
 		le := binary.LittleEndian
-		t.value, t.signo = le.Uint64(b), int(int32(le.Uint32(b[8:])))
-		switch notify := le.Uint32(b[12:]); notify {
+		t.value, t.signo = value[0], int(int32(le.Uint32(b)))
+		switch notify := le.Uint32(b[4:]); notify {
 		case 0: // SIGEV_SIGNAL
 		case 1: // SIGEV_NONE
 			t.signo = 0
 		case 4: // SIGEV_THREAD_ID
-			t.tid = int(int32(le.Uint32(b[16:])))
+			t.tid = int(int32(le.Uint32(b[8:])))
 		default:
 			return -EINVAL
 		}
@@ -394,21 +366,26 @@ func sysSetitimer(c *Context, a [6]uint64) int64 {
 	if a[0] > 2 {
 		return -EINVAL
 	}
-	var b []byte
-	if b = make([]byte, 32); a[1] != 0 {
-		var err error
-		if b, err = c.B.MemRead(a[1], 32); err != nil {
+	w := make([]uint64, 4)
+	if a[1] != 0 {
+		var ok bool
+		if w, ok = c.words(a[1], 4); !ok {
 			return -EFAULT
 		}
 	}
-	tv := func(b []byte) time.Duration {
-		return time.Duration(binary.LittleEndian.Uint64(b))*time.Second + time.Duration(binary.LittleEndian.Uint64(b[8:]))*time.Microsecond
+	tv := func(w []uint64) time.Duration {
+		return time.Duration(w[0])*time.Second + time.Duration(w[1])*time.Microsecond
+	}
+	for i := 0; i < 4; i += 2 {
+		if c.signed(w[i]) < 0 || w[i+1] >= 1000000 {
+			return -EINVAL
+		}
 	}
 	if a[0] != 0 {
 		return 0 // ITIMER_VIRTUAL and ITIMER_PROF count CPU time, which does not pass here
 	}
-	value := tv(b[16:])
-	set(&c.timers, itimerReal, timer{clock: clockRealtime, armed: value > 0, next: c.virtualNow() + value, interval: tv(b), signo: 14})
+	value := tv(w[2:])
+	set(&c.timers, itimerReal, timer{clock: clockRealtime, armed: value > 0, next: c.virtualNow() + value, interval: tv(w), signo: 14})
 	return 0
 }
 
@@ -416,19 +393,12 @@ func sysGetitimer(c *Context, a [6]uint64) int64 {
 	if a[0] > 2 {
 		return -EINVAL
 	}
-	b := make([]byte, 32)
+	var every, left time.Duration
 	if t, ok := c.timers[itimerReal]; ok && a[0] == 0 {
-		put := func(b []byte, d time.Duration) {
-			binary.LittleEndian.PutUint64(b, uint64(d/time.Second))
-			binary.LittleEndian.PutUint64(b[8:], uint64(d%time.Second/time.Microsecond))
-		}
-		put(b, t.interval)
-		put(b[16:], max(0, t.remaining(c.virtualNow())))
+		every, left = t.interval, max(0, t.remaining(c.virtualNow()))
 	}
-	if c.B.MemWrite(a[1], b) != nil {
-		return -EFAULT
-	}
-	return 0
+	return c.putWords(a[1], uint64(every/time.Second), uint64(every%time.Second/time.Microsecond),
+		uint64(left/time.Second), uint64(left%time.Second/time.Microsecond))
 }
 
 // ---- signalfd --------------------------------------------------------------

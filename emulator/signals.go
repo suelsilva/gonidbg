@@ -31,7 +31,8 @@ type signalFrame struct {
 	tid int
 }
 
-// Layout of the frame: siginfo_t, then ucontext_t with its sigcontext.
+// Layout of the frame: siginfo_t, then ucontext_t with its sigcontext. This is the
+// one of arm64; see arm32.go for the other.
 const (
 	siginfoSize = 128
 	ucLink      = 8
@@ -44,7 +45,6 @@ const (
 	mcPstate    = mcPC + 8
 	mcReserved  = ucMcontext + 288
 	ucSize      = mcReserved + 4096
-	frameSize   = siginfoSize + ucSize + 16 // and the frame record
 
 	fpsimdMagic = 0x46508001
 	fpsimdSize  = 528
@@ -76,7 +76,8 @@ func (e *Emulator) run(pc uint64, start func(pc uint64) (expired bool, err error
 		if err != nil {
 			var undefined *arm64.UndefinedError
 			if errors.As(err, &undefined) {
-				e.fault = &faultInfo{kernel.SIGILL, illOpc, undefined.PC, undefined.PC}
+				at, _ := e.be.RegRead(emu.RegPC) // with the Thumb bit, if it has one
+				e.fault = &faultInfo{kernel.SIGILL, illOpc, undefined.PC, at}
 			}
 		} else if e.fault == nil && !e.resume { // nearly every run
 			return expired, nil
@@ -154,36 +155,16 @@ func (e *Emulator) pushSignal(info kernel.SigInfo, act kernel.SigAction) bool {
 	if act.Flags&kernel.SA_ONSTACK != 0 && alt.Size > 0 && sp-alt.Base >= alt.Size {
 		top = alt.Base + alt.Size
 	}
-	base := (top - frameSize) &^ 15
-	uc, record := base+siginfoSize, base+siginfoSize+ucSize
-
-	le := binary.LittleEndian
-	f := make([]byte, frameSize)
-	copy(f, info.Bytes())
-	u := f[siginfoSize:]
-	le.PutUint64(u[ucStack:], alt.Base)
-	le.PutUint64(u[ucStack+16:], alt.Size)
-	le.PutUint64(u[ucSigmask:], e.kctx.ReturnMask())
-	le.PutUint64(u[ucMcontext:], info.Addr)
-	for i, v := range regs[:31] {
-		le.PutUint64(u[mcRegs+i*8:], v)
+	ucontext := e.ucontext64
+	if e.abi.ptr == 4 {
+		ucontext = e.ucontext32
 	}
-	le.PutUint64(u[mcSP:], sp)
-	le.PutUint64(u[mcPC:], regs[32])
-	le.PutUint64(u[mcPstate:], regs[33])
-	if vr, ok := e.be.(emu.VecReader); ok {
-		if vecs, err := vr.ReadVecRegs(); err == nil {
-			r := u[mcReserved:]
-			le.PutUint32(r, fpsimdMagic)
-			le.PutUint32(r[4:], fpsimdSize)
-			for i, v := range vecs {
-				le.PutUint64(r[16+i*16:], v[0])
-				le.PutUint64(r[24+i*16:], v[1])
-			}
-		}
-	}
-	le.PutUint64(f[siginfoSize+ucSize:], regs[29]) // the frame record, for unwinders
-	le.PutUint64(f[siginfoSize+ucSize+8:], regs[30])
+	f := append(info.Bytes(e.abi.ptr), ucontext(&regs, info.Addr, e.kctx.ReturnMask(), alt)...)
+	record := uint64(len(f)) // the frame record, for unwinders
+	f = e.abi.appendPointer(e.abi.appendPointer(f, regs[29]), regs[30])
+	base := (top - uint64(len(f))) &^ 15
+	uc := base + siginfoSize
+	record += base
 
 	ctx, err := e.be.SaveContext()
 	if err != nil {
@@ -215,6 +196,31 @@ func (e *Emulator) pushSignal(info kernel.SigInfo, act kernel.SigAction) bool {
 	return true
 }
 
+// ucontext64 is the interrupted state as arm64's handlers get it.
+func (e *Emulator) ucontext64(regs *[34]uint64, fault, mask uint64, alt kernel.AltStack) []byte {
+	le := binary.LittleEndian
+	u := make([]byte, ucSize)
+	le.PutUint64(u[ucStack:], alt.Base)
+	le.PutUint64(u[ucStack+16:], alt.Size)
+	le.PutUint64(u[ucSigmask:], mask)
+	le.PutUint64(u[ucMcontext:], fault)
+	for i, v := range regs { // X0 to X30, SP, PC and PSTATE
+		le.PutUint64(u[mcRegs+i*8:], v)
+	}
+	if vr, ok := e.be.(emu.VecReader); ok {
+		if vecs, err := vr.ReadVecRegs(); err == nil {
+			r := u[mcReserved:]
+			le.PutUint32(r, fpsimdMagic)
+			le.PutUint32(r[4:], fpsimdSize)
+			for i, v := range vecs {
+				le.PutUint64(r[16+i*16:], v[0])
+				le.PutUint64(r[24+i*16:], v[1])
+			}
+		}
+	}
+	return u
+}
+
 // signalReturn services rt_sigreturn: the handler whose frame SP is on is done.
 func (e *Emulator) signalReturn(b emu.Backend) {
 	sp, _ := b.RegRead(emu.RegSP)
@@ -226,7 +232,7 @@ func (e *Emulator) signalReturn(b emu.Backend) {
 	}
 	delete(e.sigFrames, sp)
 	defer f.ctx.Free()
-	u, err := b.MemRead(sp+siginfoSize, mcReserved)
+	u, err := b.MemRead(sp+siginfoSize, mcReserved) // enough of either kind
 	if err == nil {
 		err = b.RestoreContext(f.ctx)
 	}
@@ -237,6 +243,12 @@ func (e *Emulator) signalReturn(b emu.Backend) {
 	}
 	// The vector registers come back from the saved context; the others from the
 	// ucontext, which the handler may have edited.
+	e.resume = true
+	defer b.Stop()
+	if e.abi.ptr == 4 {
+		e.leaveSignal32(b, u)
+		return
+	}
 	le := binary.LittleEndian
 	for i := range 31 {
 		_ = b.RegWrite(emu.RegX0+emu.Reg(i), le.Uint64(u[mcRegs+i*8:]))
@@ -245,8 +257,6 @@ func (e *Emulator) signalReturn(b emu.Backend) {
 	_ = b.RegWrite(emu.RegNZCV, le.Uint64(u[mcPstate:]))
 	_ = b.RegWrite(emu.RegPC, le.Uint64(u[mcPC:]))
 	e.kctx.SetSigMask(le.Uint64(u[ucSigmask:]))
-	e.resume = true
-	_ = b.Stop()
 }
 
 // memFault records an invalid access, for run to turn into a signal.

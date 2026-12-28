@@ -44,6 +44,8 @@ func (b *interp32Backend) RegRead(r Reg) (uint64, error) {
 		return uint64(c.TPIDRURO), nil
 	case r >= RegD0 && r <= RegD7:
 		return c.D[r-RegD0], nil
+	case r == RegFPSCR:
+		return uint64(c.FPSCR), nil
 	}
 	return 0, fmt.Errorf("emu(interp, arm32): reg_read: no register %d", int(r))
 }
@@ -65,6 +67,8 @@ func (b *interp32Backend) RegWrite(r Reg, val uint64) error {
 		c.TPIDRURO = v
 	case r >= RegD0 && r <= RegD7:
 		c.D[r-RegD0] = val
+	case r == RegFPSCR:
+		c.FPSCR = v
 	default:
 		return fmt.Errorf("emu(interp, arm32): reg_write: no register %d", int(r))
 	}

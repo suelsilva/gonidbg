@@ -1035,10 +1035,14 @@ func (e *Emulator) logf(format string, args ...any) {
 func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 	pc, _ := b.RegRead(emu.RegPC)
 	if intno != emu.IntrSVC {
-		insn, _ := e.insnAt(pc)
+		at := pc
+		if e.abi.isThumb(pc) {
+			at--
+		}
+		insn, _ := e.insnAt(at)
 		e.stopNote = fmt.Sprintf("non-syscall exception %d (insn %#08x)", intno, insn)
-		if insn&0xffe0001f == 0xd4200000 { // BRK
-			e.fault = &faultInfo{kernel.SIGTRAP, trapBrkpt, pc, pc}
+		if insn&0xffe0001f == 0xd4200000 || e.abi.ptr == 4 { // BRK; BKPT, the only one there
+			e.fault = &faultInfo{kernel.SIGTRAP, trapBrkpt, at, pc}
 		}
 		e.logf("[cpu] non-syscall exception at pc=0x%x (insn=%#08x intno=%d) %s — stopping",
 			pc, insn, intno, e.NearestSym(pc))

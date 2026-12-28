@@ -264,12 +264,18 @@ func sysPpoll(c *Context, a [6]uint64) int64 {
 	return ready
 }
 
+// fdSetSize is the bytes that a set of n descriptors takes: whole longs.
+func (c *Context) fdSetSize(n int32) uint64 {
+	bits := 8 * c.word()
+	return (uint64(n) + bits - 1) / bits * c.word()
+}
+
 func sysPselect6(c *Context, a [6]uint64) int64 {
 	n := int32(a[0])
 	if n < 0 || n > maxPollFds {
 		return -EINVAL
 	}
-	size := uint64(n+63) / 64 * 8
+	size := c.fdSetSize(n)
 	// What each set asks for; poll's POLLHUP and POLLERR count as readable.
 	wants := [3]uint32{pollIn | pollHup | pollErr, pollOut | pollErr, 0}
 	var sets [3][]byte
@@ -315,7 +321,7 @@ func (c *Context) Poll(num uint64, a [6]uint64) (ret int64, again bool) {
 	if num == SYS_pselect6 {
 		// An empty answer clears the sets it was asked about.
 		var saved [3][]byte
-		size := uint64(max(0, min(int32(a[0]), maxPollFds))+63) / 64 * 8
+		size := c.fdSetSize(max(0, min(int32(a[0]), maxPollFds)))
 		for i := range saved {
 			if a[1+i] != 0 && size != 0 {
 				saved[i], _ = c.B.MemRead(a[1+i], size)
@@ -344,6 +350,9 @@ func (c *Context) PollTimeout(num uint64, a [6]uint64) time.Duration {
 		}
 		return -1
 	}
+	if c.Arm32 && a[5]&inlineTimeout != 0 {
+		return time.Duration(a[5]&^inlineTimeout) * time.Microsecond
+	}
 	at := a[2]
 	if num == SYS_pselect6 {
 		at = a[4]
@@ -351,11 +360,11 @@ func (c *Context) PollTimeout(num uint64, a [6]uint64) time.Duration {
 	if at == 0 {
 		return -1
 	}
-	b, err := c.B.MemRead(at, 16)
-	if err != nil {
+	w, ok := c.words(at, 2)
+	if !ok {
 		return 0
 	}
-	sec, nsec := binary.LittleEndian.Uint64(b), binary.LittleEndian.Uint64(b[8:])
+	sec, nsec := w[0], w[1]
 	const day = 24 * 60 * 60 // enough, and far from overflowing
 	return time.Duration(min(sec, day))*time.Second + time.Duration(min(nsec, uint64(time.Second)))
 }
@@ -425,8 +434,10 @@ const (
 	ashmemSetName   = 0x41007701
 	ashmemGetName   = 0x81007702
 	ashmemSetSize   = 0x40087703
+	ashmemSetSize32 = 0x40047703 // the size of a long is part of the number
 	ashmemGetSize   = 0x7704
 	ashmemSetProt   = 0x40087705
+	ashmemSetProt32 = 0x40047705
 	ashmemGetProt   = 0x7706
 	ashmemPin       = 0x40087707
 	ashmemUnpin     = 0x40087708
@@ -455,13 +466,13 @@ func (c *Context) ashmemIoctl(f *openFile, req uint32, arg uint64) int64 {
 		if c.B.MemWrite(arg, append([]byte(name), 0)) != nil {
 			return -EFAULT
 		}
-	case ashmemSetSize:
+	case ashmemSetSize, ashmemSetSize32:
 		f.ashSize = int64(arg)
 	case ashmemGetSize:
 		return f.ashSize
 	case ashmemGetProt:
 		return 7 // PROT_READ|WRITE|EXEC: nothing was taken away
-	case ashmemSetProt, ashmemPin, ashmemUnpin, ashmemPinStatus:
+	case ashmemSetProt, ashmemSetProt32, ashmemPin, ashmemUnpin, ashmemPinStatus:
 	default:
 		return -ENOTTY
 	}

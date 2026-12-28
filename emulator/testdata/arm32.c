@@ -8,14 +8,24 @@
 #include <fcntl.h>
 #include <link.h>
 #include <pthread.h>
-#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <poll.h>
 #include <sys/auxv.h>
+#include <sys/epoll.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/syscall.h>
+#include <sys/sysinfo.h>
+#include <sys/time.h>
+#include <sys/times.h>
+#include <sys/uio.h>
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
@@ -219,6 +229,132 @@ E int system_calls() {
     while (n < 16 && (got[n] = mmap(0, 400 << 20, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)) != MAP_FAILED) n++;
     CHECK(12, n > 0 && n < 11 && errno == ENOMEM);
     while (n--) munmap(got[n], 400 << 20);
+    return 1;
+}
+
+static volatile int alarms;
+static void on_alarm(int) { alarms++; }
+
+static int64_t now_us() {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000000LL + t.tv_nsec / 1000;
+}
+
+// The calls that arm64 left out, by number: libc no longer makes them, but code with
+// system calls of its own does.
+E int old_calls() {
+    enum { OPEN = 5, CREAT = 8, UNLINK = 10, CHMOD = 15, ACCESS = 33, NICE = 34, RENAME = 38, MKDIR = 39, RMDIR = 40, PIPE = 42, DUP2 = 63, SIGACTION = 67,
+           SIGPENDING = 73, READLINK = 85, SIGPROCMASK = 126, LLSEEK = 140, SELECT = 142, POLL = 168, GETRLIMIT = 191, STAT64 = 195, LSTAT64 = 196,
+           FCNTL64 = 221, SENDFILE64 = 239, EPOLL_CREATE = 250, EPOLL_WAIT = 252, STATFS64 = 266, UTIMES = 269, SEND = 289, RECV = 291, PAUSE = 29,
+           SIGNALFD = 349, EVENTFD = 351, SENDFILE = 187, GETPGRP = 65 };
+    const char *dir = "/data/local/tmp/d", *f = "/data/local/tmp/d/f", *g = "/data/local/tmp/d/g";
+    char b[256];
+    CHECK(1, syscall(MKDIR, dir, 0755) == 0 && syscall(ACCESS, dir, F_OK) == 0);
+    int fd = syscall(CREAT, f, 0600);
+    CHECK(2, fd >= 0 && write(fd, "abcdefgh", 8) == 8 && close(fd) == 0);
+    fd = syscall(CREAT, f, 0600);  // which empties it
+    CHECK(43, fd >= 0 && write(fd, "abcdef", 6) == 6 && close(fd) == 0);
+    fd = syscall(OPEN, f, O_RDWR, 0);
+    CHECK(3, fd >= 0 && syscall(DUP2, fd, fd) == fd && syscall(DUP2, 99, 99) == -1 && errno == EBADF);
+    CHECK(4, syscall(DUP2, fd, 40) == 40 && close(40) == 0);
+    int64_t at = 0;
+    CHECK(5, syscall(LLSEEK, fd, 1, 5, &at, SEEK_SET) == 0 && at == (1LL << 32) + 5);
+    struct stat64 st;
+    CHECK(6, syscall(CHMOD, f, 0640) == 0 && syscall(STAT64, f, &st) == 0 && st.st_size == 6 && (st.st_mode & 0777) == 0640);
+    CHECK(7, syscall(LSTAT64, "/no/such", &st) == -1 && errno == ENOENT);
+    struct timeval tv[2] = {{100, 5}, {200, 7}};
+    CHECK(8, syscall(UTIMES, f, tv) == 0 && stat64(f, &st) == 0 && st.st_atim.tv_sec == 100 && st.st_mtim.tv_sec == 200 && st.st_mtim.tv_nsec == 7000);
+    struct timespec ts[2] = {{300, 9}, {0, UTIME_OMIT}};
+    CHECK(9, utimensat(AT_FDCWD, f, ts, 0) == 0 && stat64(f, &st) == 0 && st.st_atim.tv_nsec == 9 && st.st_mtim.tv_sec == 200);
+    int p[2];
+    CHECK(10, syscall(PIPE, p) == 0);
+    off_t off = 1;
+    off64_t off64 = 3;
+    CHECK(11, syscall(SENDFILE, p[1], fd, &off, 2) == 2 && off == 3 && syscall(SENDFILE64, p[1], fd, &off64, 9) == 3 && off64 == 6);
+    off64 = (1LL << 32) + 3;
+    CHECK(44, syscall(SENDFILE64, p[1], fd, &off64, 9) == 0 && off64 == (1LL << 32) + 3);
+    CHECK(12, read(p[0], b, 9) == 5 && memcmp(b, "bcdef", 5) == 0);
+    struct flock64 lock = {F_WRLCK, SEEK_SET, 0, 0, 0};
+    CHECK(45, syscall(FCNTL64, fd, F_GETLK64, &lock) == 0 && lock.l_type == F_UNLCK);
+    CHECK(13, syscall(FCNTL64, fd, F_SETLK64, &lock) == 0 && (syscall(FCNTL64, fd, F_GETFL) & O_ACCMODE) == O_RDWR);
+    struct iovec v[2] = {{b, 2}, {b + 2, 2}};
+    CHECK(14, syscall(__NR_preadv, fd, v, 2, 2, 0) == 4 && memcmp(b, "cdef", 4) == 0 && syscall(__NR_preadv, fd, v, 2, 2, 1) == 0);
+    CHECK(15, syscall(__NR_fallocate, fd, 0, 4096, 0, 100, 0) == 0 && fstat64(fd, &st) == 0 && st.st_size == 4196);
+    CHECK(46, syscall(__NR_fallocate, fd, 0, 0, 0, 100, -1) == -1 && errno == EINVAL);
+    CHECK(16, close(fd) == 0 && syscall(RENAME, f, g) == 0 && syscall(ACCESS, f, F_OK) == -1 && syscall(UNLINK, g) == 0 && syscall(RMDIR, dir) == 0);
+    CHECK(17, syscall(READLINK, "/proc/self/exe", b, sizeof b) > 0);
+
+    struct pollfd pf = {p[0], POLLIN, 0};
+    int64_t from = now_us(), took;
+    CHECK(18, syscall(POLL, &pf, 1, 30) == 0);
+    took = now_us() - from;
+    CHECK(19, took >= 30000 && took < 40000);  // a little more: the time that threads ran before
+    unsigned set[2] = {0, 0};
+    struct timeval wait = {0, 20000};
+    set[p[0] / 32] = 1u << p[0] % 32;
+    from = now_us();
+    CHECK(20, syscall(SELECT, p[0] + 1, set, 0, 0, &wait) == 0 && set[p[0] / 32] == 0);
+    took = now_us() - from;
+    CHECK(21, took >= 20000 && took < 30000 && write(p[1], "x", 1) == 1);
+    set[p[0] / 32] = 1u << p[0] % 32;
+    // A set is made of longs: what follows a short one is not touched.
+    unsigned guard[2] = {set[0], 0x55555555};
+    if (p[0] < 32) CHECK(22, syscall(SELECT, p[0] + 1, guard, 0, 0, 0) == 1 && guard[0] == set[0] && guard[1] == 0x55555555);
+    unsigned high[3] = {0, 1u << 8, 0x55555555};  // and one of 41 descriptors takes two
+    CHECK(47, dup2(p[1], 40) == 40 && syscall(SELECT, 41, 0, high, 0, 0) == 1 && high[1] == 1u << 8 && high[2] == 0x55555555);
+    high[0] = 1u << p[0], high[1] = 0;
+    CHECK(48, syscall(SELECT, 41, 0, high, 0, &wait) == 0 && high[0] == 0 && close(40) == 0);
+    CHECK(23, syscall(POLL, &pf, 1, -1) == 1 && pf.revents == POLLIN);
+    int ep = syscall(EPOLL_CREATE, 8);
+    struct epoll_event ev = {EPOLLIN, {.u64 = 0x1122334455667788}}, got = {};
+    CHECK(24, ep >= 0 && epoll_ctl(ep, EPOLL_CTL_ADD, p[0], &ev) == 0 && syscall(EPOLL_WAIT, ep, &got, 1, -1) == 1 && got.data.u64 == ev.data.u64);
+    int e = syscall(EVENTFD, 5);
+    uint64_t n = 0;
+    CHECK(25, e >= 0 && read(e, &n, 8) == 8 && n == 5);
+    int s[2];
+    CHECK(26, socketpair(AF_UNIX, SOCK_STREAM, 0, s) == 0 && syscall(SEND, s[0], "hey", 3, 0) == 3 && syscall(RECV, s[1], b, 9, 0) == 3 && b[2] == 'y');
+    close(p[0]), close(p[1]), close(ep), close(e), close(s[0]), close(s[1]);
+
+    // Signals, in the form with 32 of them.
+    struct { void (*handler)(int); unsigned long mask, flags; void* restorer; } act = {on_alarm, 0, 0, 0}, old = {};
+    CHECK(27, syscall(SIGACTION, SIGALRM, &act, 0) == 0 && syscall(SIGACTION, SIGALRM, 0, &old) == 0 && old.handler == on_alarm);
+    unsigned long mask = 1ul << (SIGALRM - 1), before = 0, pending = 0;
+    CHECK(28, syscall(SIGPROCMASK, SIG_BLOCK, &mask, &before) == 0 && !(before & mask));
+    alarms = 0;
+    raise(SIGALRM);
+    CHECK(29, alarms == 0 && syscall(SIGPENDING, &pending) == 0 && pending == mask);
+    CHECK(30, syscall(SIGPROCMASK, SIG_SETMASK, &before, 0) == 0 && alarms == 1);
+    // And in the new one, which has room for 64.
+    struct { void (*handler)(int); unsigned long flags; void* restorer; unsigned long mask[2]; } rt = {on_alarm, 0, 0, {2, 1 << 8}}, was = {};
+    CHECK(49, syscall(__NR_rt_sigaction, SIGALRM, &rt, 0, 8) == 0 && syscall(__NR_rt_sigaction, SIGALRM, 0, &was, 8) == 0);
+    CHECK(50, was.handler == on_alarm && was.mask[0] == 2 && was.mask[1] == 1 << 8 && was.flags == 0);
+    CHECK(51, syscall(SIGACTION, SIGALRM, &act, &old) == 0 && old.mask == 2);
+    struct itimerval it = {{0, 0}, {0, 15000}}, left;
+    CHECK(31, setitimer(ITIMER_REAL, &it, 0) == 0 && getitimer(ITIMER_REAL, &left) == 0 && left.it_value.tv_usec == 15000);
+    CHECK(32, syscall(PAUSE) == -1 && errno == EINTR && alarms == 2);
+
+    // Structures of longs.
+    struct statfs64 fs;
+    memset(&fs, 0x55, sizeof fs);
+    CHECK(33, syscall(STATFS64, "/data", sizeof fs, &fs) == 0 && fs.f_type == 0xef53 && fs.f_bsize == 4096 && fs.f_blocks == 16 * 1024 * 256 && fs.f_namelen == 255 && fs.f_spare[3] == 0);
+    CHECK(34, statfs64("/data", &fs) == 0 && fs.f_frsize == 4096 && syscall(STATFS64, "/data", 12, &fs) == -1 && errno == EINVAL);
+    struct sysinfo si;
+    memset(&si, 0x55, sizeof si);
+    CHECK(35, sysinfo(&si) == 0 && si.mem_unit == 4096 && (uint64_t)si.totalram * si.mem_unit == 4ull << 30 && si.procs == 64 && ((char*)&si)[sizeof si - 1] == 0 && si.uptime >= 1000);
+    struct rusage ru;
+    memset(&ru, 0x55, sizeof ru);
+    CHECK(36, getrusage(RUSAGE_SELF, &ru) == 0 && ru.ru_utime.tv_sec == 0 && ru.ru_nivcsw == 0);
+    struct tms tm;
+    CHECK(37, times(&tm) > 0 && tm.tms_utime == 10 && tm.tms_stime == 2 && tm.tms_cstime == 0);
+    struct rlimit rl;
+    CHECK(38, syscall(GETRLIMIT, RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur == 1024 && rl.rlim_max == 4096);
+    CHECK(39, getrlimit(RLIMIT_CPU, &rl) == 0 && rl.rlim_cur == RLIM_INFINITY);
+    struct timespec res = {5, 5};
+    CHECK(40, clock_getres(CLOCK_MONOTONIC, &res) == 0 && res.tv_sec == 0 && res.tv_nsec == 1);
+    struct timeval now;
+    CHECK(41, gettimeofday(&now, 0) == 0 && now.tv_sec >= 1700000000 && now.tv_usec < 1000000 && syscall(GETPGRP) == getpid());
+    CHECK(42, syscall(NICE, 5) == 0 && getpriority(PRIO_PROCESS, 0) >= 5);
     return 1;
 }
 

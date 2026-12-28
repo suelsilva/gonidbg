@@ -153,13 +153,13 @@ func (c *Context) iovecs(at, n uint64) ([]iovec, int64) {
 	if n > 1024 {
 		return nil, -EINVAL
 	}
-	b, err := c.B.MemRead(at, n*16)
-	if err != nil {
+	w, ok := c.words(at, 2*n)
+	if !ok {
 		return nil, -EFAULT
 	}
 	v := make([]iovec, n)
 	for i := range v {
-		v[i] = iovec{binary.LittleEndian.Uint64(b[i*16:]), binary.LittleEndian.Uint64(b[i*16+8:])}
+		v[i] = iovec{w[2*i], w[2*i+1]}
 	}
 	return v, 0
 }
@@ -179,12 +179,14 @@ func (c *Context) gather(v []iovec) ([]byte, int64) {
 	return d, 0
 }
 
+// msghdr reads the vector of a struct msghdr, whose fields take a word each: name,
+// namelen, iov, iovlen, control, controllen and flags.
 func (c *Context) msghdr(at uint64) ([]iovec, int64) {
-	h, err := c.B.MemRead(at, 56)
-	if err != nil {
+	h, ok := c.words(at, 7)
+	if !ok {
 		return nil, -EFAULT
 	}
-	return c.iovecs(binary.LittleEndian.Uint64(h[16:]), binary.LittleEndian.Uint64(h[24:]))
+	return c.iovecs(h[2], h[3])
 }
 
 func sysSendmsg(c *Context, a [6]uint64) int64 {
@@ -234,9 +236,9 @@ func sysRecvmsg(c *Context, a [6]uint64) int64 {
 	if f.framed() && whole > n {
 		flags = msgTrunc
 	}
-	_ = c.B.MemWrite(a[1]+8, make([]byte, 4))
-	_ = c.B.MemWrite(a[1]+40, make([]byte, 8))
-	_ = c.B.MemWrite(a[1]+48, binary.LittleEndian.AppendUint32(nil, flags))
+	_ = c.B.MemWrite(a[1]+c.word(), make([]byte, 4))
+	_ = c.putWords(a[1]+5*c.word(), 0)
+	_ = c.B.MemWrite(a[1]+6*c.word(), binary.LittleEndian.AppendUint32(nil, flags))
 	return int64(n)
 }
 
@@ -324,7 +326,7 @@ func sysSetsockopt(c *Context, a [6]uint64) int64 {
 // struct mmsghdr, each a msghdr and the length it came to.
 func mmsg(one Handler) Handler {
 	return func(c *Context, a [6]uint64) int64 {
-		const size = 64
+		size := 8 * c.word()
 		done := int64(0)
 		for i := range min(a[2], 1024) {
 			at := a[1] + i*size
@@ -335,7 +337,7 @@ func mmsg(one Handler) Handler {
 				}
 				break
 			}
-			if c.B.MemWrite(at+56, binary.LittleEndian.AppendUint32(nil, uint32(n))) != nil {
+			if c.B.MemWrite(at+7*c.word(), binary.LittleEndian.AppendUint32(nil, uint32(n))) != nil {
 				return -EFAULT
 			}
 			done++

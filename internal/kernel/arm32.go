@@ -3,17 +3,19 @@ package kernel
 import (
 	"encoding/binary"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/sisi0318/gonidbg/internal/emu"
 )
 
 // System calls of 32-bit ARM code. They have numbers of their own (the EABI's, in
-// R7), 64-bit arguments in pairs of registers, and structures made of 32-bit longs.
+// R7), 64-bit arguments in pairs of registers, and structures made of 32-bit longs
+// (see words.go).
 //
-// One that differs in none of the last two is translated to the number of its
-// arm64 namesake and goes on as that. Of the others, those that have a handler here
-// are done; the rest is not implemented, and fails with ENOSYS.
+// Most are the same call as arm64's of that name. arm32Calls turns the others into
+// one of those, mainly the old forms that arm64 left out, and arm32Handlers has what
+// remains. A number in none of them is not implemented, and fails with ENOSYS.
 
 // arm32Call marks the number of a call that is only for 32 bits.
 const arm32Call = 1 << 32
@@ -29,7 +31,7 @@ var arm32Names = map[uint64]string{
 	1: "exit", 2: "fork", 3: "read", 4: "write", 5: "open", 6: "close", 8: "creat", 9: "link", 10: "unlink", 11: "execve", 12: "chdir",
 	14: "mknod", 15: "chmod", 19: "lseek", 20: "getpid", 26: "ptrace", 29: "pause", 33: "access", 34: "nice", 36: "sync", 37: "kill", 38: "rename",
 	39: "mkdir", 40: "rmdir", 41: "dup", 42: "pipe", 43: "times", 45: "brk", 54: "ioctl", 55: "fcntl", 57: "setpgid", 60: "umask", 63: "dup2",
-	64: "getppid", 65: "getpgrp", 66: "setsid", 67: "sigaction", 75: "setrlimit", 77: "getrusage", 78: "gettimeofday", 79: "settimeofday",
+	64: "getppid", 65: "getpgrp", 66: "setsid", 67: "sigaction", 73: "sigpending", 75: "setrlimit", 77: "getrusage", 78: "gettimeofday", 79: "settimeofday",
 	83: "symlink", 85: "readlink", 88: "reboot", 91: "munmap", 92: "truncate", 93: "ftruncate", 94: "fchmod", 96: "getpriority", 97: "setpriority",
 	104: "setitimer", 105: "getitimer", 114: "wait4", 116: "sysinfo", 118: "fsync", 119: "sigreturn", 120: "clone", 122: "uname",
 	125: "mprotect", 126: "sigprocmask", 132: "getpgid", 133: "fchdir", 136: "personality", 140: "_llseek", 141: "getdents", 142: "_newselect",
@@ -40,15 +42,15 @@ var arm32Names = map[uint64]string{
 	180: "pread64", 181: "pwrite64", 183: "getcwd", 186: "sigaltstack", 187: "sendfile", 190: "vfork", 191: "getrlimit", 192: "mmap2",
 	193: "truncate64", 194: "ftruncate64", 195: "stat64", 196: "lstat64", 197: "fstat", 199: "getuid", 200: "getgid", 201: "geteuid", 202: "getegid",
 	203: "setreuid", 204: "setregid", 205: "getgroups", 206: "setgroups", 207: "fchown", 208: "setresuid", 209: "getresuid", 210: "setresgid",
-	211: "getresgid", 213: "setuid", 214: "setgid", 217: "getdents64", 219: "mincore", 220: "madvise", 221: "fcntl", 224: "gettid", 225: "readahead",
+	211: "getresgid", 213: "setuid", 214: "setgid", 217: "getdents64", 219: "mincore", 220: "madvise", 221: "fcntl64", 224: "gettid", 225: "readahead",
 	238: "tkill", 239: "sendfile64", 240: "futex", 241: "sched_setaffinity", 242: "sched_getaffinity", 248: "exit_group", 250: "epoll_create",
 	251: "epoll_ctl", 252: "epoll_wait", 256: "set_tid_address", 257: "timer_create", 258: "timer_settime", 259: "timer_gettime",
 	260: "timer_getoverrun", 261: "timer_delete", 262: "clock_settime", 263: "clock_gettime", 264: "clock_getres", 265: "clock_nanosleep",
-	266: "statfs64", 267: "fstatfs64", 268: "tgkill", 269: "utimes", 280: "waitid", 281: "socket", 282: "bind", 283: "connect", 284: "listen",
+	266: "statfs64", 267: "fstatfs64", 268: "tgkill", 269: "utimes", 270: "fadvise64_64", 280: "waitid", 281: "socket", 282: "bind", 283: "connect", 284: "listen",
 	285: "accept", 286: "getsockname", 287: "getpeername", 288: "socketpair", 289: "send", 290: "sendto", 291: "recv", 292: "recvfrom", 293: "shutdown",
 	294: "setsockopt", 295: "getsockopt", 296: "sendmsg", 297: "recvmsg", 316: "inotify_init", 317: "inotify_add_watch", 318: "inotify_rm_watch",
 	322: "openat", 323: "mkdirat", 324: "mknodat", 325: "fchownat", 326: "futimesat", 327: "newfstatat", 328: "unlinkat", 329: "renameat",
-	330: "linkat", 331: "symlinkat", 332: "readlinkat", 333: "fchmodat", 334: "faccessat", 335: "pselect6", 336: "ppoll", 338: "set_robust_list",
+	330: "linkat", 331: "symlinkat", 332: "readlinkat", 333: "fchmodat", 334: "faccessat", 335: "pselect6", 336: "ppoll", 338: "set_robust_list", 341: "sync_file_range2",
 	345: "getcpu", 346: "epoll_pwait", 348: "utimensat", 349: "signalfd", 350: "timerfd_create", 351: "eventfd", 352: "fallocate",
 	353: "timerfd_settime", 354: "timerfd_gettime", 355: "signalfd4", 356: "eventfd2", 357: "epoll_create1", 358: "dup3", 359: "pipe2",
 	360: "inotify_init1", 361: "preadv", 362: "pwritev", 363: "rt_tgsigqueueinfo", 364: "perf_event_open", 365: "recvmmsg", 366: "accept4",
@@ -56,32 +58,134 @@ var arm32Names = map[uint64]string{
 	397: "statx", 436: "close_range", arm32Cacheflush: "cacheflush", arm32SetTLS: "set_tls",
 }
 
-// arm32Differs are the calls whose arguments or structures are not those of the
-// arm64 call of the same name.
-var arm32Differs = map[string]bool{
-	"times": true, "getrusage": true, "gettimeofday": true, "settimeofday": true, "setrlimit": true, "getrlimit": true, "setitimer": true,
-	"getitimer": true, "wait4": true, "sysinfo": true, "clone": true, "readv": true, "writev": true, "rt_sigaction": true, "rt_sigtimedwait": true,
-	"rt_sigqueueinfo": true, "rt_sigreturn": true, "sigaltstack": true, "sendfile": true, "pread64": true, "pwrite64": true, "readahead": true,
-	"timer_create": true, "timer_settime": true, "timer_gettime": true, "clock_settime": true, "clock_gettime": true, "clock_getres": true,
-	"waitid": true, "sendmsg": true, "recvmsg": true, "recvmmsg": true, "sendmmsg": true, "pselect6": true, "ppoll": true, "utimensat": true,
-	"timerfd_settime": true, "timerfd_gettime": true, "fallocate": true, "preadv": true, "pwritev": true, "rt_tgsigqueueinfo": true, "execve": true,
-	"set_robust_list": true, "perf_event_open": true,
+// inlineTimeout marks a last argument that is the time to wait at most, in
+// microseconds. Neither ppoll nor pselect6 has one with that bit in 32 bits.
+const inlineTimeout = 1 << 63
+
+// workDirFd is AT_FDCWD in a register.
+const workDirFd = 0xffffff9c
+
+// arm32Calls are the calls that arm64 has in another form.
+var arm32Calls = map[string]func(c *Context, a [6]uint64) (num uint64, args [6]uint64){
+	"mmap2": func(_ *Context, a [6]uint64) (uint64, [6]uint64) { // the offset is in pages
+		a[5] <<= 12
+		return SYS_mmap, a
+	},
+	"lseek": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		a[1] = uint64(int64(int32(a[1])))
+		return SYS_lseek, a
+	},
+
+	// A 64-bit argument starts at an even register: some have a gap before it.
+	"pread64":          pairAt(SYS_pread64, 3, 4),
+	"pwrite64":         pairAt(SYS_pwrite64, 3, 4),
+	"truncate64":       pairAt(SYS_truncate, 1, 2),
+	"ftruncate64":      pairAt(SYS_ftruncate, 1, 2),
+	"preadv":           pairAt(SYS_preadv, 3, 3),
+	"pwritev":          pairAt(SYS_pwritev, 3, 3),
+	"readahead":        pairAt(SYS_readahead, 1, 2),
+	"fadvise64_64":     pairAt(SYS_fadvise64, 1, 2),
+	"sync_file_range2": pairAt(SYS_sync_file_range, 1, 2),
+	"fallocate": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_fallocate, [6]uint64{a[0], a[1], a[2] | a[3]<<32, a[4] | a[5]<<32}
+	},
+
+	// The ones that arm64 has only with a directory, or with flags.
+	"open": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_openat, [6]uint64{workDirFd, a[0], a[1], a[2]}
+	},
+	"creat": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_openat, [6]uint64{workDirFd, a[0], 0o1101, a[1]}
+	},
+	"unlink": func(_ *Context, a [6]uint64) (uint64, [6]uint64) { return SYS_unlinkat, [6]uint64{workDirFd, a[0]} },
+	"rmdir": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_unlinkat, [6]uint64{workDirFd, a[0], 0x200}
+	},
+	"mkdir": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_mkdirat, [6]uint64{workDirFd, a[0], a[1]}
+	},
+	"chmod": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_fchmodat, [6]uint64{workDirFd, a[0], a[1]}
+	},
+	"access": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_faccessat, [6]uint64{workDirFd, a[0], a[1]}
+	},
+	"rename": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_renameat, [6]uint64{workDirFd, a[0], workDirFd, a[1]}
+	},
+	"readlink": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_readlinkat, [6]uint64{workDirFd, a[0], a[1], a[2]}
+	},
+	"stat64": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_newfstatat, [6]uint64{workDirFd, a[0], a[1]}
+	},
+	"lstat64": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_newfstatat, [6]uint64{workDirFd, a[0], a[1], 0x100}
+	},
+	"pipe":    func(_ *Context, a [6]uint64) (uint64, [6]uint64) { return SYS_pipe2, [6]uint64{a[0]} },
+	"eventfd": func(_ *Context, a [6]uint64) (uint64, [6]uint64) { return SYS_eventfd2, [6]uint64{a[0]} },
+	"signalfd": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_signalfd4, [6]uint64{a[0], a[1], a[2]}
+	},
+	"epoll_create": func(_ *Context, _ [6]uint64) (uint64, [6]uint64) { return SYS_epoll_create1, [6]uint64{} },
+	"epoll_wait": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_epoll_pwait, [6]uint64{a[0], a[1], a[2], a[3]}
+	},
+	"send": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_sendto, [6]uint64{a[0], a[1], a[2], a[3]}
+	},
+	"recv": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_recvfrom, [6]uint64{a[0], a[1], a[2], a[3]}
+	},
+	"getpgrp":   func(_ *Context, _ [6]uint64) (uint64, [6]uint64) { return SYS_getpgid, [6]uint64{} },
+	"sigreturn": func(_ *Context, a [6]uint64) (uint64, [6]uint64) { return SYS_rt_sigreturn, a }, // one kind of frame for both
+	"pause":     func(_ *Context, _ [6]uint64) (uint64, [6]uint64) { return SYS_ppoll, [6]uint64{} },
+
+	// And those that say how long to wait in another way.
+	"poll": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		to := [6]uint64{a[0], a[1]}
+		if ms := int32(a[2]); ms >= 0 {
+			to[5] = inlineTimeout | uint64(ms)*1000
+		}
+		return SYS_ppoll, to
+	},
+	"_newselect": func(c *Context, a [6]uint64) (uint64, [6]uint64) {
+		to := [6]uint64{a[0], a[1], a[2], a[3]}
+		if a[4] != 0 {
+			const day = 24 * 60 * 60 * 1000000
+			tv, _ := c.words(a[4], 2)
+			if tv != nil {
+				to[5] = min(tv[0]*1000000+tv[1], day)
+			}
+			to[5] |= inlineTimeout
+		}
+		return SYS_pselect6, to
+	},
+}
+
+// pairAt is for a call whose argument at is the 64-bit one in registers from and
+// the next.
+func pairAt(num uint64, at, from int) func(*Context, [6]uint64) (uint64, [6]uint64) {
+	return func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		a[at] = a[from] | a[from+1]<<32
+		return num, a
+	}
 }
 
 // arm32Same maps EABI numbers to arm64 ones for the calls that are the same.
-var arm32Same = map[uint64]uint64{}
-
-func init() {
+var arm32Same = sync.OnceValue(func() map[uint64]uint64 {
 	byName := map[string]uint64{}
 	for num, name := range Names {
 		byName[name] = num
 	}
+	same := map[uint64]uint64{}
 	for num, name := range arm32Names {
-		if to, ok := byName[name]; ok && !arm32Differs[name] {
-			arm32Same[num] = to
+		if to, ok := byName[name]; ok && arm32Calls[name] == nil {
+			same[num] = to
 		}
 	}
-}
+	return same
+})
 
 // Name is the name of a system call, by the number Call gives.
 func Name(num uint64) string {
@@ -109,28 +213,11 @@ func (c *Context) Call() (num uint64, args [6]uint64) {
 	for i := range args {
 		args[i], _ = c.B.RegRead(emu.RegX0 + emu.Reg(i))
 	}
-	pair := func(lo int) uint64 { return args[lo] | args[lo+1]<<32 }
-	switch arm32Names[eabi] {
-	case "mmap2": // the offset is in pages
-		args[5] <<= 12
-		return SYS_mmap, args
-	case "lseek":
-		args[1] = uint64(int64(int32(args[1])))
-	case "pread64":
-		args[3] = pair(4)
-		return SYS_pread64, args
-	case "pwrite64":
-		args[3] = pair(4)
-		return SYS_pwrite64, args
-	case "truncate64":
-		args[1] = pair(2)
-		return SYS_truncate, args
-	case "ftruncate64":
-		args[1] = pair(2)
-		return SYS_ftruncate, args
-	}
-	if same, ok := arm32Same[eabi]; ok {
+	if same, ok := arm32Same()[eabi]; ok {
 		return same, args
+	}
+	if translate := arm32Calls[arm32Names[eabi]]; translate != nil {
+		return translate(c, args)
 	}
 	return arm32Call | eabi, args
 }
@@ -145,13 +232,47 @@ var arm32Handlers = map[uint64]Handler{
 		_ = c.B.FlushCache()
 		return 0
 	},
-	78: func(c *Context, a [6]uint64) int64 { // gettimeofday
-		now := c.Now()
-		if a[0] != 0 && !c.putLongs(a[0], now.Unix(), int64(now.Nanosecond()/1000)) {
-			return -EFAULT
+	2:   fails(ENOSYS), // fork
+	190: fails(ENOSYS), // vfork
+	34: func(c *Context, a [6]uint64) int64 { // nice
+		return sysSetpriority(c, [6]uint64{0, 0, uint64(uint32(c.nice) + uint32(a[0]))})
+	},
+	63: func(c *Context, a [6]uint64) int64 { // dup2: like dup3, but the same number is all right
+		if int32(a[0]) != int32(a[1]) {
+			return sysDup3(c, [6]uint64{a[0], a[1]})
 		}
-		if a[1] != 0 && !c.putLongs(a[1], 0, 0) {
-			return -EFAULT
+		if r := onFd(c, a); r != 0 {
+			return r
+		}
+		return int64(int32(a[0]))
+	},
+	67: func(c *Context, a [6]uint64) int64 { // sigaction: handler, mask, flags and restorer, a word each
+		return oldSigaction(c, a)
+	},
+	73: func(c *Context, a [6]uint64) int64 { // sigpending
+		return c.putWords(a[0], c.blockedPending())
+	},
+	126: func(c *Context, a [6]uint64) int64 { // sigprocmask, of the first 32 signals
+		old := c.SigMask()
+		if a[1] != 0 {
+			w, ok := c.words(a[1], 1)
+			if !ok {
+				return -EFAULT
+			}
+			const low = 0xffffffff
+			switch a[0] {
+			case 0:
+				c.SetSigMask(old | w[0])
+			case 1:
+				c.SetSigMask(old &^ w[0])
+			case 2:
+				c.SetSigMask(old&^low | w[0])
+			default:
+				return -EINVAL
+			}
+		}
+		if a[2] != 0 {
+			return c.putWords(a[2], old)
 		}
 		return 0
 	},
@@ -165,40 +286,97 @@ var arm32Handlers = map[uint64]Handler{
 		}
 		return 0
 	},
-	263: func(c *Context, a [6]uint64) int64 { // clock_gettime
-		now, ok := c.Clock(int32(a[0]))
-		if !ok {
-			return -EINVAL
+	221: func(c *Context, a [6]uint64) int64 { // fcntl64: the locks have numbers of their own
+		if a[1] >= 12 && a[1] <= 14 { // F_GETLK64, F_SETLK64, F_SETLKW64
+			a[1] -= 7
 		}
-		if !c.putLongs(a[1], int64(now/time.Second), int64(now%time.Second)) {
-			return -EFAULT
+		return sysFcntl(c, a)
+	},
+	239: func(c *Context, a [6]uint64) int64 { return c.sendfile(a, 8) }, // sendfile64
+	266: statfs64,
+	267: statfs64,
+	269: func(c *Context, a [6]uint64) int64 { // utimes(path, two struct timeval)
+		p := c.resolveAt(workDirFd, a[0])
+		if _, _, _, exists := c.pathExists(p); !exists {
+			return -ENOENT
 		}
+		now := time.Duration(c.Now().UnixNano())
+		t := [2]time.Duration{now, now}
+		if a[1] != 0 {
+			w, ok := c.words(a[1], 4)
+			if !ok {
+				return -EFAULT
+			}
+			for i := range t {
+				if w[2*i+1] >= 1000000 {
+					return -EINVAL
+				}
+				t[i] = time.Duration(w[2*i])*time.Second + time.Duration(w[2*i+1])*time.Microsecond
+			}
+		}
+		set(&c.times, inoFor(p), t)
 		return 0
 	},
 }
 
+func oldSigaction(c *Context, a [6]uint64) int64 {
+	sig := int(int32(a[0]))
+	if sig < 1 || sig > maxSig || a[1] != 0 && (sig == SIGKILL || sig == SIGSTOP) {
+		return -EINVAL
+	}
+	old := c.sig.actions[sig]
+	var act SigAction
+	if a[1] != 0 {
+		w, ok := c.words(a[1], 4)
+		if !ok {
+			return -EFAULT
+		}
+		act = SigAction{Handler: w[0], Mask: w[1], Flags: w[2], Restorer: w[3]}
+	}
+	if a[2] != 0 {
+		if err := c.putWords(a[2], old.Handler, old.Mask, old.Flags, old.Restorer); err != 0 {
+			return err
+		}
+	}
+	if a[1] != 0 {
+		set(&c.sig.actions, sig, act)
+	}
+	return 0
+}
+
+// statfs64 has the size of the buffer between the file and the buffer.
+func statfs64(c *Context, a [6]uint64) int64 {
+	const size = 84 // the structure is packed; in C it takes 88
+	if a[1] != size && a[1] != 88 {
+		return -EINVAL
+	}
+	le := binary.LittleEndian
+	b := le.AppendUint32(nil, 0xef53) // ext4
+	b = le.AppendUint32(b, 4096)
+	for _, v := range []uint64{16 * 1024 * 256, 8 * 1024 * 256, 8 * 1024 * 256, 1000000, 900000, 0} {
+		b = le.AppendUint64(b, v) // blocks, free, available; files, free; id
+	}
+	b = le.AppendUint32(b, 255)
+	b = le.AppendUint32(b, 4096)
+	if c.B.MemWrite(a[2], append(b, make([]byte, size-len(b))...)) != nil {
+		return -EFAULT
+	}
+	return 0
+}
+
 // stat64 turns arm64's struct stat into ARM's struct stat64: the times are smaller,
 // and the inode number, besides its old place, is at the end.
-func stat64(st []byte, atime, mtime time.Duration) []byte {
+func (c *Context) stat64(st []byte, atime, mtime time.Duration) []byte {
 	le := binary.LittleEndian
 	ino := le.Uint64(st[8:])
 	out := append(make([]byte, 0, 104), st[:72]...)
 	le.PutUint32(out[8:], 0)
 	le.PutUint32(out[12:], uint32(ino))
 	for _, t := range []time.Duration{atime, mtime, mtime} { // and st_ctim
-		out = le.AppendUint32(out, uint32(t/time.Second))
-		out = le.AppendUint32(out, uint32(t%time.Second))
+		sec, nsec := spec(t)
+		out = c.appendWords(out, sec, nsec)
 	}
 	return le.AppendUint64(out, ino)
-}
-
-// putLongs writes 32-bit longs.
-func (c *Context) putLongs(addr uint64, vs ...int64) bool {
-	var b []byte
-	for _, v := range vs {
-		b = binary.LittleEndian.AppendUint32(b, uint32(v))
-	}
-	return c.B.MemWrite(addr, b) == nil
 }
 
 func handlerOf(num uint64) Handler {

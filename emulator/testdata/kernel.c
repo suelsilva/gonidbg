@@ -2,6 +2,7 @@
 // device.c, a function returns a small number that says what went wrong.
 //
 //   aarch64-linux-android24-clang++ -x c++ -shared -fPIC -O1 -fno-builtin -static-libstdc++ -s -o kernel.so kernel.c
+//   armv7a-linux-androideabi24-clang++ -mthumb with the same options and -o kernel-arm32.so
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -76,6 +77,12 @@ T int descriptors() {  // the lowest free number, close-on-exec
     close(a);
     CHECK(3, open("/dev/zero", O_RDONLY) == a);
     CHECK(4, fcntl(a, F_GETFD) == 0);
+    struct flock l = {F_WRLCK, SEEK_SET, 0, 9, 0};
+    CHECK(6, fcntl(a, F_SETLK, &l) == 0 && fcntl(a, F_GETLK, &l) == 0 && l.l_type == F_UNLCK && l.l_len == 9);
+    l.l_type = 9;
+    CHECK(7, fcntl(a, F_SETLK, &l) == -1 && errno == EINVAL && fcntl(a, 4321, 0) == -1 && errno == EINVAL);
+    struct itimerval v = {{0, 0}, {0, 1000000}};
+    CHECK(8, setitimer(ITIMER_REAL, &v, 0) == -1 && errno == EINVAL);
     return close(a) || close(b) ? -5 : 1;
 }
 T int timerfds() {
@@ -97,6 +104,9 @@ T int timerfds() {
     usleep(26000);  // being late does not shift the ones to come
     CHECK(8, read(t, &n, 8) == 8 && n == 2 && timerfd_gettime(t, &g) == 0 && g.it_value.tv_nsec <= 4000000);
     memset(&s, 0, sizeof s);
+    s.it_value.tv_sec = -1;
+    CHECK(10, timerfd_settime(t, 0, &s, 0) == -1 && errno == EINVAL);
+    s.it_value.tv_sec = 0;
     timerfd_settime(t, 0, &s, 0);
     CHECK(6, poll(&p, 1, 50) == 0);
     clock_gettime(CLOCK_MONOTONIC, &s.it_value);
@@ -230,7 +240,9 @@ T int socketpairs() {
     m.msg_iov = v, m.msg_iovlen = 2;
     CHECK(7, sendmsg(s[0], &m, 0) == 5 && writev(s[0], v, 2) == 5);
     v[0] = (struct iovec){b, 2}, v[1] = (struct iovec){b + 8, 2};
-    CHECK(8, recvmsg(s[1], &m, 0) == 4 && m.msg_flags == MSG_TRUNC && b[1] == 'e' && b[9] == 'l');
+    char control[64];
+    m.msg_control = control, m.msg_controllen = sizeof control;
+    CHECK(8, recvmsg(s[1], &m, 0) == 4 && m.msg_flags == MSG_TRUNC && m.msg_controllen == 0 && b[1] == 'e' && b[9] == 'l');
     CHECK(9, recv(s[1], b, 16, 0) == 5);  // the messages do not run together
     struct mmsghdr mm[2] = {};
     struct iovec w[2] = {{(void*)"one", 3}, {(void*)"four", 4}};

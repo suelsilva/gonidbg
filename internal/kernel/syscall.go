@@ -614,7 +614,8 @@ var table = map[uint64]Handler{
 	SYS_sched_setaffinity:      sysSchedSetaffinity,
 	SYS_sched_get_priority_max: schedPriority(99),
 	SYS_sched_get_priority_min: schedPriority(1),
-	SYS_getrlimit:              func(c *Context, a [6]uint64) int64 { return sysPrlimit64(c, [6]uint64{0, a[0], 0, a[1]}) },
+	SYS_getrlimit:              sysGetrlimit,
+	SYS_setrlimit:              ok,
 	SYS_settimeofday:           fails(EPERM),
 	SYS_clock_settime:          fails(EPERM),
 	SYS_perf_event_open:        fails(EACCES),
@@ -1110,12 +1111,11 @@ func sysWritev(c *Context, a [6]uint64) int64 {
 		return total
 	}
 	for i := uint64(0); i < cnt; i++ {
-		ent, err := c.B.MemRead(iov+i*16, 16)
-		if err != nil {
-			return fail(-EFAULT)
+		v, errno := c.iovecs(iov+i*2*c.word(), 1)
+		if errno != 0 {
+			return fail(errno)
 		}
-		base := binary.LittleEndian.Uint64(ent[0:])
-		ln := binary.LittleEndian.Uint64(ent[8:])
+		base, ln := v[0].base, v[0].len
 		// One iovec is written in pieces of at most 1 MiB. It used to be cut to
 		// its first 1 MiB with the next iovec written straight after, so the
 		// caller saw a short count while the file already held later data at the
@@ -1177,22 +1177,19 @@ func (c *Context) writevChunk(wf *openFile, fd int32, d []byte) int64 {
 }
 
 func sysReadv(c *Context, a [6]uint64) int64 {
-	fd, iov, cnt := a[0], a[1], a[2]
 	total := int64(0)
-	for i := uint64(0); i < cnt && i < 1024; i++ {
-		ent, err := c.B.MemRead(iov+i*16, 16)
-		if err != nil {
+	for i := uint64(0); i < min(a[2], 1024); i++ {
+		v, err := c.iovecs(a[1]+i*2*c.word(), 1)
+		if err != 0 {
 			if total == 0 {
-				return -EFAULT
+				return err
 			}
 			break
 		}
-		base := binary.LittleEndian.Uint64(ent[0:])
-		ln := binary.LittleEndian.Uint64(ent[8:])
-		if ln == 0 {
+		if v[0].len == 0 {
 			continue
 		}
-		n := sysRead(c, [6]uint64{fd, base, ln})
+		n := sysRead(c, [6]uint64{a[0], v[0].base, v[0].len})
 		if n < 0 {
 			if total == 0 {
 				return n
@@ -1200,7 +1197,7 @@ func sysReadv(c *Context, a [6]uint64) int64 {
 			break
 		}
 		total += n
-		if uint64(n) < ln {
+		if uint64(n) < v[0].len {
 			break
 		}
 	}
@@ -1706,8 +1703,31 @@ func sysFcntl(c *Context, a [6]uint64) int64 {
 			f.flags = f.flags&^oSETFL | uint32(arg)&oSETFL
 		}
 		return 0
-	default:
+	case 5, 6, 7, 36, 37, 38: // F_GETLK, F_SETLK, F_SETLKW and the F_OFD_ ones
+		// Locks are between processes, and there is no other: all are granted.
+		const unlocked = 2            // F_UNLCK
+		b, err := c.B.MemRead(arg, 2) // l_type
+		if err != nil {
+			return -EFAULT
+		}
+		if binary.LittleEndian.Uint16(b) > unlocked {
+			return -EINVAL
+		}
+		if cmd == 5 || cmd == 36 {
+			_ = c.B.MemWrite(arg, []byte{unlocked, 0})
+		}
 		return 0
+	case 8, 9, 10, 11: // F_SETOWN, F_GETOWN, F_SETSIG, F_GETSIG: nobody is signalled
+		return 0
+	case 1031, 1032: // F_SETPIPE_SZ, F_GETPIPE_SZ
+		if f == nil || f.kind != fkPipeR && f.kind != fkPipeW {
+			return -EBADF
+		}
+		return 65536
+	case 1033, 1034: // F_ADD_SEALS, F_GET_SEALS
+		return 0
+	default:
+		return -EINVAL
 	}
 }
 
@@ -1995,9 +2015,11 @@ func writeStatMode(c *Context, addr uint64, size int64, mode uint32, ino uint64)
 		mode = m
 	}
 	times := c.fileTimes(ino)
-	putTimespec(st[72:], times[0])                                 // st_atim
-	putTimespec(st[88:], times[1])                                 // st_mtim
-	putTimespec(st[104:], times[1])                                // st_ctim
+	for i, t := range []time.Duration{times[0], times[1], times[1]} { // st_atim, st_mtim, st_ctim
+		sec, nsec := spec(t)
+		binary.LittleEndian.PutUint64(st[72+16*i:], sec)
+		binary.LittleEndian.PutUint64(st[80+16*i:], nsec)
+	}
 	binary.LittleEndian.PutUint32(st[16:], mode)                   // st_mode
 	binary.LittleEndian.PutUint32(st[20:], 1)                      // st_nlink
 	binary.LittleEndian.PutUint32(st[24:], 10000)                  // st_uid
@@ -2006,7 +2028,7 @@ func writeStatMode(c *Context, addr uint64, size int64, mode uint32, ino uint64)
 	binary.LittleEndian.PutUint32(st[56:], 0x1000)                 // st_blksize
 	binary.LittleEndian.PutUint64(st[64:], uint64((size+511)/512)) // st_blocks
 	if c.Arm32 {
-		return c.B.MemWrite(addr, stat64(st[:], times[0], times[1]))
+		return c.B.MemWrite(addr, c.stat64(st[:], times[0], times[1]))
 	}
 	return c.B.MemWrite(addr, st[:])
 }
@@ -2203,13 +2225,7 @@ func sysClockGettime(c *Context, a [6]uint64) int64 {
 	if !ok {
 		return -EINVAL
 	}
-	var b [16]byte
-	binary.LittleEndian.PutUint64(b[0:], uint64(now/time.Second))
-	binary.LittleEndian.PutUint64(b[8:], uint64(now%time.Second))
-	if err := c.B.MemWrite(a[1], b[:]); err != nil {
-		return -EFAULT
-	}
-	return 0
+	return c.putWords(a[1], uint64(now/time.Second), uint64(now%time.Second))
 }
 
 func sysGetcpu(c *Context, a [6]uint64) int64 {
@@ -2225,49 +2241,32 @@ func sysClockGetres(c *Context, a [6]uint64) int64 {
 	if _, ok := c.Clock(int32(a[0])); !ok {
 		return -EINVAL
 	}
-	if a[1] != 0 {
-		var b [16]byte
-		binary.LittleEndian.PutUint64(b[8:], 1) // 1 ns resolution
-		if err := c.B.MemWrite(a[1], b[:]); err != nil {
-			return -EFAULT
-		}
+	if a[1] == 0 {
+		return 0
 	}
-	return 0
+	return c.putWords(a[1], 0, 1) // 1 ns
 }
 
 func sysGettimeofday(c *Context, a [6]uint64) int64 {
-	if a[0] != 0 {
-		now := c.Now()
-		var b [16]byte
-		binary.LittleEndian.PutUint64(b[0:], uint64(now.Unix()))
-		binary.LittleEndian.PutUint64(b[8:], uint64(now.Nanosecond()/1000))
-		if err := c.B.MemWrite(a[0], b[:]); err != nil {
-			return -EFAULT
-		}
+	if a[0] == 0 {
+		return 0
 	}
-	return 0
+	now := c.Now()
+	return c.putWords(a[0], uint64(now.Unix()), uint64(now.Nanosecond()/1000))
 }
 
 func sysTimes(c *Context, a [6]uint64) int64 {
-	if a[0] != 0 {
-		var tms [32]byte // 4 x clock_t (int64)
-		binary.LittleEndian.PutUint64(tms[0:], 10)
-		binary.LittleEndian.PutUint64(tms[8:], 2)
-		if err := c.B.MemWrite(a[0], tms[:]); err != nil {
-			return -EFAULT
-		}
+	if a[0] != 0 && c.putWords(a[0], 10, 2, 0, 0) != 0 {
+		return -EFAULT
 	}
 	return int64(c.SinceBoot() / (10 * time.Millisecond)) // clock ticks, 100 a second
 }
 
 func sysGetrusage(c *Context, a [6]uint64) int64 {
-	if a[1] != 0 {
-		var ru [144]byte // sizeof(struct rusage) on LP64
-		if err := c.B.MemWrite(a[1], ru[:]); err != nil {
-			return -EFAULT
-		}
+	if a[1] == 0 {
+		return 0
 	}
-	return 0
+	return c.putWords(a[1], make([]uint64, 18)...) // two times and fourteen counts
 }
 
 // Random fills b from the guest's source of random numbers.
@@ -2428,17 +2427,20 @@ func sysUname(c *Context, a [6]uint64) int64 {
 }
 
 func sysSysinfo(c *Context, a [6]uint64) int64 {
-	var st [112]byte
-	put := func(off int, v uint64) { binary.LittleEndian.PutUint64(st[off:], v) }
-	put(0, uint64(c.SinceBoot()/time.Second))
-	put(32, 4*1024*1024*1024)                  // totalram
-	put(40, 2*1024*1024*1024)                  // freeram
-	binary.LittleEndian.PutUint16(st[80:], 64) // procs
-	binary.LittleEndian.PutUint32(st[104:], 1) // mem_unit (bytes)
-	if err := c.B.MemWrite(a[0], st[:]); err != nil {
-		return -EFAULT
+	const total, free = 4 << 30, 2 << 30
+	unit := uint64(1)
+	if c.Arm32 { // too much for a long: it is counted in pages
+		unit = 4096
 	}
-	return 0
+	info := make([]uint64, 14, 16) // up to mem_unit
+	info[0] = uint64(c.SinceBoot() / time.Second)
+	info[4], info[5] = total/unit, free/unit
+	info[10] = 64 // procs
+	info[13] = unit
+	if c.Arm32 {
+		info = info[:16]
+	}
+	return c.putWords(a[0], info...)
 }
 
 func sysReadlinkat(c *Context, a [6]uint64) int64 {
@@ -2616,15 +2618,26 @@ func sysGetcwd(c *Context, a [6]uint64) int64 {
 	return int64(len(cwd))
 }
 
+// rlimit is the limits on a resource.
+func rlimit(resource uint64) (cur, max uint64) {
+	switch resource {
+	case 3: // RLIMIT_STACK
+		return 8 << 20, 8 << 20
+	case 7: // RLIMIT_NOFILE
+		return 1024, 4096
+	}
+	return ^uint64(0), ^uint64(0)
+}
+
+// sysGetrlimit uses longs, in which no limit is all ones too.
+func sysGetrlimit(c *Context, a [6]uint64) int64 {
+	cur, max := rlimit(a[0])
+	return c.putWords(a[1], cur, max)
+}
+
 func sysPrlimit64(c *Context, a [6]uint64) int64 {
 	if old := a[3]; old != 0 {
-		cur, max := ^uint64(0), ^uint64(0)
-		switch a[1] {
-		case 3: // RLIMIT_STACK
-			cur, max = 8*1024*1024, 8*1024*1024
-		case 7: // RLIMIT_NOFILE
-			cur, max = 1024, 4096
-		}
+		cur, max := rlimit(a[1])
 		var b [16]byte
 		binary.LittleEndian.PutUint64(b[0:], cur)
 		binary.LittleEndian.PutUint64(b[8:], max)

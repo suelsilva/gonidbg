@@ -21,7 +21,7 @@ func TestARM32(t *testing.T) {
 	for _, lib := range []string{"testdata/arm32-arm.so", "testdata/arm32-thumb.so"} {
 		t.Run(strings.TrimSuffix(lib[len("testdata/arm32-"):], ".so"), func(t *testing.T) {
 			e := boot32(t, lib, nil)
-			for _, fn := range []string{"constructors", "kernel_helpers", "thread_locals", "threads", "exceptions", "linker", "device", "system_calls"} {
+			for _, fn := range []string{"constructors", "kernel_helpers", "thread_locals", "threads", "exceptions", "linker", "device", "system_calls", "old_calls"} {
 				for range 2 { // nothing is left behind
 					if got := callInt(t, e, fn); got != 1 {
 						t.Errorf("%s: check %d failed", fn, -got)

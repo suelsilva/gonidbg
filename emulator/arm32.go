@@ -2,12 +2,14 @@ package emulator
 
 import (
 	"debug/elf"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/sisi0318/gonidbg/internal/kernel"
 )
 
 // What is only for 32-bit code. See ARM32.md for what does not work yet.
@@ -115,4 +117,64 @@ func hostFindExidx(e *Emulator, b emu.Backend) {
 	}
 	_ = e.WriteU32(e.arg(b, 1), uint32(size/8))
 	_ = b.RegWrite(emu.RegX0, at)
+}
+
+// Layout of ARM's ucontext_t. The registers, R0 to CPSR, are in a row; the space at
+// the end holds the VFP ones.
+const (
+	ucStack32   = 8
+	ucRegs32    = 32
+	ucCPSR32    = ucRegs32 + 16*4
+	ucFault32   = ucCPSR32 + 4
+	ucSigmask32 = ucFault32 + 4
+	ucSpace32   = 232
+	ucSize32    = 744
+
+	vfpMagic = 0x56465001
+	vfpSize  = 288
+)
+
+// ucontext32 is ucontext64 for 32-bit code.
+func (e *Emulator) ucontext32(regs *[34]uint64, fault, mask uint64, alt kernel.AltStack) []byte {
+	le := binary.LittleEndian
+	u := make([]byte, ucSize32)
+	copy(u[ucStack32:], e.abi.appendPointer(e.abi.appendPointer(e.abi.appendPointer(nil, alt.Base), 0), alt.Size))
+	var row []byte
+	for _, v := range regs[:13] {
+		row = le.AppendUint32(row, uint32(v))
+	}
+	for _, v := range []uint64{regs[31], regs[30], regs[32] &^ 1, regs[33], fault} { // SP, LR, PC, CPSR
+		row = le.AppendUint32(row, uint32(v))
+	}
+	copy(u[ucRegs32:], row)
+	le.PutUint64(u[ucSigmask32:], mask)
+	if vr, ok := e.be.(emu.VecReader); ok {
+		if vecs, err := vr.ReadVecRegs(); err == nil {
+			v := u[ucSpace32:]
+			le.PutUint32(v, vfpMagic)
+			le.PutUint32(v[4:], vfpSize)
+			for i, q := range vecs[:16] {
+				le.PutUint64(v[8+i*16:], q[0])
+				le.PutUint64(v[16+i*16:], q[1])
+			}
+			fpscr, _ := e.be.RegRead(emu.RegFPSCR)
+			le.PutUint32(v[8+32*8:], uint32(fpscr))
+		}
+	}
+	return u
+}
+
+// leaveSignal32 puts back what a handler may have edited.
+func (e *Emulator) leaveSignal32(b emu.Backend, u []byte) {
+	le := binary.LittleEndian
+	reg := func(i int) uint64 { return uint64(le.Uint32(u[ucRegs32+i*4:])) }
+	for i := range 13 {
+		_ = b.RegWrite(emu.RegX0+emu.Reg(i), reg(i))
+	}
+	_ = b.RegWrite(emu.RegSP, reg(13))
+	_ = b.RegWrite(emu.RegLR, reg(14))
+	cpsr := reg(16)
+	_ = b.RegWrite(emu.RegPC, reg(15)&^1|cpsr>>5&1) // the Thumb bit is in the CPSR
+	_ = b.RegWrite(emu.RegNZCV, cpsr)               // last: going elsewhere clears the IT bits
+	e.kctx.SetSigMask(le.Uint64(u[ucSigmask32:]))
 }

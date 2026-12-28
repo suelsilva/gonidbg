@@ -13,11 +13,30 @@ import (
 func bootDevice(t *testing.T, mod func(*Config)) *Emulator {
 	t.Helper()
 	return bootWith(t, "interp", func(c *Config) {
-		c.SOPath = "testdata/device.so"
+		c.SOPath = deviceLibs[0]
 		if mod != nil {
 			mod(c)
 		}
 	})
+}
+
+// The same source for both kinds of code.
+var deviceLibs = []string{"testdata/device.so", "testdata/device-arm32.so"}
+
+func onBothABIs(t *testing.T, fn func(t *testing.T, boot func(*testing.T, func(*Config)) *Emulator)) {
+	t.Helper()
+	for i, name := range []string{arm64ABI.name, arm32ABI.name} {
+		t.Run(name, func(t *testing.T) {
+			fn(t, func(t *testing.T, mod func(*Config)) *Emulator {
+				return bootDevice(t, func(c *Config) {
+					c.SOPath = deviceLibs[i]
+					if mod != nil {
+						mod(c)
+					}
+				})
+			})
+		})
+	}
 }
 
 func callInt(t *testing.T, e *Emulator, name string, args ...uint64) int32 {
@@ -29,7 +48,9 @@ func callInt(t *testing.T, e *Emulator, name string, args ...uint64) int32 {
 	return int32(r)
 }
 
-func TestDeviceAnswers(t *testing.T) {
+func TestDeviceAnswers(t *testing.T) { onBothABIs(t, testDeviceAnswers) }
+
+func testDeviceAnswers(t *testing.T, boot func(*testing.T, func(*Config)) *Emulator) {
 	for _, tc := range []struct {
 		fn   string
 		args []uint64
@@ -38,6 +59,7 @@ func TestDeviceAnswers(t *testing.T) {
 		{"sig_action_old", nil, 1},
 		{"sig_raise", nil, 10*1000 + 100 - 6}, // SIGUSR1, SI_TKILL
 		{"sig_kill", nil, 12*1000 + 100},      // SIGUSR2, SI_USER
+		{"sig_inline", nil, 10*1000 + 100},
 		{"sig_blocked", nil, 1},
 		{"sig_ignore", nil, 0},
 		{"sig_errors", nil, 1},
@@ -48,6 +70,9 @@ func TestDeviceAnswers(t *testing.T) {
 		{"sig_resethand", nil, 1},
 		{"sig_thread", nil, 1},
 		{"trap_skip", nil, 77},
+		{"ill_skip", nil, 77},
+		{"sig_told", []uint64{0x10}, 1},
+		{"sig_changes", []uint64{0x10}, 1},
 		{"segv_longjmp", []uint64{0x10}, 0x10},
 		{"segv_skip", []uint64{0x18}, 77},
 		{"thread_name", nil, 1},
@@ -67,7 +92,7 @@ func TestDeviceAnswers(t *testing.T) {
 		{"cpp_catch", []uint64{21}, 42},
 	} {
 		t.Run(tc.fn, func(t *testing.T) {
-			e := bootDevice(t, nil)
+			e := boot(t, nil)
 			for range 2 { // and it leaves nothing behind
 				if got := callInt(t, e, tc.fn, tc.args...); got != tc.want {
 					t.Fatalf("%s%v = %d, want %d", tc.fn, tc.args, got, tc.want)
@@ -80,23 +105,29 @@ func TestDeviceAnswers(t *testing.T) {
 	}
 }
 
-func TestDefaultSignalEndsProcess(t *testing.T) {
-	e := bootDevice(t, nil)
+func TestDefaultSignalEndsProcess(t *testing.T) { onBothABIs(t, testDefaultSignalEndsProcess) }
+
+func testDefaultSignalEndsProcess(t *testing.T, boot func(*testing.T, func(*Config)) *Emulator) {
+	e := boot(t, nil)
 	_, _ = e.CallSymbol("sig_default")
 	if !e.kctx.Exited || e.kctx.ExitCode != 128+15 {
 		t.Fatalf("exited=%v code=%d, want SIGTERM's 143", e.kctx.Exited, e.kctx.ExitCode)
 	}
 }
 
-func TestUnhandledFaultIsStillAnError(t *testing.T) {
-	e := bootDevice(t, nil)
+func TestUnhandledFaultIsStillAnError(t *testing.T) { onBothABIs(t, testUnhandledFaultIsStillAnError) }
+
+func testUnhandledFaultIsStillAnError(t *testing.T, boot func(*testing.T, func(*Config)) *Emulator) {
+	e := boot(t, nil)
 	if _, err := e.CallSymbol("strlen", 0x10); err == nil {
 		t.Fatal("a fault with no handler must fail the call")
 	}
 }
 
-func TestSignalStateIsPartOfSnapshot(t *testing.T) {
-	e := bootDevice(t, nil)
+func TestSignalStateIsPartOfSnapshot(t *testing.T) { onBothABIs(t, testSignalStateIsPartOfSnapshot) }
+
+func testSignalStateIsPartOfSnapshot(t *testing.T, boot func(*testing.T, func(*Config)) *Emulator) {
+	e := boot(t, nil)
 	snap, err := e.Snapshot()
 	if err != nil {
 		t.Fatal(err)
@@ -150,8 +181,10 @@ func TestHookReadsFloats(t *testing.T) {
 	}
 }
 
-func TestClocks(t *testing.T) {
-	e := bootDevice(t, func(c *Config) { c.Epoch = 1700000000; c.Uptime = 500 * time.Second })
+func TestClocks(t *testing.T) { onBothABIs(t, testClocks) }
+
+func testClocks(t *testing.T, boot func(*testing.T, func(*Config)) *Emulator) {
+	e := boot(t, func(c *Config) { c.Epoch = 1700000000; c.Uptime = 500 * time.Second })
 	for id, want := range map[uint64]int32{0: 1700000000, 5: 1700000000, 1: 500, 4: 500, 6: 500, 7: 500, 2: 0, 3: 0} {
 		if got := callInt(t, e, "clock_seconds", id); got != want {
 			t.Errorf("clock %d = %d s, want %d", id, got, want)
@@ -172,9 +205,11 @@ func TestClocks(t *testing.T) {
 	}
 }
 
-func TestAuxv(t *testing.T) {
-	e := bootDevice(t, func(c *Config) { c.Auxv = map[uint64]uint64{atHWCap2: 0x42} })
-	for k, want := range map[uint64]int32{atHWCap: 0xff, atHWCap2: 0x42, atPageSize: 4096, atUID: 10000} {
+func TestAuxv(t *testing.T) { onBothABIs(t, testAuxv) }
+
+func testAuxv(t *testing.T, boot func(*testing.T, func(*Config)) *Emulator) {
+	e := boot(t, func(c *Config) { c.Auxv = map[uint64]uint64{atHWCap2: 0x42} })
+	for k, want := range map[uint64]int32{atHWCap: int32(e.abi.hwcap), atHWCap2: 0x42, atPageSize: 4096, atUID: 10000} {
 		if got := callInt(t, e, "aux", k); got != want {
 			t.Errorf("getauxval(%d) = %#x, want %#x", k, got, want)
 		}
@@ -183,12 +218,14 @@ func TestAuxv(t *testing.T) {
 		}
 	}
 	p, _ := e.CallSymbol("aux", atPlatform)
-	if s, _ := e.ReadCStr(p); s != "aarch64" {
+	if s, _ := e.ReadCStr(p); s != e.abi.platform {
 		t.Errorf("AT_PLATFORM = %q", s)
 	}
 }
 
-func TestEnviron(t *testing.T) {
+func TestEnviron(t *testing.T) { onBothABIs(t, testEnviron) }
+
+func testEnviron(t *testing.T, boot func(*testing.T, func(*Config)) *Emulator) {
 	get := func(e *Emulator, k string) string {
 		p, err := e.CallSymbol("env", e.WriteCStringAlloc(k))
 		if err != nil || p == 0 {
@@ -197,19 +234,21 @@ func TestEnviron(t *testing.T) {
 		s, _ := e.ReadCStr(p)
 		return s
 	}
-	e := bootDevice(t, nil)
+	e := boot(t, nil)
 	if v := get(e, "ANDROID_ROOT"); v != "/system" {
 		t.Errorf("ANDROID_ROOT = %q", v)
 	}
-	e = bootDevice(t, func(c *Config) { c.Env = map[string]string{"A": "b"} })
+	e = boot(t, func(c *Config) { c.Env = map[string]string{"A": "b"} })
 	if a, p := get(e, "A"), get(e, "PATH"); a != "b" || p != "<none>" {
 		t.Errorf("A = %q, PATH = %q; want only the ones configured", a, p)
 	}
 }
 
-func TestPropertiesFollowBuildProp(t *testing.T) {
+func TestPropertiesFollowBuildProp(t *testing.T) { onBothABIs(t, testPropertiesFollowBuildProp) }
+
+func testPropertiesFollowBuildProp(t *testing.T, boot func(*testing.T, func(*Config)) *Emulator) {
 	// With nothing configured at all: this used to be the empty case.
-	e := bootDevice(t, nil)
+	e := boot(t, nil)
 	buf := e.WriteScratch(make([]byte, 128))
 	if n := callInt(t, e, "prop", e.WriteCStringAlloc("ro.product.model"), buf); n != 8 {
 		v, _ := e.ReadCStr(buf)
@@ -218,7 +257,7 @@ func TestPropertiesFollowBuildProp(t *testing.T) {
 	if v, ok := e.GetProperty("ro.serialno"); ok {
 		t.Errorf("a serial number is given: %q", v)
 	}
-	e = bootDevice(t, func(c *Config) { c.Properties = map[string]string{"ro.test.mine": "yes", "ro.product.model": "Mine"} })
+	e = boot(t, func(c *Config) { c.Properties = map[string]string{"ro.test.mine": "yes", "ro.product.model": "Mine"} })
 	if b, _ := e.fs.Read("/system/build.prop"); !strings.Contains(string(b), "\nro.product.model=Mine\n") || !strings.Contains(string(b), "\nro.build.version.sdk=23\n") {
 		t.Errorf("build.prop does not agree with the properties:\n%s", b)
 	}

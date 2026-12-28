@@ -9,6 +9,15 @@ import (
 // testdata/kernel.so on both kinds of clock: the host's, where the time that
 // waits skip does not show, and a pinned one, where it does.
 func TestSystemCalls(t *testing.T) {
+	for _, abi := range []*abi{arm64ABI, arm32ABI} {
+		t.Run(abi.name, func(t *testing.T) { testSystemCalls(t, kernelLibs[abi]) })
+	}
+}
+
+// The same source for both kinds of code.
+var kernelLibs = map[*abi]string{arm64ABI: "testdata/kernel.so", arm32ABI: "testdata/kernel-arm32.so"}
+
+func testSystemCalls(t *testing.T, lib string) {
 	for _, epoch := range []int64{0, 1700000000} {
 		for _, fn := range []string{"read_blocks", "eventfds", "epoll_modes", "descriptors", "timerfds", "posix_timers", "timer_thread", "signalfds",
 			"suspends", "threads", "socketpairs", "files", "directories", "memory", "identity"} {
@@ -16,7 +25,7 @@ func TestSystemCalls(t *testing.T) {
 				continue // they measure how long they waited
 			}
 			t.Run(fmt.Sprintf("%s/epoch=%d", fn, epoch), func(t *testing.T) {
-				e := bootWith(t, "interp", func(c *Config) { c.SOPath, c.Epoch = "testdata/kernel.so", epoch })
+				e := bootWith(t, "interp", func(c *Config) { c.SOPath, c.Epoch = lib, epoch })
 				snap, err := e.Snapshot()
 				if err != nil {
 					t.Fatal(err)

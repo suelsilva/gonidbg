@@ -87,6 +87,7 @@ const (
 	RegD5
 	RegD6
 	RegD7
+	RegFPSCR // only of the 32-bit backend
 )
 
 const (
