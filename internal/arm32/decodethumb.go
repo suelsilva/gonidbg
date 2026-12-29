@@ -162,7 +162,7 @@ func decodeThumbMisc(in *inst, raw, pc uint32, inIT bool) handler {
 		case 3:
 			in.imm2 = mREVSH
 		default:
-			return nil
+			return opHLT
 		}
 		return opMedia
 	case 14:
@@ -241,6 +241,9 @@ func decodeThumbCoproc(in *inst, raw, pc uint32) (handler, bool) {
 		return decodeNEON(in, 0xf2000000|raw>>28&1<<24|raw&0x00ffffff), false
 	}
 	if raw&(1<<28) != 0 {
+		if raw>>24 == 0xfe {
+			return decodeVFPv8(in, raw), false
+		}
 		return nil, false
 	}
 	return decodeCoproc(in, raw, (pc+4)&^3)
@@ -296,10 +299,13 @@ func decodeThumbDual(in *inst, raw, pc uint32) (handler, bool) {
 	case op <= 1 && load:
 		in.imm = op
 		return opTableBranch, in.rn == rPC
-	case op == 4, op == 5, op == 7:
+	case op == 8, op == 9, op == 10:
+		in.rd = rt
+		return decodeOrdered(in, load, 1<<(op&3)), false
+	case op == 4, op == 5, op == 7, op >= 12: // the last ones acquire or release
 		in.amt = uint8(1 << (op & 3))
 		in.rd = rt // and the status in rm
-		if op == 7 {
+		if op&3 == 3 {
 			in.ra = rt2
 		} else {
 			in.ra = rZero
@@ -580,6 +586,9 @@ func decodeThumbReg(in *inst, raw uint32) handler {
 		}
 		in.imm2 = mPAR
 		return opMedia
+	case op1&^1 == 12 && op2 >= 8 && op2 < 11:
+		in.amt, in.typ = 1<<(op2&3), uint8(op1&1)
+		return opCRC32
 	case op1 >= 8 && op1 < 12 && op2 < 12:
 		in.ra = rZero
 		switch op := op1&3<<2 | op2&3; op {

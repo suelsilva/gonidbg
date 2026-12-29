@@ -69,7 +69,7 @@ ABI, as in Android: loading the other kind is an error.
 
 Each ends with the 64-bit tests passing and its speed unchanged.
 
-1. **Reference: done.** `internal/arm32/ref` has 12329 instructions, half ARM and
+1. **Reference: done.** `internal/arm32/ref` has 12421 instructions, half ARM and
    half Thumb, run four times each; `emulator/testdata/libc.txt` has what libc
    and the compiler's 64-bit helpers print. See "The reference" below.
 2. **ARM, Thumb-2 and VFP: done.** `internal/arm32`. The 16236 runs of stage 1
@@ -127,7 +127,16 @@ Stages 2 and 3 are most of the code: 5.6k lines, to `internal/arm64`'s 8.9k.
   (encodings that are not instructions, stores that end where the memory does, NaNs as
   the first operand).
 - **Speed.** The same tasks take from 0.8 to 1.6 times what they take in
-  64 bits; SHA-512 takes 1.8, and SHA-256 2.4: in 64 bits it has instructions of its own.
+  64 bits; SHA-512 takes 1.7. SHA-256 took 2.4 until its instructions were here
+  too, and takes 0.6 now.
+
+## ARMv8
+
+`internal/arm32/armv8.go` has what ARMv8 added to 32-bit code: loads that acquire and
+stores that release, CRC32, `VSEL`, `VMAXNM`, `VRINT`, `VCVT` with a rounding of its own,
+half precision from and to `double`, AES, SHA-1, SHA-256 and `VMULL.P64`. Newer
+libraries are built with them. How they were checked is in [ANDROID14.md](ANDROID14.md),
+stage 7. The half-precision arithmetic of ARMv8.2 is not there.
 
 ## Risks
 

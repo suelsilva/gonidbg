@@ -1,6 +1,10 @@
 package arm32
 
-import "math/bits"
+import (
+	"math/bits"
+
+	"github.com/sisi0318/gonidbg/internal/arm64"
+)
 
 // NEON (Advanced SIMD) on integers. Loads and stores are in neonmem.go, floating
 // point in neonfp.go.
@@ -164,6 +168,12 @@ func decodeNEON3(in *inst, raw uint32) handler {
 			in.imm2 = nEOR + size
 		}
 		return opNeonLogic
+	}
+	if op == 12 && b == 0 { // SHA1C, SHA1P, SHA1M, SHA1SU0; SHA256H, SHA256H2, SHA256SU1
+		if in.imm2 = u<<2 | size; in.ra != 2 || in.imm2 == 7 {
+			return nil
+		}
+		return opCrypto
 	}
 	if op >= 12 {
 		return decodeNEON3FP(in, raw)
@@ -795,6 +805,9 @@ func decodeNEONLong(in *inst, raw uint32) handler {
 		}
 	case 14:
 		in.imm2 = nPMULL
+		if u == 0 && in.amt == 32 && in.rd&1 == 0 { // of 64 bits, whatever the size says
+			return opPolyMul64
+		}
 		if u != 0 || in.amt != 8 {
 			return nil
 		}
@@ -967,11 +980,21 @@ func decodeNEONMisc(in *inst, raw uint32) handler {
 			}
 		case 14, 15:
 			in.imm2 = nQABS + op - 14
+		case 6, 7:
+			in.imm2 = uint32(arm64.AESE) + (op-6)*2 + raw>>6&1
+			if size != 0 || (in.rd|in.rm)&1 != 0 {
+				return nil
+			}
+			return opCrypto
 		default:
 			return nil
 		}
 		return opNeon1
 	case 1:
+		if op == 5 && size == 2 && in.ra == 2 {
+			in.imm2 = uint32(arm64.SHA1H)
+			return opCrypto
+		}
 		if size == 3 || op&7 == 5 {
 			return nil
 		}
@@ -991,8 +1014,12 @@ func decodeNEONMisc(in *inst, raw uint32) handler {
 	case 2:
 		return decodeNEONMix(in, raw, size, op)
 	}
-	if size != 2 || op < 8 {
+	if size != 2 {
 		return nil
+	}
+	if op < 8 {
+		in.imm2, in.imm, in.typ = fTOINTM, uint32(roundings[op>>1]), uint8(op&1)
+		return opNeonFP1
 	}
 	if op >= 12 {
 		in.typ = uint8(op & 1)
@@ -1006,6 +1033,22 @@ func decodeNEONMisc(in *inst, raw uint32) handler {
 // decodeNEONMix is what moves lanes around, or changes their size.
 func decodeNEONMix(in *inst, raw, size, op uint32) handler {
 	low := raw >> 6 & 1
+	if size == 2 && op >= 7 {
+		if op == 7 { // SHA1SU1, SHA256SU0
+			in.imm2 = uint32(arm64.SHA1SU1) + low
+			if (in.rd|in.rm)&1 != 0 {
+				return nil
+			}
+			return opCrypto
+		}
+		var ok bool
+		in.imm2 = fRINT
+		in.imm, ok = map[uint32]uint32{8: toNearest, 9: toNearest, 10: toAway, 11: toZero, 13: toMinusInf, 15: toPlusInf}[op]
+		if in.typ = uint8(b2i(op == 9)); !ok || !in.even(in.rd|in.rm) {
+			return nil
+		}
+		return opNeonFP1
+	}
 	switch op {
 	case 0:
 		in.imm2 = nSWP

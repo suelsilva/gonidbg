@@ -32,6 +32,7 @@ const (
 	toPlusInf
 	toMinusInf
 	toZero
+	toAway // to nearest, and halves away from zero: only in instructions of ARMv8
 )
 
 // format is an IEEE 754 binary format.
@@ -493,6 +494,8 @@ func (p *fpu) toInt(v uint64, scale int, n uint, unsigned bool, mode uint32, f f
 	switch mode {
 	case toNearest:
 		up = halfway && (more || m&1 != 0)
+	case toAway:
+		up = halfway
 	case toPlusInf:
 		up = (halfway || more) && !x.neg
 	case toMinusInf:

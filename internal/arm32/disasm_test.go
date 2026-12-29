@@ -87,7 +87,7 @@ func TestDisasmForms(t *testing.T) {
 		{0xe7fe, true, "b 0x1000"},
 		{0xf7fffffe, true, "bl 0x1000"},
 		{0xde01, true, "udf #0x1"},
-		{0xba80, true, ".short 0xba80"},
+		{0xb802, true, ".short 0xb802"},
 	} {
 		if got := disasm(tc.raw, 0x1000, tc.thumb); got != tc.want {
 			t.Errorf("%#x: %q, want %q", tc.raw, got, tc.want)

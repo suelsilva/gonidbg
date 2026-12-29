@@ -70,6 +70,9 @@ func decodeUncond(in *inst, raw, pc uint32) handler {
 	case raw == 0xf1010000, raw&0xfff1fe20 == 0xf1000000: // SETEND LE; CPS, which a program cannot
 		return opNop
 	}
+	if raw>>24 == 0xfe {
+		return decodeVFPv8(in, raw)
+	}
 	return decodeNEON(in, raw)
 }
 
@@ -173,12 +176,20 @@ func decodeMisc(in *inst, raw uint32) (handler, bool) {
 		if op == 1 {
 			return opBLXreg, false
 		}
+	case 4:
+		if raw>>28 == 14 && op != 3 {
+			in.amt, in.typ = 1<<op, uint8(raw>>9&1)
+			return opCRC32, false
+		}
 	case 5:
 		in.imm2 = mQADD + op
 		return opMedia, false
 	case 7:
 		if op == 1 {
 			return opBKPT, false
+		}
+		if op == 0 && raw>>28 == 14 {
+			return opHLT, false
 		}
 	}
 	return nil, false
@@ -208,10 +219,23 @@ func decodeMulSync(in *inst, raw uint32) handler {
 		}
 		return opMedia
 	}
-	if raw&0xf00 != 0xf00 && raw&(1<<23) != 0 {
-		return nil // acquire and release came with ARMv8
-	}
 	op := raw >> 20 & 15
+	if raw&(1<<23) != 0 {
+		switch raw >> 8 & 15 {
+		case 15, 14: // the latter acquires or releases
+		case 12:
+			load := op&1 != 0
+			if !load {
+				if in.rd != rPC {
+					return nil
+				}
+				in.rd = in.rm
+			}
+			return decodeOrdered(in, load, [4]uint8{4, 8, 1, 2}[op>>1&3])
+		default:
+			return nil
+		}
+	}
 	switch op {
 	case 0, 4: // SWP, SWPB
 		in.amt = uint8(4 >> (op >> 1))

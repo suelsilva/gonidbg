@@ -268,8 +268,8 @@ func TestHalfPrecision(t *testing.T) {
 	for v := range uint32(1 << 16) {
 		for _, alt := range []bool{false, true} {
 			p := fpu{}
-			s := p.fromHalf(uint16(v), alt)
-			back := p.toHalf(s, alt)
+			s := p.fromHalf(uint16(v), alt, single)
+			back := p.toHalf(s, alt, single)
 			want := uint16(v)
 			if !alt && v&0x7fff > 0x7c00 {
 				want |= 0x200 // quiet
@@ -288,7 +288,7 @@ func TestHalfPrecision(t *testing.T) {
 		v := uint64(127-26+r.IntN(44))<<23 | r.Uint64()&0x7fffff | r.Uint64()&(1<<31)
 		p := fpu{mode: r.Uint32N(4)}
 		want, exc := expected(exact(v, single), false, half, p.mode, false)
-		if got := p.toHalf(v, false); uint64(got) != want || p.exc != exc {
+		if got := p.toHalf(v, false, single); uint64(got) != want || p.exc != exc {
 			t.Fatalf("%#x mode %d to half: %#x exc %x, want %#x exc %x", v, p.mode, got, p.exc, want, exc)
 		}
 	}
@@ -297,7 +297,7 @@ func TestHalfPrecision(t *testing.T) {
 		0x7f800000: {0x7fff, excIO}, 0xff800000: {0xffff, excIO}, 0x7fc00000: {0, excIO}, 0xffc00000: {0x8000, excIO}, 0x47800000: {0x7c00, 0},
 	} {
 		p := fpu{}
-		if got := p.toHalf(v, true); uint32(got) != want[0] || p.exc != want[1] {
+		if got := p.toHalf(v, true, single); uint32(got) != want[0] || p.exc != want[1] {
 			t.Errorf("%#x to the alternative format: %#x exc %x, want %#x exc %x", v, got, p.exc, want[0], want[1])
 		}
 	}

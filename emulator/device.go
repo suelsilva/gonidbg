@@ -49,7 +49,7 @@ func defaultEnv() map[string]string {
 func (e *Emulator) setupDevice() (progname, environ uint64) {
 	e.auxv = map[uint64]uint64{
 		4: e.abi.phent, atPageSize: 0x1000, atUID: 10000, atEUID: 10000, atGID: 10000, atEGID: 10000, atHWCap: e.abi.hwcap,
-		atClkTck: 100, atSecure: 0, atHWCap2: 0, atRandom: e.atRandom, atPlatform: e.WriteCStringAlloc(e.abi.platform),
+		atClkTck: 100, atSecure: 0, atHWCap2: e.abi.hwcap2, atRandom: e.atRandom, atPlatform: e.WriteCStringAlloc(e.abi.platform),
 	}
 	maps.Copy(e.auxv, e.cfg.Auxv)
 	if e.abi.ptr == 4 {

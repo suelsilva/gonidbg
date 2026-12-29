@@ -87,6 +87,7 @@ func check(err error) {
 type filled struct {
 	template, asm string
 	class         byte
+	v8            bool
 }
 
 // fill gives every template its registers and numbers. The seed is fixed: the
@@ -101,7 +102,7 @@ func fill() []filled {
 				for i := range *picks * len(g.class) {
 					if asm := expand(r, one); !seen[asm] {
 						seen[asm] = true
-						list = append(list, filled{t, asm, g.class[i%len(g.class)]})
+						list = append(list, filled{t, asm, g.class[i%len(g.class)], g.v8})
 					}
 				}
 			}
@@ -209,9 +210,13 @@ func assemble(list []filled, thumb bool, refused map[string]int) []assembled {
 	}
 	for {
 		var b strings.Builder
-		fmt.Fprintf(&b, ".syntax unified; .arch armv7-a; .arch_extension idiv; .fpu neon-vfpv4; .set THUMB, %d; .section .tab,\"a\"; .text\n", flagT)
+		fmt.Fprintf(&b, ".syntax unified; .set THUMB, %d; .section .tab,\"a\"; .text\n", flagT)
 		for i, f := range list { // one line each, so that a message names the case
-			fmt.Fprintf(&b, "%s; .balign 16; .Lc%d: %s; .Le%d: .section .tab; .long .Lc%d - .Lc0, .Le%d - .Lc%d; .text\n", mode, i, f.asm, i, i, i, i)
+			arch := ".arch armv7-a; .arch_extension idiv; .fpu neon-vfpv4"
+			if f.v8 {
+				arch = ".arch armv8-a"
+			}
+			fmt.Fprintf(&b, arch+"; %s; .balign 16; .Lc%d: %s; .Le%d: .section .tab; .long .Lc%d - .Lc0, .Le%d - .Lc%d; .text\n", mode, i, f.asm, i, i, i, i)
 		}
 		check(os.WriteFile(src, []byte(b.String()), 0o644))
 		msg, err := exec.Command(*clang, "-shared", "-nostdlib", "-Wl,--no-gc-sections", "-Wa,-mimplicit-it=always", "-o", obj, src).CombinedOutput()

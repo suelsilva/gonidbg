@@ -194,7 +194,7 @@ E int linker() {
 // What the process can ask about what it runs on.
 E int device() {
     CHECK(1, (getauxval(AT_HWCAP) & (HWCAP_NEON | HWCAP_VFPv4 | HWCAP_IDIVA | HWCAP_TLS)) == (HWCAP_NEON | HWCAP_VFPv4 | HWCAP_IDIVA | HWCAP_TLS));
-    CHECK(2, getauxval(AT_HWCAP2) == 0 && getauxval(AT_PHENT) == 32);
+    CHECK(2, getauxval(AT_HWCAP2) == 0x1f /* AES, PMULL, SHA1, SHA2, CRC32 */ && getauxval(AT_PHENT) == 32);
     CHECK(3, strcmp((const char*)getauxval(AT_PLATFORM), "v8l") == 0);
     struct utsname u;
     CHECK(4, uname(&u) == 0 && strcmp(u.machine, "armv8l") == 0);

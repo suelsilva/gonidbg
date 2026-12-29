@@ -51,59 +51,87 @@ var (
 	aesInvShiftRows = [16]int{0, 13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3}
 )
 
-func decodeCrypto(in *inst, raw uint32) bool {
-	switch {
-	case raw&0xfffffc00 == 0x4e284800: // AESE Vd.16B, Vn.16B
-		in.rd, in.rn = uint8(raw&31), uint8((raw>>5)&31)
-		in.fn = opAese
-		return true
-	case raw&0xfffffc00 == 0x4e285800: // AESD Vd.16B, Vn.16B
-		in.rd, in.rn = uint8(raw&31), uint8((raw>>5)&31)
-		in.fn = opAesd
-		return true
-	case raw&0xfffffc00 == 0x4e286800: // AESMC Vd.16B, Vn.16B
-		in.rd, in.rn = uint8(raw&31), uint8((raw>>5)&31)
-		in.fn = opAesmc
-		return true
-	case raw&0xfffffc00 == 0x4e287800: // AESIMC Vd.16B, Vn.16B
-		in.rd, in.rn = uint8(raw&31), uint8((raw>>5)&31)
-		in.fn = opAesimc
-		return true
-	case raw&0xfffffc00 == 0x5e280800: // SHA1H Sd, Sn
-		in.rd, in.rn = uint8(raw&31), uint8((raw>>5)&31)
-		in.fn = opSha1h
-		return true
-	case raw&0xfffffc00 == 0x5e281800: // SHA1SU1 Vd.4S, Vn.4S
-		in.rd, in.rn = uint8(raw&31), uint8((raw>>5)&31)
-		in.fn = opSha1su1
-		return true
-	case raw&0xfffffc00 == 0x5e282800: // SHA256SU0 Vd.4S, Vn.4S
-		in.rd, in.rn = uint8(raw&31), uint8((raw>>5)&31)
-		in.fn = opSha256su0
-		return true
-	case raw&0xffe08c00 == 0x5e000000: // Crypto three-register SHA
-		if (raw>>21)&1 != 0 || (raw>>15)&1 != 0 {
-			return false
-		}
-		op := (raw >> 12) & 7
-		if op == 7 {
-			return false
-		}
-		in.rd, in.rn, in.rm = uint8(raw&31), uint8((raw>>5)&31), uint8((raw>>16)&31)
-		in.imm = uint64(op)
-		switch op {
-		case 0, 1, 2: // SHA1C, SHA1P, SHA1M
-			in.fn = opSha1Hash
-		case 3: // SHA1SU0
-			in.fn = opSha1su0
-		case 4, 5: // SHA256H, SHA256H2
-			in.fn = opSha256Hash
-		case 6: // SHA256SU1
-			in.fn = opSha256su1
-		}
-		return true
+// CryptoOp is an instruction of the extension, which 32-bit code has too.
+type CryptoOp uint32
+
+const (
+	SHA1C CryptoOp = iota // these seven numbered as in the encoding
+	SHA1P
+	SHA1M
+	SHA1SU0
+	SHA256H
+	SHA256H2
+	SHA256SU1
+	AESE
+	AESD
+	AESMC
+	AESIMC
+	SHA1H
+	SHA1SU1
+	SHA256SU0
+)
+
+// Crypto computes one. d is what the destination had; those of two operands have
+// theirs in n.
+func Crypto(op CryptoOp, d, n, m Vec) Vec {
+	switch op {
+	case SHA1C, SHA1P, SHA1M:
+		return sha1Hash(op, d, n, m)
+	case SHA1SU0:
+		return sha1su0(d, n, m)
+	case SHA256H, SHA256H2:
+		return sha256Hash(op == SHA256H, d, n, m)
+	case SHA256SU1:
+		return sha256su1(d, n, m)
+	case AESE:
+		return aese(d, n)
+	case AESD:
+		return aesd(d, n)
+	case AESMC:
+		return aesmc(n)
+	case AESIMC:
+		return aesimc(n)
+	case SHA1H:
+		return sha1h(n)
+	case SHA1SU1:
+		return sha1su1(d, n)
+	default:
+		return sha256su0(d, n)
 	}
-	return false
+}
+
+func decodeCrypto(in *inst, raw uint32) bool {
+	in.rd, in.rn, in.rm = uint8(raw&31), uint8((raw>>5)&31), uint8((raw>>16)&31)
+	var op CryptoOp
+	switch raw & 0xfffffc00 {
+	case 0x4e284800: // Vd.16B, Vn.16B
+		op = AESE
+	case 0x4e285800:
+		op = AESD
+	case 0x4e286800:
+		op = AESMC
+	case 0x4e287800:
+		op = AESIMC
+	case 0x5e280800: // Sd, Sn
+		op = SHA1H
+	case 0x5e281800: // Vd.4S, Vn.4S
+		op = SHA1SU1
+	case 0x5e282800:
+		op = SHA256SU0
+	default:
+		op = CryptoOp(raw >> 12 & 7)
+		if raw&0xffe08c00 != 0x5e000000 || op > SHA256SU1 {
+			return false
+		}
+	}
+	in.imm = uint64(op)
+	in.fn = opCrypto
+	return true
+}
+
+func opCrypto(c *CPU, i *inst) {
+	c.V[i.rd] = Crypto(CryptoOp(i.imm), c.V[i.rd], c.V[i.rn], c.V[i.rm])
+	c.PC += 4
 }
 
 func vecBytes(v Vec) [16]byte {
@@ -152,34 +180,32 @@ func gfMul(a, b byte) byte {
 	return p
 }
 
-func opAese(c *CPU, i *inst) {
-	d, n := vecBytes(c.V[i.rd]), vecBytes(c.V[i.rn])
-	for k := range d {
-		d[k] ^= n[k]
+func aese(vd, vn Vec) Vec {
+	x, y := vecBytes(vd), vecBytes(vn)
+	for k := range x {
+		x[k] ^= y[k]
 	}
 	var out [16]byte
 	for k, src := range aesShiftRows {
-		out[k] = aesSBox[d[src]]
+		out[k] = aesSBox[x[src]]
 	}
-	c.V[i.rd] = bytesVec(out)
-	c.PC += 4
+	return bytesVec(out)
 }
 
-func opAesd(c *CPU, i *inst) {
-	d, n := vecBytes(c.V[i.rd]), vecBytes(c.V[i.rn])
-	for k := range d {
-		d[k] ^= n[k]
+func aesd(vd, vn Vec) Vec {
+	x, y := vecBytes(vd), vecBytes(vn)
+	for k := range x {
+		x[k] ^= y[k]
 	}
 	var out [16]byte
 	for k, src := range aesInvShiftRows {
-		out[k] = aesInvSBox[d[src]]
+		out[k] = aesInvSBox[x[src]]
 	}
-	c.V[i.rd] = bytesVec(out)
-	c.PC += 4
+	return bytesVec(out)
 }
 
-func opAesmc(c *CPU, i *inst) {
-	in := vecBytes(c.V[i.rn])
+func aesmc(vn Vec) Vec {
+	in := vecBytes(vn)
 	var out [16]byte
 	for col := 0; col < 16; col += 4 {
 		s0, s1, s2, s3 := in[col], in[col+1], in[col+2], in[col+3]
@@ -189,12 +215,11 @@ func opAesmc(c *CPU, i *inst) {
 		out[col+2] = s0 ^ s1 ^ x2 ^ x3 ^ s3
 		out[col+3] = x0 ^ s0 ^ s1 ^ s2 ^ x3
 	}
-	c.V[i.rd] = bytesVec(out)
-	c.PC += 4
+	return bytesVec(out)
 }
 
-func opAesimc(c *CPU, i *inst) {
-	in := vecBytes(c.V[i.rn])
+func aesimc(vn Vec) Vec {
+	in := vecBytes(vn)
 	var out [16]byte
 	for col := 0; col < 16; col += 4 {
 		s0, s1, s2, s3 := in[col], in[col+1], in[col+2], in[col+3]
@@ -203,52 +228,48 @@ func opAesimc(c *CPU, i *inst) {
 		out[col+2] = gfMul(s0, 0x0d) ^ gfMul(s1, 0x09) ^ gfMul(s2, 0x0e) ^ gfMul(s3, 0x0b)
 		out[col+3] = gfMul(s0, 0x0b) ^ gfMul(s1, 0x0d) ^ gfMul(s2, 0x09) ^ gfMul(s3, 0x0e)
 	}
-	c.V[i.rd] = bytesVec(out)
-	c.PC += 4
+	return bytesVec(out)
 }
 
-func opSha1h(c *CPU, i *inst) {
-	c.V[i.rd] = Vec{uint64(bits.RotateLeft32(uint32(c.V[i.rn][0]), 30)), 0}
-	c.PC += 4
+func sha1h(vn Vec) Vec {
+	return Vec{uint64(bits.RotateLeft32(uint32(vn[0]), 30)), 0}
 }
 
-func opSha1su1(c *CPU, i *inst) {
-	d, n := vecWords(c.V[i.rd]), vecWords(c.V[i.rn])
+func sha1su1(vd, vn Vec) Vec {
+	d, n := vecWords(vd), vecWords(vn)
 	t0 := d[0] ^ n[1]
 	t1 := d[1] ^ n[2]
 	t2 := d[2] ^ n[3]
 	t3 := d[3]
-	c.V[i.rd] = wordsVec([4]uint32{
+	return wordsVec([4]uint32{
 		bits.RotateLeft32(t0, 1),
 		bits.RotateLeft32(t1, 1),
 		bits.RotateLeft32(t2, 1),
 		bits.RotateLeft32(t3, 1) ^ bits.RotateLeft32(t0, 2),
 	})
-	c.PC += 4
 }
 
-func opSha1su0(c *CPU, i *inst) {
-	d, n, m := vecWords(c.V[i.rd]), vecWords(c.V[i.rn]), vecWords(c.V[i.rm])
+func sha1su0(vd, vn, vm Vec) Vec {
+	d, n, m := vecWords(vd), vecWords(vn), vecWords(vm)
 	t := [4]uint32{d[2], d[3], n[0], n[1]}
-	c.V[i.rd] = wordsVec([4]uint32{
+	return wordsVec([4]uint32{
 		t[0] ^ d[0] ^ m[0],
 		t[1] ^ d[1] ^ m[1],
 		t[2] ^ d[2] ^ m[2],
 		t[3] ^ d[3] ^ m[3],
 	})
-	c.PC += 4
 }
 
-func opSha1Hash(c *CPU, i *inst) {
-	x := vecWords(c.V[i.rd])
-	y := uint32(c.V[i.rn][0])
-	w := vecWords(c.V[i.rm])
+func sha1Hash(op CryptoOp, vd, vn, vm Vec) Vec {
+	x := vecWords(vd)
+	y := uint32(vn[0])
+	w := vecWords(vm)
 	for e := 0; e < 4; e++ {
 		var t uint32
-		switch i.imm {
-		case 0: // SHA1C: choose
+		switch op {
+		case SHA1C: // choose
 			t = ((x[2] ^ x[3]) & x[1]) ^ x[3]
-		case 1: // SHA1P: parity
+		case SHA1P: // parity
 			t = x[1] ^ x[2] ^ x[3]
 		default: // SHA1M: majority
 			t = (x[1] & x[2]) | ((x[1] | x[2]) & x[3])
@@ -257,12 +278,11 @@ func opSha1Hash(c *CPU, i *inst) {
 		x[1] = bits.RotateLeft32(x[1], 30)
 		y, x[0], x[1], x[2], x[3] = x[3], y, x[0], x[1], x[2]
 	}
-	c.V[i.rd] = wordsVec(x)
-	c.PC += 4
+	return wordsVec(x)
 }
 
-func opSha256su0(c *CPU, i *inst) {
-	d, n := vecWords(c.V[i.rd]), vecWords(c.V[i.rn])
+func sha256su0(vd, vn Vec) Vec {
+	d, n := vecWords(vd), vecWords(vn)
 	t := [4]uint32{d[1], d[2], d[3], n[0]}
 	var out [4]uint32
 	for e := 0; e < 4; e++ {
@@ -270,12 +290,11 @@ func opSha256su0(c *CPU, i *inst) {
 		s0 := bits.RotateLeft32(v, -7) ^ bits.RotateLeft32(v, -18) ^ (v >> 3)
 		out[e] = s0 + d[e]
 	}
-	c.V[i.rd] = wordsVec(out)
-	c.PC += 4
+	return wordsVec(out)
 }
 
-func opSha256su1(c *CPU, i *inst) {
-	d, n, m := vecWords(c.V[i.rd]), vecWords(c.V[i.rn]), vecWords(c.V[i.rm])
+func sha256su1(vd, vn, vm Vec) Vec {
+	d, n, m := vecWords(vd), vecWords(vn), vecWords(vm)
 	t0 := [4]uint32{n[1], n[2], n[3], m[0]}
 	var out [4]uint32
 	for e := 0; e < 2; e++ {
@@ -288,19 +307,17 @@ func opSha256su1(c *CPU, i *inst) {
 		s1 := bits.RotateLeft32(v, -17) ^ bits.RotateLeft32(v, -19) ^ (v >> 10)
 		out[e] = d[e] + t0[e] + s1
 	}
-	c.V[i.rd] = wordsVec(out)
-	c.PC += 4
+	return wordsVec(out)
 }
 
-func opSha256Hash(c *CPU, i *inst) {
-	part1 := i.imm == 4 // 4 = SHA256H, 5 = SHA256H2
+func sha256Hash(first bool, vd, vn, vm Vec) Vec {
 	var x, y [4]uint32
-	if part1 {
-		x, y = vecWords(c.V[i.rd]), vecWords(c.V[i.rn])
+	if first {
+		x, y = vecWords(vd), vecWords(vn)
 	} else {
-		x, y = vecWords(c.V[i.rn]), vecWords(c.V[i.rd])
+		x, y = vecWords(vn), vecWords(vd)
 	}
-	w := vecWords(c.V[i.rm])
+	w := vecWords(vm)
 	for e := 0; e < 4; e++ {
 		chs := (y[0] & y[1]) ^ (^y[0] & y[2])
 		maj := (x[0] & x[1]) | ((x[0] | x[1]) & x[2])
@@ -312,17 +329,15 @@ func opSha256Hash(c *CPU, i *inst) {
 		x[0], x[1], x[2], x[3] = nx0, x[0], x[1], x[2]
 		y[0], y[1], y[2], y[3] = ny0, y[0], y[1], y[2]
 	}
-	if part1 {
-		c.V[i.rd] = wordsVec(x)
-	} else {
-		c.V[i.rd] = wordsVec(y)
+	if first {
+		return wordsVec(x)
 	}
-	c.PC += 4
+	return wordsVec(y)
 }
 
-// polyMul64 performs a 64x64 -> 128 carry-less polynomial multiplication over GF(2),
+// PolyMul64 performs a 64x64 -> 128 carry-less polynomial multiplication over GF(2),
 // backing PMULL / PMULL2 Vd.1Q, Vn.1D/2D, Vm.1D/2D (FEAT_PMULL, used by AES-GCM GHASH).
-func polyMul64(a, b uint64) Vec {
+func PolyMul64(a, b uint64) Vec {
 	var lo, hi uint64
 	for k := uint(0); k < 64; k++ {
 		if (b>>k)&1 != 0 {
@@ -337,7 +352,7 @@ func polyMul64(a, b uint64) Vec {
 
 func opSimdPmull64(c *CPU, i *inst) {
 	lane := i.sh // 0 for PMULL (1D), 1 for PMULL2 (2D)
-	c.V[i.rd] = polyMul64(c.V[i.rn][lane], c.V[i.rm][lane])
+	c.V[i.rd] = PolyMul64(c.V[i.rn][lane], c.V[i.rm][lane])
 	c.PC += 4
 }
 

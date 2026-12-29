@@ -1,6 +1,7 @@
-// Package arm32 is a pure-Go ARMv7-A user-mode CPU: ARM and Thumb-2 with VFPv4,
-// for 32-bit Android libraries. It is the sibling of package arm64 and works the
-// same way, a page of decoded instructions at a time, over the same Memory.
+// Package arm32 is a pure-Go user-mode CPU for 32-bit Android libraries: ARM and
+// Thumb-2 with VFPv4 and NEON, of ARMv7-A and what ARMv8-A added to it. It is the
+// sibling of package arm64 and works the same way, a page of decoded instructions at a
+// time, over the same Memory.
 //
 // Where the architecture leaves a result undefined, it does whatever is simplest.
 // What it must do is checked against package ref, recorded outside it.
@@ -194,7 +195,7 @@ func (c *CPU) AddCodeHook(begin, end uint64, fn func(addr uint64, size uint32)) 
 }
 
 // AddInterruptHook calls fn for SVC (arm64.ExcpSWI, PC past it) and BKPT
-// (arm64.ExcpBKPT, PC on it).
+// and HLT (arm64.ExcpBKPT and ExcpHLT, PC on it).
 func (c *CPU) AddInterruptHook(fn func(intno uint32)) func() {
 	h := &intrHook{fn}
 	c.intrHooks = append(c.intrHooks, h)

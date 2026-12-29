@@ -20,6 +20,8 @@ const (
 	fACGT
 	fRECPS
 	fRSQRTS
+	fMAXNM
+	fMINNM
 
 	fCGT // with zero, in opNeonFP1
 	fCGE
@@ -34,6 +36,8 @@ const (
 	fRSQRTEU
 	fFROMINT // imm: fraction bits
 	fTOINT
+	fRINT   // imm: the rounding; typ: whether it is an exception to change the number
+	fTOINTM // imm: the rounding
 )
 
 func standard() fpu { return fpu{fz: true, dn: true} }
@@ -77,6 +81,8 @@ func decodeNEON3FP(in *inst, raw uint32) handler {
 		in.imm2, pair = fMAX+high, true
 	case 31:
 		in.imm2 = fRECPS + high
+	case 31 | 32:
+		in.imm2 = fMAXNM + high
 	default:
 		return nil
 	}
@@ -129,7 +135,9 @@ func (c *CPU) lane32(p *fpu, op uint32, a, b, d uint64) uint64 {
 	case fABD:
 		return p.sub(a, b, single) &^ sign32
 	case fMAX, fMIN:
-		return p.extreme(a, b, op == fMAX)
+		return p.extreme(a, b, op == fMAX, single)
+	case fMAXNM, fMINNM:
+		return p.extremeNum(a, b, op == fMAXNM, single)
 	case fCEQ:
 		return ones(p.compare(a, b, false, single)&flagZ != 0)
 	case fCGE:
@@ -169,22 +177,22 @@ func (p *fpu) atLeast(a, b uint64, more bool) bool {
 	return flags&flagC != 0 && !(more && flags&flagZ != 0)
 }
 
-func (p *fpu) extreme(a, b uint64, largest bool) uint64 {
-	x, y := p.unpack(a, single), p.unpack(b, single)
+func (p *fpu) extreme(a, b uint64, largest bool, f format) uint64 {
+	x, y := p.unpack(a, f), p.unpack(b, f)
 	if x.kind >= isNaN || y.kind >= isNaN {
-		return p.nan(single, x, y)
+		return p.nan(f, x, y)
 	}
 	value := func(n number) uint64 { // flushed
 		if n.kind == isZero {
-			return n.raw & sign32
+			return n.raw & f.sign()
 		}
 		return n.raw
 	}
 	a, b = value(x), value(y)
 	// As integers these go up with the numbers, -0 being just below 0.
 	key := func(v uint64) int64 {
-		if v&sign32 != 0 {
-			return -int64(v&notASign32) - 1
+		if v&f.sign() != 0 {
+			return -int64(v&^f.sign()) - 1
 		}
 		return int64(v)
 	}
@@ -257,6 +265,10 @@ func (c *CPU) unary32(p *fpu, i *inst, a uint64) uint64 {
 		return p.fromInt(extend(a, 32, i.typ), int(i.imm), toNearest, single)
 	case fTOINT:
 		return p.toInt(a, int(i.imm), 32, i.typ != 0, toZero, single)
+	case fRINT:
+		return p.roundInt(a, i.imm, i.typ != 0, single)
+	case fTOINTM:
+		return p.toInt(a, 0, 32, i.typ != 0, i.imm, single)
 	}
 	return c.lane32(p, i.imm2, a, 0, 0)
 }
@@ -322,7 +334,7 @@ func opNeonToHalf(c *CPU, i *inst) {
 	var r uint64
 	for k := range uint8(4) {
 		v := c.D[(i.rm+k/2)&31] >> (k % 2 * 32) & allOnes32
-		r |= uint64(p.toHalf(v, c.FPSCR&fpscrAHP != 0)) << (16 * k)
+		r |= uint64(p.toHalf(v, c.FPSCR&fpscrAHP != 0, single)) << (16 * k)
 	}
 	c.D[i.rd&31] = r
 	c.FPSCR |= p.exc
@@ -333,8 +345,8 @@ func opNeonFromHalf(c *CPU, i *inst) {
 	p := standard()
 	m := c.D[i.rm&31]
 	for k := range uint8(2) {
-		lo := p.fromHalf(uint16(m>>(32*k)), c.FPSCR&fpscrAHP != 0)
-		hi := p.fromHalf(uint16(m>>(32*k+16)), c.FPSCR&fpscrAHP != 0)
+		lo := p.fromHalf(uint16(m>>(32*k)), c.FPSCR&fpscrAHP != 0, single)
+		hi := p.fromHalf(uint16(m>>(32*k+16)), c.FPSCR&fpscrAHP != 0, single)
 		c.D[(i.rd+k)&31] = lo | hi<<32
 	}
 	c.FPSCR |= p.exc

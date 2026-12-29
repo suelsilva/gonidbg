@@ -147,9 +147,9 @@ func compile(table []pattern) []compiled {
 	return out
 }
 
-var tables = sync.OnceValue(func() (t struct{ arm, uncond, thumb16, thumb32, vfp, neon []compiled }) {
+var tables = sync.OnceValue(func() (t struct{ arm, uncond, thumb16, thumb32, vfp, vfp8, neon []compiled }) {
 	t.arm, t.uncond, t.thumb16, t.thumb32 = compile(armTable), compile(uncondTable), compile(thumb16Table), compile(thumb32Table)
-	t.vfp, t.neon = compile(vfpTable), compile(neonTable)
+	t.vfp, t.vfp8, t.neon = compile(vfpTable), compile(vfp8Table), compile(neonTable)
 	return t
 })
 
@@ -190,6 +190,8 @@ func (o *operands) text(size int) string {
 			return o.find(t.neon)
 		case raw>>26 == 0x3b:
 			return o.find(t.vfp)
+		case raw>>24 == 0xfe:
+			return o.find(t.vfp8)
 		}
 		return o.find(t.thumb32)
 	default:
@@ -199,6 +201,9 @@ func (o *operands) text(size int) string {
 		if raw>>28 == 15 {
 			if raw>>25 == 0x79 || raw&0xff100000 == 0xf4000000 {
 				return o.find(t.neon)
+			}
+			if raw>>24 == 0xfe {
+				return o.find(t.vfp8)
 			}
 			return o.find(t.uncond)
 		}
@@ -540,11 +545,15 @@ func init() {
 		"fbits": func(o *operands) string {
 			return hexNumber(int64(16<<o.bits(7, 1)) - int64(o.raw&15<<1|o.raw>>5&1))
 		},
-		"half":  func(o *operands) string { return b2s(o.bit(16), "u", "s") + b2s(o.bit(7), "32", "16") },
-		"vmem":  (*operands).vfpAddress,
-		"vlist": (*operands).vfpList,
-		"vlane": (*operands).moveLane,
-		"dupz":  func(o *operands) string { return b2s(o.bit(22), "8", b2s(o.bit(5), "16", "32")) },
+		"rm":     func(o *operands) string { return string("anpm"[o.bits(16, 2)]) },
+		"nrm":    func(o *operands) string { return string("anpm"[o.bits(8, 2)]) },
+		"crcz":   func(o *operands) string { return string("bhw"[o.bits(21, 2)]) },
+		"t2crcz": func(o *operands) string { return string("bhw"[o.bits(4, 2)]) },
+		"half":   func(o *operands) string { return b2s(o.bit(16), "u", "s") + b2s(o.bit(7), "32", "16") },
+		"vmem":   (*operands).vfpAddress,
+		"vlist":  (*operands).vfpList,
+		"vlane":  (*operands).moveLane,
+		"dupz":   func(o *operands) string { return b2s(o.bit(22), "8", b2s(o.bit(5), "16", "32")) },
 		"dupd": func(o *operands) string {
 			return b2s(o.bit(21), "q", "d") + strconv.Itoa(int(dReg(o.raw, 16, 7))>>b2u(o.bit(21)))
 		},

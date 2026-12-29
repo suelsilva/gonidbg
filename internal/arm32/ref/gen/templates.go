@@ -12,10 +12,11 @@ package main
 //
 // Not here because the translator that made the current file does not know them:
 // strt, strbt, strht in Thumb, fldmiax, fstmiax and the half-precision vcvt.
-// Nor NEON's vfma and vfms, which it rounds twice.
+// Nor NEON's vfma and vfms, which it rounds twice; nor what ARMv8 has besides lda and stl.
 type group struct {
 	class string // the inputs to use, one letter each (see ref.Input)
 	lines string
+	v8    bool // they came with ARMv8
 }
 
 const shift = `<|, lsl #<1..31>|, lsr #<1..32>|, asr #<1..32>|, ror #<1..31>|, rrx>`
@@ -97,7 +98,7 @@ msr apsr_<nzcvq|g|nzcvqg>, $a
 msr apsr_nzcvq, #<0|0xf0000000|0x20000000>
 <nop|yield|dmb ish|dsb sy|isb|dmb ishst|clrex>
 <nop.w|pld [r8, #16]|pli [r8]>
-`},
+`, false},
 	// Conditions and jumps.
 	{"i", `
 cmp $a, $b; add$? $c, $d, #1
@@ -134,7 +135,7 @@ mov r0, #<0..2>; tbh [pc, r0, lsl #1]; 1: .short (2f-1b)/2, (3f-1b)/2, (4f-1b)/2
 adr r0, 1f; mov r1, #1; bx r0; mov r1, #2; .balign 4; 1: .if THUMB; .arm; mov r2, pc; add r3, pc, #1; bx r3; .thumb; .endif; nop
 .if THUMB; bx pc; nop; .arm; add r0, r1, r2, lsl #3; blx 1f; .thumb; .balign 4; 1: mov r3, lr; .endif; nop
 .if THUMB==0; blx 1f; b 2f; .thumb; .balign 4; 1: adds r0, r1, r2; bx lr; .balign 4; .arm; 2:; .endif; nop
-`},
+`, false},
 	// Memory.
 	{"i", `
 <ldr|ldrb|ldrh|ldrsb|ldrsh|str|strb|strh>$? $a, [r8<|, #<0..255>|, #-<1..255>>]
@@ -178,7 +179,7 @@ ldrex $A, [r8]; clrex; strex $B, $C, [r8]
 <ldrexb $A, [r8]; strexb|ldrexh $A, [r8]; strexh> $B, $C, [r8]
 ldrexd r0, r1, [r8]; strexd r4, r2, r3, [r8]
 swp $A, $B, [r8]
-`},
+`, false},
 	// VFP: loads, stores and moves.
 	{"id", `
 <vldr|vstr> $s0, [r8, #<0|4|1020|-4|-1020>]
@@ -201,7 +202,7 @@ vmov.16 $d0[<0..3>], $a
 vmrs $a, fpscr
 movw r1, #0x9f; movt r1, #0xf7c0; and r0, r0, r1; vmsr fpscr, r0; vmrs $b, fpscr
 vmrs apsr_nzcv, fpscr
-`},
+`, false},
 	// VFP arithmetic. What only moves bits goes with 'i', where a NaN has to come
 	// out as it was; what the translator rounds its own way, with 'S' and 'D'.
 	{"iS", `
@@ -216,8 +217,8 @@ vcvt.f32.<s|u>32 $s0, $s0, #<1..32>
 vcvt.f32.<s|u>16 $s0, $s0, #<1..16>
 vcvt.f64.<s|u>32 $d0, $d0, #<1..32>
 vcvt.f64.<s|u>16 $d0, $d0, #<1..16>
-`},
-	{"DD", `v<fma|fms|fnma|fnms>.f64 $d0, $d1, $d2`},
+`, false},
+	{"DD", `v<fma|fms|fnma|fnms>.f64 $d0, $d1, $d2`, false},
 	{"ss", `
 v<add|sub|mul|div|nmul>$?.f32 $s0, $s1, $s2
 v<mla|mls|nmla|nmls|fma|fms|fnma|fnms>.f32 $s0, $s1, $s2
@@ -229,7 +230,7 @@ vcvt<|r>.<s|u>32.f32 $s0, $s1
 vcvt.f32.s32 $s0, $s1
 vcvt.<s|u>32.f32 $s0, $s0, #<1..32>
 vcvt.<s|u>16.f32 $s0, $s0, #<1..16>
-`},
+`, false},
 	{"dd", `
 v<add|sub|mul|div|nmul>$?.f64 $d0, $d1, $d2
 v<mla|mls|nmla|nmls>.f64 $d0, $d1, $d2
@@ -238,8 +239,8 @@ v<cmp|cmpe>.f64 $d0, <$d1|#0>
 vcvt.f32.f64 $s0, $d0
 vcvt<|r>.<s|u>32.f64 $s0, $d0
 vcvt.<s|u>32.f64 $d0, $d0, #<1..32>
-`},
-	{"i", `vcvt.f64.<s|u>32 $d0, $s0`},
+`, false},
+	{"i", `vcvt.f64.<s|u>32 $d0, $s0`, false},
 	// NEON integers.
 	{"ii", `
 v<add|sub|ceq|tst>.i<8|16|32> <$d0, $d1, $d2|$q0, $q1, $q2>
@@ -296,7 +297,7 @@ v<shrn|rshrn>.i<16 $d0, $q1, #<1..8>|32 $d0, $q1, #<1..16>|64 $d0, $q1, #<1..32>
 v<qshrn|qrshrn>.<s|u><16 $d0, $q1, #<1..8>|32 $d0, $q1, #<1..16>|64 $d0, $q1, #<1..32>>
 v<qshrun|qrshrun>.s<16 $d0, $q1, #<1..8>|32 $d0, $q1, #<1..16>|64 $d0, $q1, #<1..32>>
 v<recpe|rsqrte>.u32 <$d0, $d1|$q0, $q1>
-`},
+`, false},
 	// NEON loads and stores.
 	{"i", `
 <vld1|vst1>.<8|16|32|64> {<d0|d0, d1|d3-d5|d16-d19>}, [r8]<|!|, r9>
@@ -312,7 +313,7 @@ vld2.<8|16|32> {<d0[], d1[]|d0[], d2[]>}, [r8]<|!|, r9>
 vld3.<8|16|32> {<d0[], d1[], d2[]|d0[], d2[], d4[]>}, [r8]<|!|, r9>
 vld4.<8|16|32> {<d0[], d1[], d2[], d3[]|d0[], d2[], d4[], d6[]>}, [r8]<|!|, r9>
 add r8, r8, #<1|2|3>; <vld1|vst1>.<8|16|32|64> {d0, d1}, [r8]!
-`},
+`, false},
 	// NEON floating point.
 	{"nn", `
 v<add|sub|mul|mla|mls>.f32 <$d0, $d1, $d2|$q0, $q1, $q2>
@@ -325,9 +326,20 @@ v<recpe|rsqrte>.f32 <$d0, $d1|$q0, $q1>
 v<recps|rsqrts>.f32 <$d0, $d1, $d2|$q0, $q1, $q2>
 vcvt.<s|u>32.f32 <$d0, $d1|$q0, $q1>
 vcvt.<s|u>32.f32 <$d0, $d1|$q0, $q1>, #<1..32>
-`},
+`, false},
 	{"i", `
 vcvt.f32.<s|u>32 <$d0, $d1|$q0, $q1>
 vcvt.f32.<s|u>32 <$d0, $d1|$q0, $q1>, #<1..32>
-`},
+`, false},
+	{"i", `
+lda<|b|h>$? $a, [r8]
+stl<|b|h>$? $a, [r8]
+ldaex<|b|h>$? $a, [r8]
+ldaexd r4, r5, [r8]
+ldaex $A, [r8]; add $A, $A, #1; stlex $B, $A, [r8]
+ldaexb $A, [r8]; add $A, $A, #1; stlexb $B, $A, [r8]
+ldaexh $A, [r8]; add $A, $A, #1; stlexh $B, $A, [r8]
+ldaexd r4, r5, [r8]; stlexd $A, r6, r7, [r8]
+stlex<|b|h> $A, $B, [r8]
+`, true},
 }

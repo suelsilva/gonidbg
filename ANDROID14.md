@@ -1,6 +1,6 @@
 # Plan: a newer Android (14, API level 34)
 
-Status: **stages 1 to 3 of 8 are done, and most of 4.** Same rules as the rest of the fork: Go only,
+Status: **stages 1 to 3 and 7 of 8 are done, and most of 4.** Same rules as the rest of the fork: Go only,
 `interp` engine, no cgo, no JVM, no other module. Both versions are kept, side by side.
 Android 6 stays the default until this one passes the same tests.
 
@@ -72,10 +72,15 @@ exists of 14.
    `/proc/self/maps` and `dladdr`, `dlopen` with namespaces (what Android 7 and later
    refuse to an application), `/dev/__properties__` as a directory, and what changed in
    the Java library: PSS, OAEP's mask, plain `"RSA"`, exceptions.
-7. **ARMv8 instructions in 32-bit code.** Android 14's 32-bit libraries are built for
+7. **ARMv8 instructions in 32-bit code: done.** `internal/arm32/armv8.go`. Android 14's 32-bit libraries are built for
    them and Android 6's were not. libc++ does not start without loads and stores with
    acquire and release, and libm rounds with `VRINT`. libcrypto and libz use AES, SHA
-   and CRC32 if the processor says it has them.
+   and CRC32 if the processor says it has them, which it now does (`AT_HWCAP2`), on
+   Android 6 too. Checked with LLVM (encodings and text); a translator of ARM code
+   (`lda` and `stl` in 32 bits, the others through the same C program built for 64,
+   where only the maximum of +0 and -0 was other: it goes by PC rules there, and this by
+   the manual's); Go (AES, SHA, rounding, the real libcrypto, libz, libm and a TLS 1.3
+   connection of Android 14); and random C++ programs, against a PC.
 8. **Audit.** The tests of the repository on Android 14 too: they already run, and what
    fails is what the stages above have left, and checks that say "23". Android 14's
    `iconv` answers one of them otherwise than `libcompat.so` does, which is then wrong.

@@ -30,6 +30,12 @@ const (
 	vCVTY // from it
 	vCVTH // from half precision, in the half amt says
 	vCVTG // to it
+
+	vSEL // typ: the condition for rn
+	vMAXNM
+	vMINNM
+	vRINT // amt: the rounding; typ: rintAsFPSCR, rintExact
+	vCVTM // as vCVTI, with the rounding in amt
 )
 
 func (c *CPU) s(n uint8) uint64 { return uint64(uint32(c.D[n>>1&31] >> (n & 1 * 32))) }
@@ -139,13 +145,13 @@ func decodeVFPOther(in *inst, raw uint32, dbl bool) handler {
 	case 1:
 		in.imm2 = vNEG + top
 	case 2, 3:
-		// The half-precision side is an S register, whatever the other is. In
-		// ARMv7 the other is single.
-		if dbl {
-			return nil
-		}
+		// The half-precision side is an S register, whatever the other is.
 		in.amt = uint8(top)
-		in.imm2 = vCVTH + opc2&1
+		if in.imm2 = vCVTH + opc2&1; opc2 == 2 {
+			in.rm = sReg(raw, 0, 5)
+		} else {
+			in.rd = sReg(raw, 12, 22)
+		}
 	case 4:
 		in.imm2, in.amt = vCMP, uint8(top)
 	case 5:
@@ -153,9 +159,12 @@ func decodeVFPOther(in *inst, raw uint32, dbl bool) handler {
 			return nil
 		}
 		in.imm2, in.amt = vCMPZ, uint8(top)
+	case 6: // VRINTR, VRINTZ
+		in.imm2, in.amt, in.typ = vRINT, toZero, uint8(top^1)*rintAsFPSCR
 	case 7:
 		if top == 0 {
-			return nil
+			in.imm2, in.typ = vRINT, rintAsFPSCR|rintExact
+			break
 		}
 		in.imm2 = vCVTF
 		in.rd = vReg(raw, 12, 22, !dbl)
@@ -287,11 +296,25 @@ func opVFP(c *CPU, i *inst) {
 		}
 		r = p.fromInt(v, int(i.imm), toNearest, f)
 	case vCVTH:
-		r = p.fromHalf(uint16(b>>(16*i.amt)), c.FPSCR&fpscrAHP != 0)
+		r = p.fromHalf(uint16(c.s(i.rm)>>(16*i.amt)), c.FPSCR&fpscrAHP != 0, f)
 	case vCVTG:
-		h := uint64(p.toHalf(b, c.FPSCR&fpscrAHP != 0))
+		h := uint64(p.toHalf(b, c.FPSCR&fpscrAHP != 0, f))
 		at := 16 * i.amt
-		r = c.s(i.rd)&^(0xffff<<at) | h<<at
+		r, f = c.s(i.rd)&^(0xffff<<at)|h<<at, single
+	case vSEL:
+		if r = b; condTab[i.typ&15]>>(c.NZCV>>28)&1 != 0 {
+			r = a
+		}
+	case vMAXNM, vMINNM:
+		r = p.extremeNum(a, b, op == vMAXNM, f)
+	case vRINT:
+		mode := uint32(i.amt)
+		if i.typ&rintAsFPSCR != 0 {
+			mode = p.mode
+		}
+		r = p.roundInt(b, mode, i.typ&rintExact != 0, f)
+	case vCVTM:
+		r, f = p.toInt(b, 0, 32, i.typ != 0, uint32(i.amt), f), single
 	}
 	c.setVreg(i.rd, r, f)
 	c.FPSCR |= p.exc
@@ -300,19 +323,19 @@ func opVFP(c *CPU, i *inst) {
 
 // Half precision. ARM's alternative format has numbers where IEEE's has
 // infinities and NaNs.
-func (p *fpu) fromHalf(v uint16, alt bool) uint64 {
+func (p *fpu) fromHalf(v uint16, alt bool, to format) uint64 {
 	if alt && v>>10&31 == 31 {
 		n := number{neg: v>>15 != 0, exp: 16 - 63, sig: uint64(v&0x3ff|0x400) << 53}
-		return p.round(n.neg, n.exp, n.sig, 0, single)
+		return p.round(n.neg, n.exp, n.sig, 0, to)
 	}
-	return p.convert(uint64(v), half, single)
+	return p.convert(uint64(v), half, to)
 }
 
-func (p *fpu) toHalf(v uint64, alt bool) uint16 {
+func (p *fpu) toHalf(v uint64, alt bool, from format) uint16 {
 	if !alt {
-		return uint16(p.convert(v, single, half))
+		return uint16(p.convert(v, from, half))
 	}
-	x := p.unpack(v, single)
+	x := p.unpack(v, from)
 	switch x.kind {
 	case isNaN, isSNaN:
 		p.exc |= excIO

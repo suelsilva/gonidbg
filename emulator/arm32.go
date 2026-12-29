@@ -15,16 +15,20 @@ import (
 
 var arm32ABI = &abi{
 	name: "armeabi-v7a", machine: elf.EM_ARM, ptr: 4, lib: "lib", appLib: "arm",
-	platform: "v8l", hwcap: arm32HWCap, phent: 32,
+	platform: "v8l", hwcap: arm32HWCap, hwcap2: arm32HWCap2, phent: 32,
 	regArgs: 4, slot: 4,
 	stub: [8]byte{0x00, 0x00, 0x00, 0xef, 0x1e, 0xff, 0x2f, 0xe1}, // svc #0 ; bx lr
 }
 
 // arm32CPUFeatures is what a 64-bit kernel tells a 32-bit process.
-const arm32CPUFeatures = "half thumb fastmult vfp edsp neon vfpv3 tls vfpv4 idiva idivt vfpd32 lpae evtstrm"
+const arm32CPUFeatures = "half thumb fastmult vfp edsp neon vfpv3 tls vfpv4 idiva idivt vfpd32 lpae evtstrm" +
+	" aes pmull sha1 sha2 crc32"
 
-// arm32HWCap is the same as bits.
+// arm32HWCap is the same as bits, but for the last five words.
 const arm32HWCap = 1<<1 | 1<<2 | 1<<4 | 1<<6 | 1<<7 | 1<<12 | 1<<13 | 1<<15 | 1<<16 | 1<<17 | 1<<18 | 1<<19 | 1<<20 | 1<<21
+
+// arm32HWCap2 is those five.
+const arm32HWCap2 = 0x1f
 
 // thumbTrap is abi.stub for Thumb functions.
 var thumbTrap = []byte{0x00, 0xdf, 0x70, 0x47} // svc #0 ; bx lr

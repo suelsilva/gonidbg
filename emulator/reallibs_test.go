@@ -27,6 +27,7 @@ import (
 	"math/big"
 	mrand "math/rand"
 	"net"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -40,10 +41,15 @@ type guestLib struct {
 	t *testing.T
 }
 
-func bootReal(t *testing.T, a *abi) guestLib {
-	e := bootWith(t, "interp", func(c *Config) { c.SOPath, c.ABI = "", a.name })
+func bootReal(t *testing.T, a *abi, cfg Config) guestLib {
+	e := bootWith(t, "interp", func(c *Config) {
+		c.SOPath, c.ABI = "", a.name
+		if cfg.API != 0 {
+			c.API, c.AssetRoot = cfg.API, cfg.AssetRoot
+		}
+	})
 	for _, name := range []string{"libz.so", "libm.so", "libcrypto.so", "libssl.so"} {
-		if _, err := e.LoadLibrary("../assets/android/sdk23/" + a.lib + "/" + name); err != nil {
+		if _, err := e.LoadLibrary(filepath.Join(e.sysLibDir(), name)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -95,7 +101,12 @@ func onRealLibs(t *testing.T, fn func(g guestLib)) {
 	for _, a := range []*abi{arm64ABI, arm32ABI} {
 		t.Run(a.name, func(t *testing.T) {
 			t.Parallel()
-			fn(bootReal(t, a))
+			fn(bootReal(t, a, Config{}))
+		})
+		t.Run(a.name+" on Android 14", func(t *testing.T) {
+			cfg := android14(t, a)
+			t.Parallel()
+			fn(bootReal(t, a, cfg))
 		})
 	}
 }
@@ -128,8 +139,14 @@ func TestRealHashes(t *testing.T) {
 func TestRealCiphers(t *testing.T) {
 	onRealLibs(t, func(g guestLib) {
 		t := g.t
-		if g.abi.ptr == 4 && g.call("CRYPTO_is_NEON_capable") != 1 {
-			t.Error("it does not use its NEON code")
+		if g.abi.ptr == 4 { // that it uses the instructions there are for it
+			if g.android.api == 23 {
+				if g.call("CRYPTO_is_NEON_capable") != 1 {
+					t.Error("it does not use its NEON code")
+				}
+			} else if caps, _ := g.ReadU32(g.call("OPENSSL_get_armcap_pointer_for_test")); caps != 0x3d { // NEON, AES, SHA1, SHA256, PMULL
+				t.Errorf("it uses the instructions %#x", caps)
+			}
 		}
 		ctx, out, size := g.Malloc(1024), g.Malloc(8192), g.Malloc(8)
 		run := func(name string, key, iv, in []byte, enc int) []byte {
@@ -457,7 +474,7 @@ func TestRealTLS(t *testing.T) {
 		}
 		step("SSL_do_handshake")
 		version, _ := g.ReadCStr(g.call("SSL_get_version", ssl))
-		if version != "TLSv1.2" {
+		if want := map[int]string{23: "TLSv1.2", 34: "TLSv1.3"}[g.android.api]; version != want {
 			t.Errorf("speaks %s", version)
 		}
 		step("SSL_write", []byte("world"), 5)
