@@ -229,13 +229,14 @@ type Hook struct{ e *Emulator }
 // Emu returns the emulator, for memory access inside a hook callback.
 func (h *Hook) Emu() *Emulator { return h.e }
 
-// Arg returns integer argument / register Xi (0-based, X0..X7).
+// Arg returns integer argument / register Xi (0-based, X0..X7). In 32 bits it is
+// word i of the arguments: R0..R3 and then, at the start of a function, the stack. A
+// 64-bit argument takes two words, the first of them even.
 func (h *Hook) Arg(i int) uint64 {
 	if i < 0 || i > 7 {
 		return 0
 	}
-	v, _ := h.e.be.RegRead(emu.RegX0 + emu.Reg(i))
-	return v
+	return h.e.arg(h.e.be, i)
 }
 
 // Reg returns register Xi for any i in 0..30 (plus 31=SP, 32=PC, 33=NZCV).
@@ -274,8 +275,12 @@ func (h *Hook) SetReg(i int, v uint64) {
 }
 
 // SetArg sets register Xi (0..7) — e.g. to rewrite an argument from an inline hook.
+// In 32 bits it sets what Arg reads.
 func (h *Hook) SetArg(i int, v uint64) {
-	if i >= 0 && i <= 7 {
+	if n := h.e.abi.regArgs; i >= n && i <= 7 {
+		sp, _ := h.e.be.RegRead(emu.RegSP)
+		h.e.putPtr(sp+uint64(i-n)*h.e.abi.slot, v)
+	} else if i >= 0 && i <= 7 {
 		_ = h.e.be.RegWrite(emu.RegX0+emu.Reg(i), v)
 	}
 }
@@ -283,7 +288,8 @@ func (h *Hook) SetArg(i int, v uint64) {
 // FReg returns the raw bits of floating-point register Di (0-based, D0..D7): the
 // float and double arguments of a C function, numbered apart from the integer
 // ones, and in D0 its result. See math.Float64frombits; a float is the low 32
-// bits, for math.Float32frombits.
+// bits, for math.Float32frombits. In 32 bits those arguments are among the others,
+// in Arg.
 func (h *Hook) FReg(i int) uint64 {
 	if i < 0 || i > 7 {
 		return 0
@@ -407,6 +413,9 @@ func (e *Emulator) HookAddr(addr uint64, fn func(h *Hook)) (func(), error) {
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("HookAddr: inline hooks need an engine with per-instruction hooks (current %q); use Replace for entry hooks", e.engine)
 	}
+	if e.abi.isThumb(addr) { // the address of a function says how it is encoded
+		addr--
+	}
 	h, err := e.be.HookCode(addr, addr, func(b emu.Backend, a uint64, size uint32) {
 		fn(&Hook{e})
 	})
@@ -439,6 +448,9 @@ func lastOf(start, end uint64) uint64 {
 func (e *Emulator) HookRange(start, end uint64, fn func(h *Hook, addr uint64)) (func(), error) {
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("HookRange needs an engine with per-instruction hooks (current %q)", e.engine)
+	}
+	if e.abi.isThumb(start) && start < end {
+		start--
 	}
 	h, err := e.be.HookCode(start, lastOf(start, end), func(b emu.Backend, a uint64, size uint32) {
 		fn(&Hook{e}, a)
@@ -484,6 +496,9 @@ func (e *Emulator) HookMemWrite(start, end uint64, fn func(h *Hook, addr uint64,
 func (e *Emulator) Trace(start, end uint64) (func(), error) {
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("Trace needs an engine with per-instruction hooks (current %q)", e.engine)
+	}
+	if e.abi.ptr == 4 {
+		return nil, fmt.Errorf("Trace: %w", errNot32)
 	}
 	h, err := e.be.HookCode(start, lastOf(start, end), func(b emu.Backend, addr uint64, size uint32) {
 		if raw, ok := e.insnAt(addr); ok {

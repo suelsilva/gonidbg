@@ -43,12 +43,39 @@ func onEachEngine(t *testing.T, fn func(t *testing.T, e *Emulator)) {
 	}
 }
 
+// onEachCPU is onEachEngine for tests without machine code of their own: they also
+// run in a 32-bit process, with the same library:
+//
+//	armv7a-linux-androideabi23-clang -mthumb -shared -fPIC -nostdlib -fno-builtin -fno-stack-protector -O2 -s
+//	  -o testdata/native-arm32.so ../examples/native/native.c -lc
+func onEachCPU(t *testing.T, fn func(t *testing.T, e *Emulator)) {
+	t.Helper()
+	onEachEngine(t, fn)
+	t.Run(arm32ABI.name, func(t *testing.T) {
+		fn(t, bootWith(t, "interp", func(c *Config) { c.SOPath = "testdata/native-arm32.so" }))
+	})
+}
+
+// nativeLib is the library that onEachCPU's process runs.
+func nativeLib(t *testing.T, e *Emulator) []byte {
+	t.Helper()
+	path := "../examples/native/native.so"
+	if e.PointerSize() == 4 {
+		path = "testdata/native-arm32.so"
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 // A host callback that calls back into guest code must not disturb the outer
 // call. It used to leave PC on the return sentinel, so the outer call ended as
 // soon as the callback returned and reported whatever was in X0 with a nil
 // error.
 func TestNestedCallFromHostCallback(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		var nestedRet uint64
 		var nestedErr error
 		if err := e.ReplaceSymbol("uname", func(h *Hook) uint64 {
@@ -77,7 +104,7 @@ func TestNestedCallFromHostCallback(t *testing.T) {
 // freed dirty. bionic's jemalloc purges freed runs with madvise(MADV_DONTNEED)
 // and trusts the kernel to have zeroed them; madvise used to be a no-op.
 func TestCallocAfterFreeIsZero(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		mustCall := func(name string, args ...uint64) uint64 {
 			t.Helper()
 			r, err := e.CallSymbol(name, args...)
@@ -265,11 +292,7 @@ func TestJNIParamKinds(t *testing.T) {
 // memory is rewound, so a module left in the table had symbols pointing at
 // pages that no longer existed (interp) or kept its mutated data (unicorn).
 func TestRestoreForgetsModulesLoadedAfterSnapshot(t *testing.T) {
-	raw, err := os.ReadFile("../examples/native/native.so")
-	if err != nil {
-		t.Fatal(err)
-	}
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		snap, err := e.Snapshot()
 		if err != nil {
 			t.Fatal(err)
@@ -278,7 +301,7 @@ func TestRestoreForgetsModulesLoadedAfterSnapshot(t *testing.T) {
 		before := len(e.Modules())
 
 		for round := 0; round < 3; round++ {
-			m, err := e.LoadModuleBytes(raw, "libsecond.so")
+			m, err := e.LoadModuleBytes(nativeLib(t, e), "libsecond.so")
 			if err != nil {
 				t.Fatalf("round %d: load: %v", round, err)
 			}
@@ -307,7 +330,7 @@ func TestRestoreForgetsModulesLoadedAfterSnapshot(t *testing.T) {
 // above a lowered break stayed mapped, so the next growth failed on the
 // overlap and sbrk() returned -1 from then on.
 func TestBrkGrowsAfterShrinking(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		for _, inc := range []int64{0x3000, -0x2000, 0x2000, 0x8000} {
 			r, err := e.CallSymbol("sbrk", uint64(inc))
 			if err != nil {
@@ -324,15 +347,14 @@ func TestBrkGrowsAfterShrinking(t *testing.T) {
 // and run like the original; it used to load with no exports and no
 // relocations applied.
 func TestLoadLibraryWithoutSectionHeaders(t *testing.T) {
-	raw, err := os.ReadFile("../examples/native/native.so")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stripped := append([]byte(nil), raw...)
-	binary.LittleEndian.PutUint64(stripped[0x28:], 0) // e_shoff
-	binary.LittleEndian.PutUint16(stripped[0x3c:], 0) // e_shnum
-	binary.LittleEndian.PutUint16(stripped[0x3e:], 0) // e_shstrndx
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
+		stripped := nativeLib(t, e)
+		shoff, shnum := 0x28, 0x3c
+		if e.PointerSize() == 4 {
+			shoff, shnum = 0x20, 0x30
+		}
+		binary.LittleEndian.PutUint32(stripped[shoff:], 0)
+		binary.LittleEndian.PutUint32(stripped[shnum:], 0) // and e_shstrndx
 		m, err := e.LoadModuleBytes(stripped, "stripped.so")
 		if err != nil {
 			t.Fatal(err)
@@ -352,6 +374,13 @@ func TestLoadLibraryWithoutSectionHeaders(t *testing.T) {
 // spinForever is `b .`: a guest that never returns and makes no syscalls, so
 // nothing but an external stop ends it.
 const spinForever = 0x14000000
+
+func spinCode(e *Emulator) uint32 {
+	if e.PointerSize() == 4 {
+		return 0xeafffffe // the same in ARM code
+	}
+	return spinForever
+}
 
 // A guest call must be stoppable. There used to be no limit at all: a guest
 // loop without syscalls held its goroutine (and its Pool worker) forever.
@@ -386,8 +415,8 @@ func TestCallTimeoutStopsRunawayGuest(t *testing.T) {
 }
 
 func TestCallFuncContextCancel(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
-		spin := writeCode(t, e, spinForever)
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
+		spin := writeCode(t, e, spinCode(e))
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		defer cancel()
 		if _, err := e.CallFuncContext(ctx, spin); !errors.Is(err, context.DeadlineExceeded) {
@@ -485,7 +514,7 @@ func TestPoolCloseWakesBlockedAcquire(t *testing.T) {
 // callee's frames: every such failure used to lower the SP the next call
 // started from, until the stack ran out.
 func TestFailedCallRestoresSP(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		var entrySP []uint64
 		rm, err := e.HookSymbol("add", func(h *Hook) { entrySP = append(entrySP, h.SP()) })
 		if err != nil {
@@ -518,7 +547,7 @@ func TestFailedCallRestoresSP(t *testing.T) {
 // A C string that ends on the last bytes of a mapping must be readable even
 // though the page after it is unmapped.
 func TestReadCStrAtEndOfMapping(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		var page uint64
 		for i := 0; i < 64 && page == 0; i++ {
 			p := e.Malloc(0x1000)
@@ -553,7 +582,7 @@ func TestReadCStrAtEndOfMapping(t *testing.T) {
 // know about it, so a reservation that reached it failed and a guest could not
 // map more than 512 MiB in total.
 func TestLargeMmapGoesAroundFixedRegions(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		const length, mapPrivateAnon = 640 << 20, 0x22
 		r, err := e.CallSymbol("mmap", 0, length, 0 /* PROT_NONE */, mapPrivateAnon, ^uint64(0), 0)
 		if err != nil {
@@ -581,7 +610,7 @@ func TestLargeMmapGoesAroundFixedRegions(t *testing.T) {
 // that are mapped. The engines reject an unmap touching an unmapped page, so
 // the range used to leave the allocator table while staying mapped.
 func TestMunmapAcrossHole(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		const page, rw, mapPrivateAnon, mapFixed = 0x1000, 3, 0x22, 0x10
 		call := func(name string, args ...uint64) uint64 {
 			t.Helper()
@@ -629,7 +658,7 @@ func TestMunmapAcrossHole(t *testing.T) {
 // to get the first one's), and a finished, joined thread must give its stack
 // back (each used to keep 1 MiB of guest address space forever).
 func TestThreadHandlesAndStackRelease(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		const threads = 300
 		fib := mustSym(t, e, "fib")
 		slot := e.Malloc(16)
@@ -788,16 +817,16 @@ func TestStopReasonIsInTheError(t *testing.T) {
 // A system library opened with dlopen() is still a system library: it used to
 // be listed in /proc/self/maps under the application's own lib directory.
 func TestDlopenedSystemLibraryPath(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		h, err := e.CallSymbol("dlopen", e.WriteCStringAlloc("libz.so"), 2)
 		if err != nil || h == 0 {
 			t.Fatalf("dlopen(libz.so) = %#x, %v", h, err)
 		}
 		maps := e.formatMaps()
-		if !strings.Contains(maps, "/system/lib64/libz.so") {
-			t.Errorf("/proc/self/maps does not list /system/lib64/libz.so")
+		if want := "/system/" + e.abi.lib + "/libz.so"; !strings.Contains(maps, want) {
+			t.Errorf("/proc/self/maps does not list %s", want)
 		}
-		if strings.Contains(maps, "/lib/arm64/libz.so") {
+		if strings.Contains(maps, "/lib/"+e.abi.appLib+"/libz.so") {
 			t.Errorf("/proc/self/maps lists libz.so under the app's lib directory")
 		}
 	})

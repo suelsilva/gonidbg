@@ -24,6 +24,10 @@ type DirEntry struct {
 
 // VFS maps guest absolute paths to host bytes.
 type VFS struct {
+	// CPUFeatures is what /proc/cpuinfo lists. As the rest of what is said of the
+	// processor, it depends on the kind of process that asks.
+	CPUFeatures string
+
 	assetRoot string                            // host dir holding android/sdk23/...
 	synth     map[string]func() ([]byte, error) // guest path -> generator
 	custom    map[string][]byte                 // host-injected static files (AddFile)
@@ -82,6 +86,8 @@ func New(assetRoot string, pid int, procName string) *VFS {
 		procName:  procName,
 		synth:     map[string]func() ([]byte, error){},
 		custom:    map[string][]byte{},
+
+		CPUFeatures: "fp asimd evtstrm aes pmull sha1 sha2 crc32",
 	}
 	v.registerSynthetic()
 	return v
@@ -432,7 +438,7 @@ func (v *VFS) registerSynthetic() {
 	v.synth["/proc/cpuinfo"] = func() ([]byte, error) {
 		var b strings.Builder
 		for i := range cpuCount {
-			fmt.Fprintf(&b, "processor\t: %d\nBogoMIPS\t: 38.40\nFeatures\t: fp asimd evtstrm aes pmull sha1 sha2 crc32\nCPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x0\nCPU part\t: 0xd08\nCPU revision\t: 3\n\n", i)
+			fmt.Fprintf(&b, "processor\t: %d\nBogoMIPS\t: 38.40\nFeatures\t: %s\nCPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x0\nCPU part\t: 0xd08\nCPU revision\t: 3\n\n", i, v.CPUFeatures)
 		}
 		b.WriteString("Hardware\t: Qualcomm Technologies, Inc MSM8998\n")
 		return []byte(b.String()), nil
@@ -454,6 +460,9 @@ func (v *VFS) SetGen(guest string, fn func() []byte) {
 
 // ProcessName is the emulated process name.
 func (v *VFS) ProcessName() string { return v.procName }
+
+// SetProcessName changes it.
+func (v *VFS) SetProcessName(name string) { v.procName = name }
 
 // Comm is the kernel's name for the process.
 func (v *VFS) Comm() string { return v.comm() }

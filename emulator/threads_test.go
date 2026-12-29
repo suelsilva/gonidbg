@@ -72,7 +72,7 @@ func writeTimespec(e *Emulator, d time.Duration) uint64 {
 // pthread_join has to wait for the thread. It used to return 0 with a NULL
 // result unless RunThreads had been called in between.
 func TestJoinRunsTheThread(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		h := startThread(t, e, mustSym(t, e, "fib"), 10)
 		if got := joinThread(t, e, h); got != 55 {
 			t.Errorf("joined thread returned %d, want fib(10) = 55", got)
@@ -201,7 +201,7 @@ func TestMainThreadSleepRunsOthers(t *testing.T) {
 // pthread_exit ends the calling thread. SYS_exit was treated like exit_group,
 // so it ended the process: RunThreads failed and GuestExited stuck at true.
 func TestPthreadExitEndsOnlyTheThread(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		a := startThread(t, e, mustSym(t, e, "pthread_exit"), 42)
 		b := startThread(t, e, mustSym(t, e, "fib"), 10)
 		runThreads(t, e)
@@ -298,7 +298,7 @@ func TestSpinningThreadIsPreempted(t *testing.T) {
 // recognised as nested, so its return address ended the thread: the rest of the
 // thread's function was skipped without an error.
 func TestThreadHostCallbackCallsGuest(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		var sum uint64
 		_ = e.ReplaceSymbol("uname", func(h *Hook) uint64 {
 			_ = h.Emu().WriteBytes(h.Arg(0)+65*4, []byte("aarch64\x00"))
@@ -315,7 +315,7 @@ func TestThreadHostCallbackCallsGuest(t *testing.T) {
 // The nested call of a host callback in a thread may itself block. The thread
 // cannot be suspended then, so the others have to run underneath it.
 func TestNestedCallInThreadBlocks(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		sem := e.Malloc(64)
 		_, _ = e.CallSymbol("sem_init", sem, 0, 0)
 		var waitErr error

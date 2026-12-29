@@ -1,10 +1,12 @@
 package emulator
 
 import (
+	"archive/zip"
 	"errors"
 	"image"
 	"image/color"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,8 +17,13 @@ const jstr = "Ljava/lang/String;"
 
 func bootApp(t *testing.T, apk string, mod func(*Config)) *Emulator {
 	t.Helper()
+	return bootAPK(t, "testdata/"+apk, mod)
+}
+
+func bootAPK(t *testing.T, path string, mod func(*Config)) *Emulator {
+	t.Helper()
 	e := bootWith(t, "interp", func(c *Config) {
-		c.SOPath, c.DexPath = "", "testdata/"+apk
+		c.SOPath, c.DexPath = "", path
 		if mod != nil {
 			mod(c)
 		}
@@ -25,6 +32,47 @@ func bootApp(t *testing.T, apk string, mod func(*Config)) *Emulator {
 		t.Fatal(err)
 	}
 	return e
+}
+
+// boot32App starts the same app in a 32-bit process. Its libraries are added to the
+// APK whose signature, being of version 1, is in files that a copy keeps. They are
+// built as build-apk.sh does, with armv7a-linux-androideabi24-clang.
+func boot32App(t *testing.T, mod func(*Config)) *Emulator {
+	t.Helper()
+	in, err := zip.OpenReader("testdata/app-v1.apk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	path := filepath.Join(t.TempDir(), "app.apk")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	out := zip.NewWriter(f)
+	for _, x := range in.File {
+		if err := out.Copy(x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"libapp", "libdep"} {
+		so, err := os.ReadFile("testdata/" + name + "-arm32.so")
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, _ := out.Create("lib/armeabi-v7a/" + name + ".so")
+		_, _ = w.Write(so)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return bootAPK(t, path, func(c *Config) {
+		c.ABI = "armeabi-v7a"
+		if mod != nil {
+			mod(c)
+		}
+	})
 }
 
 func callApp(t *testing.T, e *Emulator, name, sig string, args ...JavaArg) string {
@@ -48,8 +96,14 @@ func TestAPK(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "com.example.app|1.2.3-beta|321|1234|" + strings.TrimSpace(string(sum))
-	for _, apk := range []string{"app-v1.apk", "app-v2.apk", "app-v3.apk"} {
-		e := bootApp(t, apk, func(c *Config) { c.StrictJNI = true })
+	strict := func(c *Config) { c.StrictJNI = true }
+	for _, apk := range []string{"app-v1.apk", "app-v2.apk", "app-v3.apk", "32 bits"} {
+		var e *Emulator
+		if apk == "32 bits" {
+			e = boot32App(t, strict)
+		} else {
+			e = bootApp(t, apk, strict)
+		}
 		if a := e.VM().App(); a.Err != nil || a.MinSDK != 21 || a.TargetSDK != 34 || !a.Debuggable {
 			t.Errorf("%s: %+v", apk, a)
 		}
@@ -63,7 +117,11 @@ func TestAPK(t *testing.T) {
 }
 
 func TestBuiltInJavaLibrary(t *testing.T) {
-	e := bootApp(t, "app-v2.apk", nil)
+	t.Run(arm64ABI.name, func(t *testing.T) { testBuiltInJavaLibrary(t, bootApp(t, "app-v2.apk", nil)) })
+	t.Run(arm32ABI.name, func(t *testing.T) { testBuiltInJavaLibrary(t, boot32App(t, nil)) })
+}
+
+func testBuiltInJavaLibrary(t *testing.T, e *Emulator) {
 	snap, err := e.Snapshot()
 	if err != nil {
 		t.Fatal(err)
@@ -167,6 +225,60 @@ func TestJNIOnLoadVersion(t *testing.T) {
 	for v, ok := range map[uint64]bool{0x10006: true, 0x10004: true, 0xffffffff: false, 0: false, 0x10008: false} {
 		if err := checkJNIVersion(v); (err == nil) != ok {
 			t.Errorf("version %#x: %v", v, err)
+		}
+	}
+}
+
+// What Java, the files of the system and the C library say of the processor agree.
+func TestWhatIsSaidOfTheProcessor(t *testing.T) {
+	for _, tc := range []struct {
+		e                               *Emulator
+		arch, abi, abi2, dir, all, feat string
+	}{
+		{bootApp(t, "app-v1.apk", nil), "aarch64", "arm64-v8a", "", "arm64", "arm64-v8a armeabi-v7a armeabi", "fp asimd"},
+		{boot32App(t, nil), "armv8l", "armeabi-v7a", "armeabi", "arm", "arm64-v8a armeabi-v7a armeabi", "half thumb"},
+	} {
+		vm := tc.e.VM()
+		text := func(v any, ok bool) string {
+			o, _ := v.(*dvm.Object)
+			if !ok || o == nil {
+				return "<none>"
+			}
+			switch x := o.Value.(type) {
+			case string:
+				return x
+			case []*dvm.Object:
+				var all []string
+				for _, s := range x {
+					all = append(all, s.Value.(string))
+				}
+				return strings.Join(all, " ")
+			}
+			return "<other>"
+		}
+		field := func(name string) string { return text(vm.JavaField(nil, "android/os/Build->"+name)) }
+		key := uint64(dvm.NewString(vm, "os.arch"))
+		arch := text(vm.CallJava(nil, "java/lang/System->getProperty("+jstr+")"+jstr, dvm.NewVaList(vm, []uint64{key})))
+		if arch != tc.arch || field("CPU_ABI:"+jstr) != tc.abi || field("CPU_ABI2:"+jstr) != tc.abi2 || field("SUPPORTED_ABIS:["+jstr) != tc.all {
+			t.Errorf("os.arch %s, CPU_ABI %s, CPU_ABI2 %s, SUPPORTED_ABIS %s", arch, field("CPU_ABI:"+jstr), field("CPU_ABI2:"+jstr), field("SUPPORTED_ABIS:["+jstr))
+		}
+		if a, b := field("SUPPORTED_32_BIT_ABIS:["+jstr), field("SUPPORTED_64_BIT_ABIS:["+jstr); a != "armeabi-v7a armeabi" || b != "arm64-v8a" {
+			t.Errorf("ABIs of 32 bits %q, of 64 %q", a, b)
+		}
+		info, _ := vm.CallJava(vm.Application(), "android/content/Context->getApplicationInfo()Landroid/content/pm/ApplicationInfo;", dvm.NewVaList(vm, nil))
+		dir := text(vm.JavaField(info.(*dvm.Object), "android/content/pm/ApplicationInfo->nativeLibraryDir:"+jstr))
+		if !strings.HasSuffix(dir, "/lib/"+tc.dir) {
+			t.Errorf("nativeLibraryDir = %s", dir)
+		}
+		cpu, _ := tc.e.fs.Read("/proc/cpuinfo")
+		if !strings.Contains(string(cpu), "Features\t: "+tc.feat) {
+			t.Errorf("/proc/cpuinfo has not %q", tc.feat)
+		}
+		if maps, _ := tc.e.fs.Read("/proc/self/maps"); !strings.Contains(string(maps), dir+"/libapp.so\n") {
+			t.Errorf("libapp.so is not in %s", dir)
+		}
+		if name, _ := tc.e.fs.Read("/proc/self/cmdline"); string(name) != vm.App().PackageName+"\x00" {
+			t.Errorf("the process of %s is %q", vm.App().PackageName, name)
 		}
 	}
 }

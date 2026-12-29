@@ -62,6 +62,7 @@ type Config struct {
 	// interface, method, and field metadata instead of being synthesized.
 	DexPath string
 	// ProcessName is the emulated process name reported via /proc/self/* etc.
+	// Empty = the package of the APK in DexPath, if it is one.
 	ProcessName string
 	// Pid reported to the guest (getpid/gettid/...). 0 = a default (28859).
 	Pid int
@@ -204,14 +205,14 @@ func (m *Module) Path() string {
 	return m.path
 }
 
-func (m *Module) guestPath(procName string) string {
+func (m *Module) guestPath(pkg string) string {
 	if m.sysLib {
 		return "/system/" + m.abi.lib + "/" + m.Name
 	}
-	if procName == "" {
-		procName = "com.gonidbg.app"
+	if pkg == "" {
+		pkg = "com.gonidbg.app"
 	}
-	return "/data/app/" + procName + "-1/lib/" + m.abi.appLib + "/" + m.Name
+	return "/data/app/" + pkg + "-1/lib/" + m.abi.appLib + "/" + m.Name
 }
 
 // Emulator is one isolated guest process.
@@ -550,8 +551,10 @@ func New(cfg Config) (_ *Emulator, err error) {
 			fmt.Printf("[dex] %s -> %d classes\n", cfg.DexPath, nc)
 		}
 	}
-	if e.vm.App().PackageName == "" && cfg.ProcessName != "" {
-		e.vm.App().PackageName, _, _ = strings.Cut(cfg.ProcessName, ":")
+	if pkg := &e.vm.App().PackageName; cfg.ProcessName == "" && *pkg != "" { // an app's process has its name
+		e.fs.SetProcessName(*pkg)
+	} else if *pkg == "" {
+		*pkg, _, _ = strings.Cut(cfg.ProcessName, ":")
 	}
 	e.vm.SetHost(dvm.Host{
 		Now:      func() time.Time { return e.kctx.Now() },
@@ -559,6 +562,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Random:   func(b []byte) { e.kctx.Random(b) },
 		Property: e.GetProperty,
 		Exists:   e.fs.Exists,
+		Is32Bit:  e.abi.ptr == 4,
 	})
 	e.kctx = &kernel.Context{
 		B:        be,
@@ -1061,11 +1065,6 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 		return
 	}
 	if idx, ok := e.jniDispatch[svc]; ok { // JNIEnv->function(...)
-		if e.abi.ptr == 4 {
-			e.stopNote = "JNI: " + errNot32.Error()
-			_ = b.Stop()
-			return
-		}
 		e.handleJNI(idx, b)
 		return
 	}
@@ -1224,6 +1223,8 @@ type guestArgs struct {
 	d     []uint64 // D0..D7, as raw bits
 	stack []uint64 // whatever did not fit, in order, a slot each
 	fpRet bool     // the result is in D0 instead of X0
+
+	wideRet bool // in 32 bits: the result is in R0 and R1
 }
 
 func (e *Emulator) callFunc(ctx context.Context, addr uint64, args guestArgs) (ret uint64, err error) {
@@ -1330,6 +1331,10 @@ func (e *Emulator) callFunc(ctx context.Context, addr uint64, args guestArgs) (r
 	}
 	if args.fpRet {
 		return e.be.RegRead(emu.RegD0)
+	}
+	if args.wideRet {
+		high, err := e.be.RegRead(emu.RegX1)
+		return x0 | high<<32, err
 	}
 	return x0, nil
 }
@@ -1471,7 +1476,7 @@ func (e *Emulator) formatMaps() string {
 	}
 	var entries []mapEntry
 	for _, m := range e.modules {
-		gp := m.guestPath(e.cfg.ProcessName)
+		gp := m.guestPath(e.vm.App().PackageName)
 		for _, s := range m.Img.Segments {
 			lo := m.Base + (s.Vaddr &^ 0xfff)
 			hi := m.Base + ((s.Vaddr + s.MemSz + 0xfff) &^ 0xfff)

@@ -257,9 +257,6 @@ func (e *Emulator) HasNativeMethod(className, name, sig string) bool {
 }
 
 func (e *Emulator) callNative(className, name, sig string, receiver uint64, args []JavaArg) (uint64, error) {
-	if e.abi.ptr == 4 {
-		return 0, fmt.Errorf("native methods: %w", errNot32)
-	}
 	key := className + "." + name + sig
 	fn, ok := e.resolveNativeAddr(className, name, sig)
 	if !ok {
@@ -283,20 +280,13 @@ func (e *Emulator) callNative(className, name, sig string, receiver uint64, args
 	if i := strings.IndexByte(sig, ')'); i >= 0 && i+1 < len(sig) {
 		retType = sig[i+1]
 	}
-	call := guestArgs{
-		x:     append(make([]uint64, 0, 8), e.JNIEnv(), receiver),
-		fpRet: retType == 'F' || retType == 'D',
-	}
-	for _, a := range args {
-		v := e.boxArg(a)
-		switch fp := a.kind == argFloat || a.kind == argDouble; {
-		case fp && len(call.d) < 8:
-			call.d = append(call.d, v)
-		case !fp && len(call.x) < 8:
-			call.x = append(call.x, v)
-		default:
-			call.stack = append(call.stack, v)
-		}
+	var call guestArgs
+	if e.abi.ptr == 4 {
+		call = e.nativeArgs32(receiver, args)
+		call.wideRet = retType == 'J' || retType == 'D'
+	} else {
+		call = e.nativeArgs64(receiver, args)
+		call.fpRet = retType == 'F' || retType == 'D'
 	}
 	if e.cfg.Verbose {
 		fmt.Printf("[call] %s (fn=0x%x, %d args)\n", key, fn, len(args))
@@ -316,6 +306,26 @@ func (e *Emulator) callNative(className, name, sig string, receiver uint64, args
 		ret = uint64(uint32(ret))
 	case 'L', '[':
 		result = dvm.Ref(int32(ret))
+	default:
+		ret = narrowArg(retType, ret) // the method leaves the rest of the register as it was
 	}
 	return ret, nil
+}
+
+// nativeArgs64 places the arguments of a native method: the JNIEnv, the object or
+// class, and those of Java, counting the floating-point ones apart.
+func (e *Emulator) nativeArgs64(receiver uint64, args []JavaArg) guestArgs {
+	call := guestArgs{x: append(make([]uint64, 0, 8), e.JNIEnv(), receiver)}
+	for _, a := range args {
+		v := e.boxArg(a)
+		switch fp := a.kind == argFloat || a.kind == argDouble; {
+		case fp && len(call.d) < 8:
+			call.d = append(call.d, v)
+		case !fp && len(call.x) < 8:
+			call.x = append(call.x, v)
+		default:
+			call.stack = append(call.stack, v)
+		}
+	}
+	return call
 }

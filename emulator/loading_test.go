@@ -55,7 +55,7 @@ func TestLoadRejectsOtherMachines(t *testing.T) {
 }
 
 func TestDlopenNoload(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		const rtldNow, rtldNoload = 2, 4
 		name := e.WriteCStringAlloc("libz.so")
 		open := func(flags uint64) uint64 {
@@ -112,7 +112,7 @@ func TestHookRangeExcludesEnd(t *testing.T) {
 
 // Nothing panics after Close.
 func TestUseAfterClose(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		snap, err := e.Snapshot()
 		if err != nil {
 			t.Fatal(err)

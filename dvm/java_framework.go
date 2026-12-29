@@ -76,7 +76,7 @@ var systemServices = map[string]string{"phone": "android/telephony/TelephonyMana
 	"notification": "android/app/NotificationManager", "storage": "android/os/storage/StorageManager", "bluetooth": "android/bluetooth/BluetoothManager"}
 
 var buildProperties = map[string]string{"BOARD": "ro.product.board", "BOOTLOADER": "ro.bootloader", "BRAND": "ro.product.brand",
-	"CPU_ABI": "ro.product.cpu.abi", "DEVICE": "ro.product.device", "DISPLAY": "ro.build.display.id", "FINGERPRINT": "ro.build.fingerprint",
+	"DEVICE": "ro.product.device", "DISPLAY": "ro.build.display.id", "FINGERPRINT": "ro.build.fingerprint",
 	"HARDWARE": "ro.hardware", "HOST": "ro.build.host", "ID": "ro.build.id", "MANUFACTURER": "ro.product.manufacturer",
 	"MODEL": "ro.product.model", "PRODUCT": "ro.product.name", "SERIAL": "ro.serialno", "TAGS": "ro.build.tags", "TYPE": "ro.build.type",
 	"USER": "ro.build.user"}
@@ -122,9 +122,23 @@ func (vm *VM) JavaField(obj *Object, sig string) (any, bool) {
 		if key := buildProperties[name]; key != "" {
 			return property(key)
 		}
-		if name == "SUPPORTED_ABIS" || name == "SUPPORTED_64_BIT_ABIS" {
-			list := vm.property("ro.product.cpu.abilist"+map[bool]string{true: "64"}[name != "SUPPORTED_ABIS"], "arm64-v8a")
-			return vm.stringArray(strings.Split(list, ",")), true
+		switch name {
+		case "SUPPORTED_ABIS":
+			return vm.stringArray(vm.abis("")), true
+		case "SUPPORTED_64_BIT_ABIS":
+			return vm.stringArray(vm.abis("64")), true
+		case "SUPPORTED_32_BIT_ABIS":
+			return vm.stringArray(vm.abis("32")), true
+		case "CPU_ABI", "CPU_ABI2": // the first two that this kind of process can use
+			kind := "64"
+			if vm.host.Is32Bit {
+				kind = "32"
+			}
+			list := append(vm.abis(kind), "")
+			if name == "CPU_ABI2" {
+				return vm.str(list[1]), true
+			}
+			return vm.str(list[0]), true
 		}
 	case "android/os/Build$VERSION":
 		if key := versionProperties[name]; key != "" {
@@ -221,7 +235,7 @@ func (applicationInfo) javaField(vm *VM, name, _ string) (any, bool) {
 	case "sourceDir", "publicSourceDir":
 		return vm.str(a.installDir() + "/base.apk"), known
 	case "nativeLibraryDir":
-		return vm.str(a.installDir() + "/lib/arm64"), known
+		return vm.str(a.installDir() + "/lib/" + map[bool]string{true: "arm", false: "arm64"}[vm.host.Is32Bit]), known
 	case "dataDir":
 		return vm.str(a.dataDir()), known
 	case "targetSdkVersion":

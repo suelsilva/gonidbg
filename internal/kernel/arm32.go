@@ -77,15 +77,19 @@ var arm32Calls = map[string]func(c *Context, a [6]uint64) (num uint64, args [6]u
 	},
 
 	// A 64-bit argument starts at an even register: some have a gap before it.
-	"pread64":          pairAt(SYS_pread64, 3, 4),
-	"pwrite64":         pairAt(SYS_pwrite64, 3, 4),
-	"truncate64":       pairAt(SYS_truncate, 1, 2),
-	"ftruncate64":      pairAt(SYS_ftruncate, 1, 2),
-	"preadv":           pairAt(SYS_preadv, 3, 3),
-	"pwritev":          pairAt(SYS_pwritev, 3, 3),
-	"readahead":        pairAt(SYS_readahead, 1, 2),
-	"fadvise64_64":     pairAt(SYS_fadvise64, 1, 2),
-	"sync_file_range2": pairAt(SYS_sync_file_range, 1, 2),
+	"pread64":     pairAt(SYS_pread64, 3, 4),
+	"pwrite64":    pairAt(SYS_pwrite64, 3, 4),
+	"truncate64":  pairAt(SYS_truncate, 1, 2),
+	"ftruncate64": pairAt(SYS_ftruncate, 1, 2),
+	"preadv":      pairAt(SYS_preadv, 3, 3),
+	"pwritev":     pairAt(SYS_pwritev, 3, 3),
+	"readahead":   pairAt(SYS_readahead, 1, 2),
+	"fadvise64_64": func(_ *Context, a [6]uint64) (uint64, [6]uint64) { // the advice comes second
+		return SYS_fadvise64, [6]uint64{a[0], a[2] | a[3]<<32, a[4] | a[5]<<32, a[1]}
+	},
+	"sync_file_range2": func(_ *Context, a [6]uint64) (uint64, [6]uint64) { // and so do the flags
+		return SYS_sync_file_range, [6]uint64{a[0], a[2] | a[3]<<32, a[4] | a[5]<<32, a[1]}
+	},
 	"fallocate": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
 		return SYS_fallocate, [6]uint64{a[0], a[1], a[2] | a[3]<<32, a[4] | a[5]<<32}
 	},

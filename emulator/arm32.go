@@ -22,8 +22,10 @@ var arm32ABI = &abi{
 	thread: threadLayout{tid: 0x08, attr: 0x10, attrSize: 24, result: 0x38, slots: 0x48},
 }
 
-// arm32HWCap is half thumb fastmult vfp edsp neon vfpv3 tls vfpv4 idiva idivt vfpd32
-// lpae evtstrm, what a 64-bit kernel tells a 32-bit process.
+// arm32CPUFeatures is what a 64-bit kernel tells a 32-bit process.
+const arm32CPUFeatures = "half thumb fastmult vfp edsp neon vfpv3 tls vfpv4 idiva idivt vfpd32 lpae evtstrm"
+
+// arm32HWCap is the same as bits.
 const arm32HWCap = 1<<1 | 1<<2 | 1<<4 | 1<<6 | 1<<7 | 1<<12 | 1<<13 | 1<<15 | 1<<16 | 1<<17 | 1<<18 | 1<<19 | 1<<20 | 1<<21
 
 // thumbTrap is abi.stub for Thumb functions.

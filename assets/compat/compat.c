@@ -157,10 +157,20 @@ E ssize_t __pwrite64_chk(int f, const void* p, size_t n, off64_t o, size_t cap) 
 E ssize_t __sendto_chk(int f, const void* p, size_t n, size_t cap, int fl, const struct sockaddr* a, socklen_t l) { if (n > cap) fortify("sendto"); return sendto(f, p, n, fl, a, l); }
 E char* __getcwd_chk(char* p, size_t n, size_t cap) { if (n > cap) fortify("getcwd"); return getcwd(p, n); }
 E int renameat2(int a, const char* b, int c, const char* d, unsigned f) { return syscall(__NR_renameat2, a, b, c, d, f); }
-E int memfd_create(const char* n, unsigned f) { return syscall(279, n, f); }
-E int statx(int d, const char* p, int f, unsigned m, void* s) { return syscall(291, d, p, f, m, s); }
+// Numbers newer than the headers.
+#ifdef __arm__
+#define NR(arm64, arm) arm
+#else
+#define NR(arm64, arm) arm64
+#endif
+E int memfd_create(const char* n, unsigned f) { return syscall(NR(279, 385), n, f); }
+E int statx(int d, const char* p, int f, unsigned m, void* s) { return syscall(NR(291, 397), d, p, f, m, s); }
 E int syncfs(int f) { return syscall(__NR_syncfs, f); }
+#ifdef __arm__
+E int sync_file_range(int f, off64_t o, off64_t n, unsigned fl) { return syscall(341, f, fl, (long)o, (long)(o >> 32), (long)n, (long)(n >> 32)); }
+#else
 E int sync_file_range(int f, off64_t o, off64_t n, unsigned fl) { return syscall(84, f, o, n, fl); }
+#endif
 E int close_range(unsigned a, unsigned b, int f) { return syscall(436, a, b, f); }
 E int futimesat(int d, const char* p, const struct timeval t[2]) {
     struct timespec s[2];
@@ -237,7 +247,7 @@ E int glob(const char* p, int fl, int (*err)(const char*, int), gl* g) {
 E void globfree(gl* g) { for (size_t i = 0; i < g->pathc; i++) free(g->pathv[g->offs + i]); free(g->pathv); g->pathv = 0, g->pathc = 0; }
 
 // ---- process and system ----
-E ssize_t getrandom(void* p, size_t n, unsigned f) { return syscall(278, p, n, f); }
+E ssize_t getrandom(void* p, size_t n, unsigned f) { return syscall(NR(278, 384), p, n, f); }
 E int getentropy(void* p, size_t n) { if (n > 256) { errno = EIO; return -1; } return getrandom(p, n, 0) == (ssize_t)n ? 0 : -1; }
 E int getloadavg(double* v, int n) { for (int i = 0; i < n && i < 3; i++) v[i] = 0; return n < 3 ? n : 3; }
 E int getdomainname(char* p, size_t n) { if (n < 7) { errno = EINVAL; return -1; } strcpy(p, "(none)"); return 0; }

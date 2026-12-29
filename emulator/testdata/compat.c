@@ -2,6 +2,7 @@
 // after the bundled libc.
 //
 //   aarch64-linux-android35-clang++ -x c++ -shared -fPIC -O1 -fno-builtin -static-libstdc++ -s -o compat.so compat.c
+//   armv7a-linux-androideabi35-clang++ -mthumb with the same options and -o compat-arm32.so
 #include <android/log.h>
 #include <complex.h>
 #include <errno.h>
@@ -72,6 +73,7 @@ T int system_calls() {
     v[0] = {a, 3}, v[1] = {b, 3};
     CHECK(4, preadv(f, v, 2, 0) == 6 && !a[0] && a[2] == 'b' && !memcmp(b, "cde", 3));
     struct statx x;
+    CHECK(14, sync_file_range(f, 0, 6, SYNC_FILE_RANGE_WRITE) == 0 && sync_file_range(99, 0, 6, 0) == -1 && errno == EBADF);
     CHECK(5, statx(AT_FDCWD, "/system/build.prop", 0, STATX_SIZE, &x) == 0 && x.stx_size > 100);
     struct ifaddrs* i;
     CHECK(6, getifaddrs(&i) == 0 && !strcmp(i->ifa_name, "lo") && !i->ifa_next);

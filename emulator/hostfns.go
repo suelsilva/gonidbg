@@ -284,7 +284,7 @@ func hostDladdr(e *Emulator, b emu.Backend) {
 		_ = b.RegWrite(emu.RegX0, 0)
 		return
 	}
-	fnamePtr := e.internDlStr(m.guestPath(e.cfg.ProcessName))
+	fnamePtr := e.internDlStr(m.guestPath(e.vm.App().PackageName))
 	var snamePtr, saddr uint64
 	if symName, symOff, ok := m.Img.ResolveAddr(addr - m.Base); ok && symName != "" {
 		snamePtr = e.internDlStr(symName)

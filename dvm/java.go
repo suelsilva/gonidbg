@@ -26,6 +26,7 @@ type Host struct {
 	Random   func([]byte)
 	Property func(name string) (string, bool)
 	Exists   func(path string) bool
+	Is32Bit  bool // the process runs 32-bit code, on a 64-bit device
 }
 
 // SetHost connects the VM to the device around it.
@@ -36,6 +37,20 @@ func (vm *VM) now() time.Time {
 		return vm.host.Now()
 	}
 	return time.Now()
+}
+
+// arch is the machine that uname reports.
+func (vm *VM) arch() string {
+	if vm.host.Is32Bit {
+		return "armv8l"
+	}
+	return "aarch64"
+}
+
+// abis is Build's list of ABIs: "", "64" or "32" for all or for one kind.
+func (vm *VM) abis(kind string) []string {
+	def := map[string]string{"": "arm64-v8a", "64": "arm64-v8a", "32": "armeabi-v7a,armeabi"}[kind]
+	return strings.Split(vm.property("ro.product.cpu.abilist"+kind, def), ",")
 }
 
 func (vm *VM) property(name, def string) string {
@@ -575,7 +590,7 @@ func init() {
 		"lineSeparator()Ljava/lang/String;": func(c *call) any { return c.vm.str("\n") },
 		"getProperty(Ljava/lang/String;)Ljava/lang/String;": func(c *call) any {
 			v, ok := map[string]string{"line.separator": "\n", "file.separator": "/", "path.separator": ":", "java.vm.name": "Dalvik",
-				"java.vendor": "The Android Project", "os.name": "Linux", "os.arch": "aarch64", "java.io.tmpdir": c.vm.app.dataDir() + "/cache"}[c.str(0)]
+				"java.vendor": "The Android Project", "os.name": "Linux", "os.arch": c.vm.arch(), "java.io.tmpdir": c.vm.app.dataDir() + "/cache"}[c.str(0)]
 			c.unknown = c.unknown || !ok
 			return c.vm.str(v)
 		},

@@ -1,8 +1,8 @@
 # Plan: 32-bit libraries (`armeabi-v7a`)
 
-Status: **stages 1 to 5 done: 32-bit libraries load and their C and C++ functions
-run, with threads, signals and the system calls of the 64-bit side. JNI is missing,
-and says so.** Same rules as the rest of the fork: Go
+Status: **stages 1 to 6 done: 32-bit libraries load and run as 64-bit ones do, with
+threads, signals, system calls and JNI. What is missing are the tools: disassembly,
+instruction traces and the debugger, which say so.** Same rules as the rest of the fork: Go
 only, `interp` engine, no cgo, no JVM, no other module. Asking for a 32-bit
 library with `unicorn` or `dynarmic` is an error that says so.
 
@@ -91,9 +91,13 @@ Each ends with the 64-bit tests passing and its speed unchanged.
    `kernel.c` and the native functions of `device.c` give in 32 bits, as ARM and as
    Thumb code, what they give in 64; `arm32.c` makes the old calls by number.
    What is not served is listed in `internal/kernel/arm32_test.go`.
-6. **JNI.** Calls both ways, `va_list`, pools, and what Java and `/proc/cpuinfo`
-   say of the CPU. Done when the libraries in `emulator/testdata` pass.
-7. **Tools.** Disassembly, trace, debugger, `ReplaceSymbol` and inline hooks.
+6. **JNI: done.** `emulator/jni32.go`. `emulator/testdata/jni.c` passes every type
+   in the three forms of call, both ways, with the same results in 64 bits, ARM and
+   Thumb. The libraries in `emulator/testdata` pass, the one of the APK too, and so do
+   the tests of pools, snapshots and threads that have no arm64 code of their own.
+   Java, `uname`, `/proc/cpuinfo` and `getauxval` agree on the processor.
+   Hooks on functions, planned for stage 7, came along.
+7. **Tools.** Disassembly, trace and debugger.
 8. **Audit.** Random programs built for ARM and Thumb, sabotage of the rules, a
    real library, speed against 64 bits.
 

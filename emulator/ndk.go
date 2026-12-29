@@ -41,7 +41,11 @@ func (e *Emulator) installNDK() {
 	for name, fn := range ndkFuncs {
 		e.hostByName[name] = func(e *Emulator, b emu.Backend) {
 			r := fn(e, func(i int) uint64 { return e.arg(b, i) })
-			_ = b.RegWrite(emu.RegX0, r)
+			if e.abi.ptr == 4 {
+				e.return32(b, r)
+			} else {
+				_ = b.RegWrite(emu.RegX0, r)
+			}
 		}
 	}
 }
@@ -59,9 +63,23 @@ func assetSize(e *Emulator, arg func(int) uint64) uint64 {
 }
 
 func assetSeek(e *Emulator, arg func(int) uint64) uint64 {
-	a, ok := e.ndk.assets[arg(0)]
-	to := int64(arg(1))
-	switch arg(2) {
+	offset := int64(arg(1)) // an off_t, which is a long
+	if e.abi.ptr == 4 {
+		offset = int64(int32(offset))
+	}
+	return e.seekAsset(arg(0), offset, arg(2))
+}
+
+func assetSeek64(e *Emulator, arg func(int) uint64) uint64 {
+	if e.abi.ptr == 4 { // the offset is in R2 and R3
+		return e.seekAsset(arg(0), int64(arg(2)|arg(3)<<32), arg(4))
+	}
+	return assetSeek(e, arg)
+}
+
+func (e *Emulator) seekAsset(asset uint64, to int64, whence uint64) uint64 {
+	a, ok := e.ndk.assets[asset]
+	switch uint32(whence) {
 	case io.SeekCurrent:
 		to += a.pos
 	case io.SeekEnd:
@@ -71,7 +89,7 @@ func assetSeek(e *Emulator, arg func(int) uint64) uint64 {
 		return errResult
 	}
 	a.pos = to
-	e.ndk.assets[arg(0)] = a
+	e.ndk.assets[asset] = a
 	return uint64(to)
 }
 
@@ -134,7 +152,7 @@ var ndkFuncs = map[string]cFunc{
 	},
 	"AAsset_getLength": assetSize, "AAsset_getLength64": assetSize,
 	"AAsset_getRemainingLength": assetLeft, "AAsset_getRemainingLength64": assetLeft,
-	"AAsset_seek": assetSeek, "AAsset_seek64": assetSeek,
+	"AAsset_seek": assetSeek, "AAsset_seek64": assetSeek64,
 	"AAsset_close":                assetClose,
 	"AAsset_isAllocated":          func(*Emulator, func(int) uint64) uint64 { return 1 },
 	"AAsset_openFileDescriptor":   func(*Emulator, func(int) uint64) uint64 { return errResult }, // as for a compressed one

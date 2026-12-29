@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -203,10 +204,7 @@ func jniLabel(idx int) string {
 	return fmt.Sprintf("JNIEnv[%d]", idx)
 }
 
-func (e *Emulator) jarg(b emu.Backend, n int) uint64 {
-	v, _ := b.RegRead(emu.RegX0 + emu.Reg(n))
-	return v
-}
+func (e *Emulator) jarg(b emu.Backend, n int) uint64 { return e.arg(b, n) }
 
 // handleJNI dispatches a JNIEnv function call (by table index) to the dvm layer.
 func (e *Emulator) handleJNI(idx int, b emu.Backend) {
@@ -357,13 +355,7 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 	case idx >= 104 && idx <= 112:
 		kind := idx - 104
 		if obj, sig := e.fieldInfo(b); obj != nil {
-			var val uint64
-			if kind == fkFloat || kind == fkDouble {
-				val, _ = b.RegRead(emu.RegD0) // AAPCS64: first FP param in S0/D0
-			} else {
-				val = e.jarg(b, 3)
-			}
-			e.setField(obj, sig, kind, val)
+			e.setField(obj, sig, kind, e.newFieldValue(b, kind))
 			detail = sig
 		}
 
@@ -377,13 +369,7 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 	case idx >= 154 && idx <= 162:
 		kind := idx - 154
 		if cls, sig := e.staticFieldInfo(b); sig != "" {
-			var val uint64
-			if kind == fkFloat || kind == fkDouble {
-				val, _ = b.RegRead(emu.RegD0)
-			} else {
-				val = e.jarg(b, 3)
-			}
-			e.setStaticField(cls, sig, kind, val)
+			e.setStaticField(cls, sig, kind, e.newFieldValue(b, kind))
 			detail = sig
 		}
 
@@ -401,18 +387,17 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 			count = uint64(n)
 		}
 		for i := uint64(0); i < count; i++ {
-			ent, err := b.MemRead(methods+i*24, 24)
-			if err != nil || len(ent) < 24 {
+			ptr := e.abi.ptr // a JNINativeMethod is three pointers
+			ent, err := b.MemRead(methods+i*3*ptr, 3*ptr)
+			if err != nil {
 				if e.cfg.Verbose {
 					fmt.Printf("[JNI]   RegisterNatives: entry %d unreadable, stopping\n", i)
 				}
 				break
 			}
-			namePtr := le64(ent[0:])
-			sigPtr := le64(ent[8:])
-			fnPtr := le64(ent[16:])
-			name, _ := e.ReadCStr(namePtr)
-			sig, _ := e.ReadCStr(sigPtr)
+			fnPtr := e.abi.pointer(ent[2*ptr:])
+			name, _ := e.ReadCStr(e.abi.pointer(ent))
+			sig, _ := e.ReadCStr(e.abi.pointer(ent[ptr:]))
 			if cls != nil && !e.vm.Jni().AcceptMethod(e.vm, cls, clsName+"->"+name+sig, false) {
 				if e.cfg.Verbose {
 					fmt.Printf("[JNI]   reject %s->%s%s\n", clsName, name, sig)
@@ -645,6 +630,9 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 	// NIO Direct ByteBuffers
 	case idx == jniNewDirectByteBuffer:
 		addr, capVal := e.jarg(b, 1), int64(e.jarg(b, 2))
+		if e.abi.ptr == 4 {
+			capVal = int64(e.wideArg32(b, 2))
+		}
 		ret = e.local(dvm.NewDirectByteBuffer(e.vm, addr, capVal))
 		detail = fmt.Sprintf("addr=0x%x cap=%d", addr, capVal)
 	case idx == jniGetDirectBufferAddr:
@@ -679,21 +667,39 @@ func (e *Emulator) handleJNI(idx int, b emu.Backend) {
 	if e.cfg.JNITrace != nil {
 		e.writeJNITrace(idx, detail, ret, fpRet)
 	}
-	if fpRet {
+	if e.abi.ptr == 4 {
+		e.return32(b, ret)
+	} else if fpRet {
 		_ = b.RegWrite(emu.RegD0, ret)
 	} else {
 		_ = b.RegWrite(emu.RegX0, ret)
 	}
 }
 
+// newFieldValue is the last argument of Set<Type>Field, as raw bits.
+func (e *Emulator) newFieldValue(b emu.Backend, kind int) uint64 {
+	switch {
+	case e.abi.ptr == 4 && (kind == fkLong || kind == fkDouble):
+		return e.wideArg32(b, 4) // R3 stays empty
+	case e.abi.ptr == 8 && (kind == fkFloat || kind == fkDouble):
+		v, _ := b.RegRead(emu.RegD0) // the first floating-point argument
+		return v
+	}
+	return e.jarg(b, 3)
+}
+
 func (e *Emulator) writeJNITrace(idx int, detail string, ret uint64, fpRet bool) {
 	retFmt := fmt.Sprintf("0x%x", ret)
+	single, double := "S0", "D0"
+	if e.abi.ptr == 4 {
+		single, double = "R0", "R0:R1"
+	}
 	if fpRet {
 		switch idx {
-		case 55, 56, 57, 81, 82, 83, 102, 135, 136, 137, 152: // float returns
-			retFmt = fmt.Sprintf("%g (S0)", math.Float32frombits(uint32(ret)))
+		case 55, 56, 57, 85, 86, 87, 102, 135, 136, 137, 152: // float returns
+			retFmt = fmt.Sprintf("%g (%s)", math.Float32frombits(uint32(ret)), single)
 		default:
-			retFmt = fmt.Sprintf("%g (D0)", math.Float64frombits(ret))
+			retFmt = fmt.Sprintf("%g (%s)", math.Float64frombits(ret), double)
 		}
 	} else if ret != 0 && jniReturnsRef(idx) {
 		if o := e.vm.Deref(dvm.Ref(int32(ret))); o != nil {
@@ -1099,6 +1105,21 @@ func promotedFP(kind byte, raw uint64) uint64 {
 	return raw
 }
 
+// narrowArg extends the small integer types to an int, as passing them does.
+func narrowArg(kind byte, v uint64) uint64 {
+	switch kind {
+	case 'Z':
+		return uint64(uint8(v))
+	case 'B':
+		return uint64(uint32(int32(int8(v))))
+	case 'C':
+		return uint64(uint16(v))
+	case 'S':
+		return uint64(uint32(int32(int16(v))))
+	}
+	return v
+}
+
 func (e *Emulator) readU64(addr uint64) uint64 {
 	v, err := e.be.MemRead(addr, 8)
 	if err != nil || len(v) < 8 {
@@ -1118,19 +1139,26 @@ func (e *Emulator) readU64(addr uint64) uint64 {
 // (16 general-purpose slots) is kept.
 func (e *Emulator) callArgs(b emu.Backend, mode callMode, argPtr int, sig string) []uint64 {
 	kinds, ok := jniParamKinds(sig)
+	if e.abi.ptr == 4 && mode != modeA {
+		if !ok {
+			kinds = bytes.Repeat([]byte{'I'}, 16)
+		}
+		return e.varArgs32(b, mode, argPtr, kinds)
+	}
 	if !ok {
 		return e.callArgsUntyped(b, mode, argPtr)
 	}
 	out := make([]uint64, len(kinds))
 	switch mode {
 	case modeA:
-		// jvalue[]: one 8-byte union per parameter; a jfloat is stored as float32.
+		// jvalue[]: one 8-byte union per parameter; a jfloat is stored as float32,
+		// and what a small type does not fill can be anything.
 		p := e.jarg(b, argPtr)
 		if p == 0 {
 			return out
 		}
 		for i := range kinds {
-			out[i] = e.readU64(p + uint64(i)*8)
+			out[i] = narrowArg(kinds[i], e.readU64(p+uint64(i)*8))
 		}
 	case modeV:
 		// AAPCS64 va_list { __stack, __gr_top, __vr_top, __gr_offs, __vr_offs }.

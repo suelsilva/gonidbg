@@ -33,11 +33,11 @@ func restore(t *testing.T, e *Emulator, s *Snapshot) {
 // of host-implemented functions, the class filter, hooks and log sinks all used
 // to stay — a file injected for one request could be read while serving another.
 func TestPoolLeasesDoNotLeak(t *testing.T) {
-	for _, engine := range emu.Available() {
-		t.Run(engine, func(t *testing.T) {
+	run := func(name, engine, so, liblog string) {
+		t.Run(name, func(t *testing.T) {
 			var baseLogs int
 			p, err := NewPool(1, Config{
-				SOPath: "../examples/native/native.so", AssetRoot: "../assets", Engine: engine,
+				SOPath: so, AssetRoot: "../assets", Engine: engine,
 				Logcat: func(int, string, string) { baseLogs++ },
 			}, func(e *Emulator) error {
 				e.AddFile("/data/base.txt", []byte("base"))
@@ -61,7 +61,7 @@ func TestPoolLeasesDoNotLeak(t *testing.T) {
 				e.SetLogcat(func(int, string, string) { leaseLogs++ })
 				_, _ = e.HookSymbol("fib", func(*Hook) { hooked++ }) // (unsupported on dynarmic)
 				_, _ = e.CallSymbol("fib", 1)
-				if _, err := e.LoadLibrary("../assets/android/sdk23/lib64/liblog.so"); err != nil {
+				if _, err := e.LoadLibrary(liblog); err != nil {
 					return err
 				}
 				log(e)
@@ -95,7 +95,7 @@ func TestPoolLeasesDoNotLeak(t *testing.T) {
 				if hooked != hookedBefore {
 					t.Error("HookSymbol leaked")
 				}
-				if _, err := e.LoadLibrary("../assets/android/sdk23/lib64/liblog.so"); err != nil {
+				if _, err := e.LoadLibrary(liblog); err != nil {
 					return err
 				}
 				log(e)
@@ -109,6 +109,11 @@ func TestPoolLeasesDoNotLeak(t *testing.T) {
 			}
 		})
 	}
+	const libs = "../assets/android/sdk23/"
+	for _, engine := range emu.Available() {
+		run(engine, engine, "../examples/native/native.so", libs+"lib64/liblog.so")
+	}
+	run(arm32ABI.name, "interp", "testdata/native-arm32.so", libs+"lib/liblog.so")
 }
 
 // Replace and Unreplace after a snapshot are both undone by Restore. Only the
@@ -116,7 +121,7 @@ func TestPoolLeasesDoNotLeak(t *testing.T) {
 // the Go function behind them, and calling the function executed a stray svc
 // that returned -ENOSYS as if it were the result.
 func TestRestoreRewindsReplace(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		add := func(want uint64, when string) {
 			t.Helper()
 			if r, err := e.CallSymbol("add", 2, 3); err != nil || r != want {
@@ -147,7 +152,7 @@ func TestRestoreRewindsReplace(t *testing.T) {
 // again after every Restore. Restore used to drop them, so the first lease of a
 // Pool worker had the library's background threads and later ones did not.
 func TestSnapshotKeepsThreads(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		sem := e.Malloc(64)
 		_, _ = e.CallSymbol("sem_init", sem, 0, 0)
 		fresh := startThread(t, e, mustSym(t, e, "fib"), 10)
@@ -222,7 +227,7 @@ func TestRestoreKeepsObjectIdentity(t *testing.T) {
 // packer, typically) must find it unmodified after Restore. The engines that
 // skip read-only memory when restoring used to miss this.
 func TestRestoreRewindsPatchedCode(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, e *Emulator) {
+	onEachCPU(t, func(t *testing.T, e *Emulator) {
 		add := mustSym(t, e, "add")
 		want, err := e.ReadBytes(add, 8)
 		if err != nil {

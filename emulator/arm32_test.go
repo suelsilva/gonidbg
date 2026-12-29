@@ -2,6 +2,7 @@ package emulator
 
 import (
 	"crypto/sha256"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -110,9 +111,9 @@ func TestARM32NotYet(t *testing.T) {
 	e := boot32(t, "testdata/arm32-thumb.so", nil)
 	_, disasm := e.Disasm(e.MainModule().Base, 1)
 	_, debugger := e.NewDebugger()
+	_, insns := e.Trace(e.MainModule().Base, e.MainModule().Base+4)
 	_, trace := e.TraceWith(new(strings.Builder), TraceConfig{})
-	_, native := e.CallNativeStatic("a/B", "c", "()V")
-	for name, err := range map[string]error{"Disasm": disasm, "NewDebugger": debugger, "TraceWith": trace, "CallNativeStatic": native} {
+	for name, err := range map[string]error{"Disasm": disasm, "NewDebugger": debugger, "TraceWith": trace, "Trace": insns} {
 		if err == nil || !strings.Contains(err.Error(), errNot32.Error()) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -182,5 +183,49 @@ func TestARM32AddressSpace(t *testing.T) {
 	}
 	if a := e.Malloc(4096); a == 0 || a+4096 > kuserPage {
 		t.Errorf("a page more: %#x", a)
+	}
+}
+
+// A hook sees the arguments of a function, those on the stack too, and can change them.
+func TestARM32Hooks(t *testing.T) {
+	for _, lib := range []string{"testdata/arm32-arm.so", "testdata/arm32-thumb.so"} {
+		e := boot32(t, lib, nil)
+		call := func() int32 { // see TestARM32
+			return callInt(t, e, "mixed", 1, 0, 0xfffffffe, 0xffffffff, 3, 4, 5, 0, 6)
+		}
+		var saw []uint64
+		remove, err := e.HookSymbol("mixed", func(h *Hook) {
+			saw = nil
+			for i := range 8 {
+				saw = append(saw, h.Arg(i))
+			}
+			h.SetArg(0, 2)
+			h.SetArg(4, 7)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain := int32(83456)
+		if got := call(); got != 187456 {
+			t.Errorf("%s: with a = 2 and c = 7 = %d", lib, got)
+		}
+		if want := []uint64{1, 0, 0xfffffffe, 0xffffffff, 3, 4, 5, 0}; !slices.Equal(saw, want) {
+			t.Errorf("%s: the hook saw %#x, want %#x", lib, saw, want)
+		}
+		remove()
+		saw = nil
+		if got := call(); got != plain || saw != nil {
+			t.Errorf("%s: without the hook = %d, seen %v", lib, got, saw)
+		}
+		at, _ := e.Sym("mixed")
+		steps := 0
+		remove, err = e.HookRange(at, at&^1+2, func(*Hook, uint64) { steps++ })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if call(); steps != 1 {
+			t.Errorf("%s: HookRange over one instruction ran %d times", lib, steps)
+		}
+		remove()
 	}
 }

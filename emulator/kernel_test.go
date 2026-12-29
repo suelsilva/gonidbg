@@ -64,7 +64,13 @@ func TestPinnedClockMovesInThreads(t *testing.T) {
 
 // A library built for the newest Android runs on the bundled, older libc.
 func TestNewerLibcFunctions(t *testing.T) {
-	e := bootWith(t, "interp", func(c *Config) { c.SOPath, c.Epoch = "testdata/compat.so", 1700000000 })
+	for _, lib := range []string{"testdata/compat.so", "testdata/compat-arm32.so"} {
+		t.Run(lib[len("testdata/"):], func(t *testing.T) { testNewerLibcFunctions(t, lib) })
+	}
+}
+
+func testNewerLibcFunctions(t *testing.T, lib string) {
+	e := bootWith(t, "interp", func(c *Config) { c.SOPath, c.Epoch = lib, 1700000000 })
 	for fn, want := range map[string]int32{"strings": 1, "system_calls": 1, "waits": 1, "elf_tls": 606} {
 		if got := callInt(t, e, fn); got != want {
 			t.Errorf("%s = %d, want %d", fn, got, want)

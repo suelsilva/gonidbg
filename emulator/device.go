@@ -51,6 +51,9 @@ func (e *Emulator) setupDevice() {
 		atClkTck: 100, atSecure: 0, atHWCap2: 0, atRandom: e.atRandom, atPlatform: e.WriteCStringAlloc(e.abi.platform),
 	}
 	maps.Copy(e.auxv, e.cfg.Auxv)
+	if e.abi.ptr == 4 {
+		e.fs.CPUFeatures = arm32CPUFeatures
+	}
 	e.fs.SetGen("/proc/self/auxv", func() []byte {
 		var b []byte
 		for _, k := range slices.Sorted(maps.Keys(e.auxv)) {
@@ -164,7 +167,7 @@ func hostDlIteratePhdr(e *Emulator, b emu.Backend) {
 		}
 		info := make([]byte, 0, infoSize)
 		info = e.abi.appendPointer(info, m.Base)
-		info = e.abi.appendPointer(info, e.internDlStr(m.guestPath(e.cfg.ProcessName)))
+		info = e.abi.appendPointer(info, e.internDlStr(m.guestPath(e.vm.App().PackageName)))
 		info = e.abi.appendPointer(info, m.Base+e.abi.pointer(header[ePhoff:]))
 		info = append(info, header[ePhnum:ePhnum+2]...)[:infoSize]
 		p := e.WriteScratch(info)
