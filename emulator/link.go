@@ -235,6 +235,10 @@ func (e *Emulator) link(g *linkGroup, root *Module) (failed *Module, err error) 
 				}
 			}
 		}
+		m.bionic = m.sysLib && e.android.modern() && bionicLibs[m.Name]
+		if lo, hi := m.Base+m.Img.RelroAddr&^0xfff, m.Base+m.Img.RelroEnd&^0xfff; hi > lo {
+			m.relro = e.be.MemProtect(lo, hi-lo, emu.ProtRead) == nil
+		}
 		m.Img.DropLinkData()
 		if e.cfg.Verbose {
 			fmt.Printf("[load] %-20s base=0x%x span=0x%x exports=%d needed=%v\n",

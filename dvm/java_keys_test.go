@@ -114,7 +114,12 @@ func (j java) pss(digest, mgf string, salt int) *Object {
 
 func readKeyReference(t *testing.T) (names []string, values map[string]string) {
 	t.Helper()
-	f, err := os.Open("testdata/java_ref_crypto.txt")
+	return readReference(t, "java_ref_crypto.txt")
+}
+
+func readReference(t *testing.T, file string) (names []string, values map[string]string) {
+	t.Helper()
+	f, err := os.Open("testdata/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,8 +144,20 @@ func unhex(t *testing.T, s string) []byte {
 // Keys, ciphers and signatures against a real JVM (testdata/RefCrypto.java): what is
 // the same every time has to be equal, and what is drawn is taken back the other way.
 func TestKeysAgainstJVM(t *testing.T) {
-	names, ref := readKeyReference(t)
-	j := keyVM(t)
+	checked := againstKeys(t, keyVM(t), "java_ref_crypto.txt")
+	for what, n := range map[string]int{"sign": 120, "private": 30, "public": 30, "raw": 25, "oaep": 250, "pss": 140, "wrap": 5} {
+		if checked[what] < n {
+			t.Errorf("only %d cases of %s", checked[what], what)
+		}
+	}
+	t.Run("14", func(t *testing.T) {
+		againstKeys(t, androidVM(t), "java_ref_crypto.txt")
+		againstKeys(t, androidVM(t), "java_ref_crypto_android.txt")
+	})
+}
+
+func againstKeys(t *testing.T, j java, file string) map[string]int {
+	names, ref := readReference(t, file)
 	keys := map[string]*Object{}
 	checked := map[string]int{}
 	for _, name := range names {
@@ -282,11 +299,7 @@ func TestKeysAgainstJVM(t *testing.T) {
 			t.Fatalf("case %q is not understood", name)
 		}
 	}
-	for what, n := range map[string]int{"sign": 120, "private": 30, "public": 30, "raw": 25, "oaep": 250, "pss": 140, "wrap": 5} {
-		if checked[what] < n {
-			t.Errorf("only %d cases of %s", checked[what], what)
-		}
-	}
+	return checked
 }
 
 var k256 = elliptic.P256().Params()

@@ -99,7 +99,7 @@ func refUnescape(s string) string {
 			v, _ := strconv.ParseUint(h, 16, 16)
 			b = append(b, byte(v>>8), byte(v))
 		}
-		out, _ := decodeCharset("UTF-16BE", b)
+		out, _ := decodeCharset("UTF-16BE", b, false)
 		return out
 	})
 }
@@ -311,17 +311,37 @@ func (j java) refMap(kind, rest string) string {
 	return j.show(m)
 }
 
-// The library agrees with a real JVM (testdata/Ref.java).
+// What testdata/Ref.java prints otherwise on Android: "?" for each unit that a charset
+// does not have, instead of each character, and since some version three replacement
+// characters for a surrogate in UTF-8. The digits of the smallest normal float are of
+// Android 16, and Android 12 has one more.
+var androidRef = map[string]string{"s5.bytes.ISO-8859-1": "3f3f20656d6f6a69203f3f", "s5.bytes.US-ASCII": "3f3f20656d6f6a69203f3f"}
+
+// The library agrees with a real JVM (testdata/Ref.java), and where Android does not,
+// with it.
 func TestJavaLibraryAgainstJVM(t *testing.T) {
+	t.Run("6", func(t *testing.T) { againstJVM(t, 23) })
+	t.Run("14", func(t *testing.T) { againstJVM(t, 34) })
+}
+
+func againstJVM(t *testing.T, api int) {
 	f, err := os.Open("testdata/java_ref.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
 	j, checked := java{t, NewVM()}, 0
+	j.vm.SetHost(Host{API: api})
 	for s := bufio.NewScanner(f); s.Scan(); {
 		name, want, _ := strings.Cut(s.Text(), "\t")
 		got, known := j.refCase(name)
+		if v, ok := androidRef[name]; ok {
+			want = v
+		} else if api == 23 && strings.HasPrefix(name, "parseInt.") {
+			want = strings.Replace(want, "For input string: ", "Invalid int: ", 1)
+		} else if name == "decode.eda080" && api == 34 {
+			want = `\ufffd\ufffd\ufffd`
+		}
 		if !known {
 			t.Fatalf("case %q is not understood", name)
 		}

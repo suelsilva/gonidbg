@@ -48,11 +48,12 @@ type Sym struct {
 // AddrSym is a pre-sorted address-to-symbol entry used for O(log N)
 // deterministic reverse lookup (including local .symtab symbols when present).
 type AddrSym struct {
-	Offset uint64
-	Size   uint64
-	Name   string
-	Thumb  bool // a function in Thumb code
-	bind   elf.SymBind
+	Offset  uint64
+	Size    uint64
+	Name    string
+	Thumb   bool // a function in Thumb code
+	bind    elf.SymBind
+	dynamic bool // of the table that the linker reads, unlike what only a debugger does
 }
 
 // Image is the parsed, ready-to-map representation of one .so.
@@ -63,6 +64,7 @@ type Image struct {
 	Relocs        []Reloc
 	Syms          []Sym // indexed identically to ELF .dynsym
 	AddrSyms      []AddrSym
+	widest        uint64 // the size of the largest of them
 	Imports       []string
 	Exports       map[string]uint64 // name -> image-relative addr
 	IFuncs        map[string]bool   // those of Exports that are the address of a resolver (Linking.Choose)
@@ -81,6 +83,9 @@ type Image struct {
 
 	// PT_ARM_EXIDX: the index of the exception tables, image-relative. 32 bits only.
 	ExidxAddr, ExidxSize uint64
+
+	// PT_GNU_RELRO: what is only written while linking, image-relative.
+	RelroAddr, RelroEnd uint64
 
 	raw []byte // cached file image to avoid re-reading on Map
 }
@@ -141,6 +146,9 @@ func ParseBytes(path string, raw []byte) (*Image, error) {
 		if p.Type == elf.PT_TLS {
 			img.TLSAddr, img.TLSFileSz, img.TLSMemSz, img.TLSAlign = p.Vaddr, p.Filesz, p.Memsz, max(p.Align, 1)
 		}
+		if p.Type == elf.PT_GNU_RELRO {
+			img.RelroAddr, img.RelroEnd = p.Vaddr, p.Vaddr+p.Memsz
+		}
 		if p.Type == ptARMExidx {
 			img.ExidxAddr, img.ExidxSize = p.Vaddr, p.Filesz
 		}
@@ -187,7 +195,9 @@ func ParseBytes(path string, raw []byte) (*Image, error) {
 					}
 					img.IFuncs[s.Name] = true
 				}
-				img.AddrSyms = append(img.AddrSyms, addrSym(f, s))
+				d := addrSym(f, s)
+				d.dynamic = true
+				img.AddrSyms = append(img.AddrSyms, d)
 			}
 		}
 	}
@@ -210,6 +220,9 @@ func ParseBytes(path string, raw []byte) (*Image, error) {
 		}
 	}
 	img.AddrSyms = dedupeAddrSyms(img.AddrSyms)
+	for _, s := range img.AddrSyms {
+		img.widest = max(img.widest, s.Size)
+	}
 
 	// Relocations: parse each section manually (we need r_sym + type). Beyond
 	// plain SHT_RELA this must cover the compressed encodings the NDK emits by
@@ -314,6 +327,9 @@ func dedupeAddrSyms(in []AddrSym) []AddrSym {
 		if in[i].Offset != in[j].Offset {
 			return in[i].Offset < in[j].Offset
 		}
+		if in[i].dynamic != in[j].dynamic {
+			return in[i].dynamic
+		}
 		ri, rj := bindRank(in[i].bind), bindRank(in[j].bind)
 		if ri != rj {
 			return ri < rj
@@ -349,6 +365,18 @@ func (img *Image) SymAt(rel uint64) (s AddrSym, ok bool) {
 		return s, false
 	}
 	return img.AddrSyms[idx-1], true
+}
+
+// SymWith finds the exported symbol that has the image-relative address rel in it, which
+// is what dladdr names: neither the one before it nor one that was not exported.
+func (img *Image) SymWith(rel uint64) (AddrSym, bool) {
+	i := sort.Search(len(img.AddrSyms), func(i int) bool { return img.AddrSyms[i].Offset > rel })
+	for i--; i >= 0 && rel-img.AddrSyms[i].Offset < img.widest; i-- {
+		if s := img.AddrSyms[i]; s.dynamic && rel-s.Offset < s.Size {
+			return s, true
+		}
+	}
+	return AddrSym{}, false
 }
 
 func readVaddr(f *elf.File, vaddr, size uint64) []byte {

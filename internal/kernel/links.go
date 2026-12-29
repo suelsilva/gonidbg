@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -13,6 +14,15 @@ const maxLinks = 40 // on the way to one file, as in Linux
 
 // follow replaces the links in p, the last component's only if last.
 func (c *Context) follow(p string, last bool) (string, int64) {
+	if rest, ok := strings.CutPrefix(p, "/proc/thread-self"); ok && strings.HasPrefix(rest, "/") {
+		p = "/proc/self/task/" + strconv.Itoa(c.tid()) + rest
+	}
+	if last && strings.HasPrefix(p, "/proc/") {
+		// Those to files. What a descriptor is of may have no name any more.
+		if target, ok := c.procLink(p); ok && strings.HasPrefix(target, "/") {
+			return c.follow(strings.TrimSuffix(target, " (deleted)"), true)
+		}
+	}
 	if len(c.links) == 0 {
 		return p, 0
 	}
@@ -64,6 +74,9 @@ func sysSymlinkat(c *Context, a [6]uint64) int64 {
 	if target == "" || p == "" {
 		return -ENOENT
 	}
+	if err := c.refuses(p, Write); err != 0 {
+		return err
+	}
 	if _, _, _, exists := c.pathExists(p); exists {
 		return -EEXIST
 	}
@@ -94,6 +107,9 @@ func sysMknodat(c *Context, a [6]uint64) int64 {
 	p := c.resolveAt(a[0], a[1])
 	if p == "" {
 		return -ENOENT
+	}
+	if err := c.refuses(p, Write); err != 0 {
+		return err
 	}
 	kind := a[2] & modeType
 	if kind != modeFIFO && kind != modeFile && kind != 0 {

@@ -39,6 +39,7 @@ func registerStartFns(e *Emulator) {
 		tp, _ := b.RegRead(emu.RegTPIDR_EL0)
 		_ = b.RegWrite(emu.RegX0, (tp+module+offset)&e.abi.allOnes())
 	}
+	e.hostByName["dlvsym"] = hostDlvsym
 	// Checks of calls through pointers, by a table that the linker makes. Nothing is
 	// found wrong.
 	e.hostByName["__cfi_slowpath"] = hostRet0

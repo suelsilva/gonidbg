@@ -10,6 +10,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"hash"
@@ -88,7 +89,9 @@ type Cipher struct {
 	tagBits         int
 	aad, data       []byte
 
-	opmode int // as given to init
+	opmode int  // as given to init
+	modern bool // of a version whose exceptions are those of java_conscrypt.go
+	spent  bool // in those, GCM encrypts once with a key and an IV
 	rsa    *rsaCipher
 }
 
@@ -97,6 +100,7 @@ type Cipher struct {
 // padding, of the second, BouncyCastle, and that shows in the exceptions.
 type rsaCipher struct {
 	bc  bool
+	odd bool   // OAEP with a digest by another name than its usual one
 	pad string // "", "PKCS1" or "OAEP"
 	paddingSpec
 	key *RSAKey
@@ -123,6 +127,7 @@ func newRSACipher(name string, parts []string, provider string) *Cipher {
 		if r.bc, r.pad, r.digest = true, "OAEP", m[1]; r.digest == "" {
 			r.digest = "SHA1"
 		}
+		r.odd = m[1] != "" && !strings.Contains(m[1], "-")
 		r.mgf = r.digest // a PC's Java has SHA-1 here, whatever the digest
 	}
 	return &Cipher{name: name, alg: "RSA", rsa: r}
@@ -207,6 +212,26 @@ func (x *Cipher) block() (cipher.Block, error) {
 func (x *Cipher) finish(random func([]byte)) (out []byte, class string, err error) {
 	in := x.data
 	x.data = nil
+	if x.rsa != nil && x.modern {
+		out, keep, wrong := x.rsa.finishModern(in, x.encrypt, random)
+		if keep {
+			x.data = in
+		}
+		if wrong != nil {
+			return nil, wrong.class, wrong.error
+		}
+		return out, "", nil
+	}
+	if x.modern {
+		defer func() {
+			if err == nil {
+				return
+			}
+			wrong := x.badData(class == exBlockSize || err == errShort)
+			out = nil
+			class, err = wrong.class, wrong.error
+		}()
+	}
 	if x.rsa != nil {
 		return x.rsa.finish(in, x.encrypt, random)
 	}
@@ -216,20 +241,36 @@ func (x *Cipher) finish(random func([]byte)) (out []byte, class string, err erro
 		return nil, "java/security/InvalidKeyException", err
 	}
 	if x.mode == "GCM" {
-		g, err := cipher.NewGCMWithTagSize(b, x.tagBits/8)
-		if len(x.iv) != 12 {
-			g, err = cipher.NewGCMWithNonceSize(b, len(x.iv))
-		}
+		g, err := cipher.NewGCMWithNonceSize(b, len(x.iv))
 		if err != nil {
-			return nil, "java/security/InvalidAlgorithmParameterException", err
+			return nil, exParameter, err
+		}
+		tag := x.tagBits / 8 // the first bytes of the whole one
+		if x.tagBits < 32 || x.tagBits > 128 || x.tagBits%8 != 0 {
+			return nil, exParameter, fmt.Errorf("Invalid value for MAC size: %d", x.tagBits)
 		}
 		if x.encrypt {
-			return g.Seal(nil, x.iv, in, x.aad), "", nil
+			x.spent = true
+			out = g.Seal(nil, x.iv, in, x.aad)
+			return out[:len(in)+tag], "", nil
 		}
-		out, err = g.Open(nil, x.iv, in, x.aad)
-		return out, "javax/crypto/AEADBadTagException", err
+		n := len(in) - tag
+		if n < 0 {
+			return nil, exTag, errShort
+		}
+		out = g.Seal(nil, x.iv, in[:n], nil)[:n] // the same operation both ways
+		if whole := g.Seal(nil, x.iv, out, x.aad); subtle.ConstantTimeCompare(whole[n:n+tag], in[n:]) == 0 {
+			return nil, exTag, errPadding
+		}
+		return out, "", nil
 	}
 	size := b.BlockSize()
+	if x.modern && len(in) == 0 && !x.encrypt {
+		if x.symmetricBC() {
+			return nil, exBlockSize, errPadding
+		}
+		return []byte{}, "", nil
+	}
 	if x.mode == "CTR" {
 		out = make([]byte, len(in))
 		cipher.NewCTR(b, x.iv).XORKeyStream(out, in)
@@ -294,8 +335,15 @@ func init() {
 				return nil
 			}
 			name := strings.ToUpper(alg)
+			if c.unknown = mac && c.vm.modern() && (name == "AESCMAC" || strings.HasPrefix(name, "PBEWITHHMAC")); c.unknown {
+				return nil // there are these too
+			}
 			if newHash(strings.TrimPrefix(name, "HMAC")) == nil || strings.HasPrefix(name, "HMAC") != mac {
-				c.vm.Throw("java/security/NoSuchAlgorithmException", alg+" "+class[strings.LastIndexByte(class, '/')+1:]+" not available")
+				why := alg + " " + class[strings.LastIndexByte(class, '/')+1:] + " not available"
+				if mac {
+					why = "Algorithm " + alg + " not available"
+				}
+				c.vm.Throw("java/security/NoSuchAlgorithmException", why)
 				return nil
 			}
 			return c.vm.object(class, &Digest{alg: alg, mac: mac})
@@ -303,6 +351,17 @@ func init() {
 	}
 	statics["java/security/MessageDigest->getInstance("+S+")Ljava/security/MessageDigest;"] = instance("java/security/MessageDigest", false)
 	statics["javax/crypto/Mac->getInstance("+S+")Ljavax/crypto/Mac;"] = instance("javax/crypto/Mac", true)
+	for class, get := range map[string]javaFunc{"java/security/MessageDigest": instance("java/security/MessageDigest", false), "javax/crypto/Mac": instance("javax/crypto/Mac", true)} {
+		statics[class+"->getInstance("+S+S+")L"+class+";"] = func(c *call) any {
+			if !c.checkProvider(class, c.str(0), c.str(1)) {
+				return nil
+			}
+			if c.unknown = c.unknown || !knownProvider(c.str(1)); c.unknown {
+				return nil
+			}
+			return get(c)
+		}
+	}
 	statics["java/security/MessageDigest->isEqual([B[B)Z"] = func(c *call) any { return bytes.Equal(c.bytes(0), c.bytes(1)) }
 	for _, kind := range []string{"MessageDigest", "Mac"} {
 		define(kind, map[string]javaFunc{
@@ -367,6 +426,7 @@ func init() {
 		p := strings.Split(strings.ToUpper(name), "/")
 		if p[0] == "RSA" {
 			if x := newRSACipher(name, p, provider); x != nil {
+				x.modern = c.vm.modern()
 				return c.vm.object("javax/crypto/Cipher", x)
 			}
 			c.unknown = true
@@ -375,7 +435,7 @@ func init() {
 		if len(p) == 1 {
 			p = append(p, "ECB", "PKCS5PADDING")
 		}
-		x := &Cipher{name: name, alg: p[0], tagBits: 128}
+		x := &Cipher{name: name, alg: p[0], tagBits: 128, modern: c.vm.modern()}
 		if len(p) == 3 {
 			x.mode, x.pad = p[1], p[2]
 		}
@@ -396,6 +456,9 @@ func init() {
 	statics["javax/crypto/Cipher->getInstance("+S+")Ljavax/crypto/Cipher;"] = func(c *call) any { return getCipher(c, "") }
 	statics["javax/crypto/Cipher->getInstance("+S+S+")Ljavax/crypto/Cipher;"] = func(c *call) any {
 		provider := c.str(1)
+		if !c.checkProvider("javax/crypto/Cipher", c.str(0), provider) {
+			return nil
+		}
 		if c.unknown = c.unknown || !knownProvider(provider); c.threw() {
 			return nil
 		}
@@ -405,8 +468,16 @@ func init() {
 		spec := x.rsa.paddingSpec
 		if withSpec && c.obj(2) != nil {
 			p, ok := c.obj(2).Value.(*paddingSpec)
-			if x.rsa.pad != "OAEP" {
-				c.vm.Throw("java/security/InvalidAlgorithmParameterException", "unknown param type: "+strings.ReplaceAll(c.obj(2).Class.Name, "/", "."))
+			if !ok && c.vm.modern() || x.rsa.pad != "OAEP" {
+				why := "unknown param type: " + strings.ReplaceAll(c.obj(2).Class.Name, "/", ".")
+				switch {
+				case !c.vm.modern():
+				case x.rsa.ofBC(x.name):
+					why = strings.Replace(why, "param", "parameter", 1)
+				case x.rsa.pad == "OAEP":
+					why = "Only OAEPParameterSpec accepted in OAEP mode"
+				}
+				c.vm.Throw(exParameter, why)
 				return nil
 			}
 			if c.unknown = !ok || p.pss || p.digest == ""; c.unknown {
@@ -417,6 +488,9 @@ func init() {
 		r := *x.rsa // a snapshot may share the old one
 		r.key, r.paddingSpec = key, spec
 		x.rsa, x.encrypt, x.inited, x.data = &r, x.opmode == 1 || x.opmode == 3, true, nil
+		if x.modern {
+			r.provider(x.name, x.encrypt)
+		}
 		return nil
 	}
 	start := func(c *call, withIV bool) any {
@@ -438,10 +512,31 @@ func init() {
 					}
 				}
 			case *ECKey, *Key:
+				if x.modern {
+					wrong := noProvider(x.name, o)
+					c.vm.Throw(wrong.class, wrong.Error())
+					return nil
+				}
 				c.vm.Throw("java/security/InvalidKeyException", "Need RSA private or public key")
 				return nil
 			}
 			c.unknown = true
+			return nil
+		}
+		if x.modern {
+			var spec *Object
+			if withIV {
+				spec = c.obj(2)
+			}
+			x.encrypt, x.data, x.aad, x.spent = x.opmode == 1 || x.opmode == 3, nil, nil, false
+			if c.unknown = c.vm.host.Random == nil && spec == nil && x.encrypt && x.mode != "ECB"; c.unknown {
+				return nil
+			}
+			if wrong := x.startModern(c.obj(1), spec, c.vm.host.Random); wrong != nil {
+				c.vm.Throw(wrong.class, wrong.Error())
+				return nil
+			}
+			x.inited = true
 			return nil
 		}
 		k := key(c, 1)
@@ -489,6 +584,9 @@ func init() {
 			c.vm.Throw("java/lang/IllegalStateException", "Cipher not initialized")
 			return nil
 		}
+		if x.reused(c) {
+			return nil
+		}
 		x.data = append(x.data, b...)
 		random := c.vm.host.Random
 		if r := x.rsa; r != nil && random == nil && x.encrypt && (r.pad == "OAEP" || r.pad == "PKCS1" && !r.key.private) {
@@ -512,7 +610,7 @@ func init() {
 	onlyRSA := func(fn func(c *call, x *Cipher) any) javaFunc {
 		return func(c *call) any {
 			x := c.recv.Value.(*Cipher)
-			if c.unknown = x.rsa == nil; c.unknown {
+			if c.unknown = x.rsa == nil && (x.inited || !x.modern); c.unknown {
 				return nil
 			}
 			if !x.inited {
@@ -598,7 +696,12 @@ func init() {
 		"doFinal()[B":     func(c *call) any { return final(c, nil) },
 		"doFinal([B)[B":   func(c *call) any { return final(c, c.bytes(0)) },
 		"doFinal([BII)[B": func(c *call) any { return final(c, c.region(0)) },
-		"updateAAD([B)V":  func(c *call) any { x := c.recv.Value.(*Cipher); x.aad = append(x.aad, c.bytes(0)...); return nil },
+		"updateAAD([B)V": func(c *call) any {
+			if x := c.recv.Value.(*Cipher); !x.reused(c) {
+				x.aad = append(x.aad, c.bytes(0)...)
+			}
+			return nil
+		},
 		"getIV()[B": func(c *call) any {
 			if iv := c.recv.Value.(*Cipher).iv; iv != nil {
 				return c.vm.byteArray(bytes.Clone(iv))
@@ -609,7 +712,11 @@ func init() {
 			x := c.recv.Value.(*Cipher)
 			if x.rsa != nil {
 				if !x.inited {
-					c.vm.Throw("java/lang/IllegalStateException", "cipher is not initialized")
+					why := "cipher is not initialized"
+					if x.modern && x.rsa.ofBC(x.name) {
+						why = "RSA Cipher not initialised"
+					}
+					c.vm.Throw("java/lang/IllegalStateException", why)
 					return nil
 				}
 				return int32(x.rsa.room(x.encrypt))

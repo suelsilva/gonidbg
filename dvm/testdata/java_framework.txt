@@ -1,0 +1,124 @@
+VERSION.ACTIVE_CODENAMES:String[]	[]
+VERSION.BASE_OS:String	
+VERSION.CODENAME:String	REL
+VERSION.INCREMENTAL:String	eng.generic.20231105
+VERSION.MEDIA_PERFORMANCE_CLASS:int	0
+VERSION.PREVIEW_SDK_FINGERPRINT:String	REL
+VERSION.PREVIEW_SDK_INT:int	0
+VERSION.RELEASE:String	14
+VERSION.RELEASE_OR_CODENAME:String	14
+VERSION.RELEASE_OR_PREVIEW_DISPLAY:String	14
+VERSION.SDK:String	34
+VERSION.SDK_INT:int	34
+VERSION.SECURITY_PATCH:String	2023-11-01
+Build.BOARD:String	set
+Build.BOOTLOADER:String	set
+Build.BRAND:String	set
+Build.CPU_ABI:String	set
+Build.CPU_ABI2:String	
+Build.DEVICE:String	set
+Build.DISPLAY:String	set
+Build.FINGERPRINT:String	set
+Build.HARDWARE:String	set
+Build.HOST:String	set
+Build.ID:String	set
+Build.IS_DEBUGGABLE:boolean	set
+Build.IS_EMULATOR:boolean	set
+Build.MANUFACTURER:String	set
+Build.MODEL:String	set
+Build.ODM_SKU:String	set
+Build.PRODUCT:String	set
+Build.RADIO:String	unknown
+Build.SERIAL:String	unknown
+Build.SKU:String	set
+Build.SOC_MANUFACTURER:String	set
+Build.SOC_MODEL:String	set
+Build.SUPPORTED_32_BIT_ABIS:String[]	[armeabi-v7a, armeabi]
+Build.SUPPORTED_64_BIT_ABIS:String[]	[arm64-v8a]
+Build.SUPPORTED_ABIS:String[]	[arm64-v8a, armeabi-v7a, armeabi]
+Build.TAGS:String	test-keys
+Build.TIME:long	set
+Build.TYPE:String	userdebug
+Build.UNKNOWN:String	unknown
+Build.USER:String	set
+property.android.openssl.version	OpenSSL 1.1.1 (compatible; BoringSSL)
+property.file.encoding	UTF-8
+property.file.separator	/
+property.http.agent	set
+property.java.class.path	.
+property.java.class.version	50.0
+property.java.compiler	
+property.java.ext.dirs	
+property.java.home	/apex/com.android.art
+property.java.io.tmpdir	/data/user/0/com.example.probe/cache
+property.java.library.path	/system/lib64:/system_ext/lib64
+property.java.net.preferIPv6Addresses	false
+property.java.runtime.name	Android Runtime
+property.java.runtime.version	0.9
+property.java.specification.name	Dalvik Core Library
+property.java.specification.vendor	The Android Project
+property.java.specification.version	0.9
+property.java.vendor	The Android Project
+property.java.vendor.url	http://www.android.com/
+property.java.version	0
+property.java.vm.name	Dalvik
+property.java.vm.specification.name	Dalvik Virtual Machine Specification
+property.java.vm.specification.vendor	The Android Project
+property.java.vm.specification.version	0.9
+property.java.vm.vendor	The Android Project
+property.java.vm.vendor.url	http://www.android.com/
+property.java.vm.version	2.1.0
+property.line.separator	\n
+property.os.arch	aarch64
+property.os.name	Linux
+property.path.separator	:
+property.user.dir	/
+property.user.home	
+property.user.language	en
+property.user.locale	en-US
+property.user.name	root
+property.user.region	US
+property.user.variant	
+sourceDir	<install2>/base.apk
+publicSourceDir	<install2>/base.apk
+nativeLibraryDir	<install2>/lib/arm64
+dataDir	/data/user/0/com.example.probe
+deviceProtectedDataDir	/data/user_de/0/com.example.probe
+processName	com.example.probe
+filesDir	/data/user/0/com.example.probe/files
+cacheDir	/data/user/0/com.example.probe/cache
+codeCacheDir	/data/user/0/com.example.probe/code_cache
+noBackup	/data/user/0/com.example.probe/no_backup
+codePath	<install2>/base.apk
+resourcePath	<install2>/base.apk
+externalFiles	/storage/emulated/0/Android/data/com.example.probe/files
+database	/data/user/0/com.example.probe/databases/x
+dir	/data/user/0/com.example.probe/app_x
+externalStorage	/storage/emulated/0
+dataDirectory	/data
+rootDirectory	/system
+obb	/storage/emulated/0/Android/obb/com.example.probe
+classLoader	dalvik.system.PathClassLoader[DexPathList[[zip file "<install2>/base.apk"],nativeLibraryDirectories=[<install2>/lib/arm64, <install2>/base.apk!/lib/arm64-v8a, /system/lib64, /system_ext/lib64]]]
+service.phone	android.telephony.TelephonyManager
+service.wifi	android.net.wifi.WifiManager
+service.connectivity	android.net.ConnectivityManager
+service.accessibility	android.view.accessibility.AccessibilityManager
+service.keyguard	android.app.KeyguardManager
+service.activity	android.app.ActivityManager
+service.location	android.location.LocationManager
+service.window	android.view.WindowManagerImpl
+service.sensor	android.hardware.SystemSensorManager
+service.uimode	android.app.UiModeManager
+service.display	android.hardware.display.DisplayManager
+service.audio	android.media.AudioManager
+service.power	android.os.PowerManager
+service.batterymanager	android.os.BatteryManager
+service.clipboard	android.content.ClipboardManager
+service.input_method	android.view.inputmethod.InputMethodManager
+service.notification	android.app.NotificationManager
+service.storage	android.os.storage.StorageManager
+service.bluetooth	android.bluetooth.BluetoothManager
+mapLibraryName	libsees.so
+forName.[I	class [I
+forName.int	java.lang.ClassNotFoundException: int
+forName.java/lang/String	java.lang.ClassNotFoundException: Invalid name: java/lang/String

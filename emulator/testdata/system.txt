@@ -1,0 +1,541 @@
+== maps
+<app>/lib/system.so inode 1 offset 0: r--p r-xp r--p rw-p
+/apex/com.android.runtime/lib/bionic/libm.so inode 1 offset 0: r--p r-xp r--p rw-p
+/system/lib/libz.so inode 1 offset 0: r--p r-xp r--p rw-p
+# /apex/com.android.runtime/lib/bionic/libdl.so inode 1 offset 0: r--p r-xp r--p
+# /system/lib/liblog.so inode 1 offset 0: r--p r-xp r--p rw-p
+/apex/com.android.runtime/lib/bionic/libc.so inode 1 offset 0: r--p r-xp r--p rw-p
+# /apex/com.android.runtime/bin/linker inode 1 offset 0: r--p r-xp r--p rw-p
+# special [stack] [vvar] [vdso]
+== modules
+getpid 1 /apex/com.android.runtime/lib/bionic/libc.so getpid
+sin 1 /apex/com.android.runtime/lib/bionic/libm.so sin
+dlopen 1 /apex/com.android.runtime/lib/bionic/libdl.so dlopen
+log 1 /system/lib/liblog.so __android_log_write
+zlib 1 /system/lib/libz.so crc32
+mine 1 <app>/lib/system.so -
+nowhere 0
+# first /system/bin/linker adds 1
+# has /system/bin/linker
+# has [vdso]
+has /system/lib/liblog.so
+has /apex/com.android.runtime/lib/bionic/libc.so
+has /apex/com.android.runtime/lib/bionic/libm.so
+has /apex/com.android.runtime/lib/bionic/libdl.so
+has /system/lib/libz.so
+has <app>/lib/system.so
+stop 7
+== loading
+libc.so: loaded
+libm.so: loaded
+libdl.so: loaded
+liblog.so: loaded
+libz.so: loaded
+libandroid.so: loaded
+libEGL.so: loaded
+libGLESv2.so: loaded
+libjnigraphics.so: loaded
+libOpenSLES.so: loaded
+libmediandk.so: loaded
+libaaudio.so: loaded
+libvulkan.so: loaded
+libstdc++.so: loaded
+libnativewindow.so: loaded
+libneuralnetworks.so: loaded
+libcamera2ndk.so: loaded
+libbinder_ndk.so: loaded
+libicu.so: loaded
+libcrypto.so: dlopen failed: library "libcrypto.so" not found
+libssl.so: dlopen failed: library "libssl.so" not found
+libsqlite.so: dlopen failed: library "libsqlite.so" not found
+libart.so: dlopen failed: library "libart.so" not found
+libcutils.so: dlopen failed: library "libcutils.so" not found
+libutils.so: dlopen failed: library "libutils.so" not found
+libbinder.so: dlopen failed: library "libbinder.so" not found
+libc++.so: dlopen failed: library "libc++.so" not found
+libandroid_runtime.so: dlopen failed: library "libandroid_runtime.so" not found
+libnativehelper.so: loaded
+libicuuc.so: loaded
+libselinux.so: dlopen failed: library "libselinux.so" not found
+libnetd_client.so: dlopen failed: library "libnetd_client.so" not found
+ld-android.so: dlopen failed: library "ld-android.so" not found
+libdl_android.so: dlopen failed: library "libdl_android.so" not found
+libbacktrace.so: dlopen failed: library "libbacktrace.so" not found
+libskia.so: dlopen failed: library "libskia.so" not found
+libexpat.so: dlopen failed: library "libexpat.so" not found
+libnope.so: dlopen failed: library "libnope.so" not found
+/system/lib/libc.so: loaded
+/system/lib/libz.so: loaded
+/system/lib/liblog.so: loaded
+/system/lib/libcutils.so: dlopen failed: library "/system/lib/libcutils.so" needed or dlopened by "<app>/lib/system.so" is not accessible for the namespace "clns-1"
+/system/lib/libssl.so: dlopen failed: library "/system/lib/libssl.so" needed or dlopened by "<app>/lib/system.so" is not accessible for the namespace "clns-1"
+/system/lib/libandroid_runtime.so: dlopen failed: library "/system/lib/libandroid_runtime.so" needed or dlopened by "<app>/lib/system.so" is not accessible for the namespace "clns-1"
+/apex/com.android.runtime/lib/bionic/libc.so: loaded
+/apex/com.android.art/lib/libart.so: dlopen failed: library "/apex/com.android.art/lib/libart.so" needed or dlopened by "<app>/lib/system.so" is not accessible for the namespace "clns-1"
+/apex/com.android.conscrypt/lib/libcrypto.so: dlopen failed: library "/apex/com.android.conscrypt/lib/libcrypto.so" needed or dlopened by "<app>/lib/system.so" is not accessible for the namespace "clns-1"
+/vendor/lib/libnope.so: dlopen failed: library "/vendor/lib/libnope.so" not found
+/system/lib/libnope.so: dlopen failed: library "/system/lib/libnope.so" not found
+/data/local/tmp/libnope.so: dlopen failed: library "/data/local/tmp/libnope.so" not found
+/libnope.so: dlopen failed: library "/libnope.so" not found
+sub/libnope.so: dlopen failed: library "sub/libnope.so" not found
+/proc/self/maps: dlopen failed: file offset for the library "/proc/self/maps" >= file size: 0 >= 0
+symbol 1 missing 0 undefined symbol: no_such_symbol
+default missing 0 undefined symbol: no_such_symbol
+nothing asked - bad handle 0 dlsym failed: invalid handle: 0x1235
+null name 0 dlsym failed: symbol name is null
+close 0 again -1 dlclose failed: invalid handle: 0x1235
+no load: libz 1 libnope 0 dlopen failed: library "libnope.so" not found
+flags 0x100000 0 dlopen failed: invalid flags to dlopen: 100000
+empty name 1 -
+self 1 version 1 other version 0 undefined symbol: getpid, version NOPE
+SHA256_Init 0 sqlite3_open 0 _ZN7android2spI14ProcessStateE 0 JNI_GetCreatedJavaVMs 0 inflate 1 SSL_new 0 gonidbg_stub 0 deflateInit_ 1 __cxa_throw 1 android_get_exported_namespace 0 ANativeWindow_fromSurface 0 
+== properties
+# ro.build.version.sdk found 31
+# ro.build.version.release found 12
+# ro.build.version.release_or_codename found 12
+ro.build.version.codename found REL
+# ro.build.version.incremental found 10564458
+# ro.build.version.security_patch found 2022-10-01
+ro.build.version.preview_sdk found 0
+ro.build.version.base_os found
+# ro.build.version.min_supported_target_sdk found 23
+ro.build.version.all_codenames found REL
+ro.build.id found set
+ro.build.display.id found set
+ro.build.type found userdebug
+# ro.build.tags found dev-keys
+ro.build.user found set
+ro.build.host found set
+ro.build.date found set
+ro.build.date.utc found set
+ro.build.fingerprint found set
+ro.build.characteristics found set
+ro.build.description found set
+ro.build.flavor found set
+ro.build.product found set
+ro.build.version.min_supported none
+ro.product.model found set
+ro.product.brand found set
+ro.product.name found set
+ro.product.device found set
+# ro.product.board found set
+ro.product.manufacturer found set
+ro.product.locale found set
+# ro.product.cpu.abi found x86_64
+ro.product.cpu.abi2 none
+# ro.product.cpu.abilist found x86_64,arm64-v8a
+# ro.product.cpu.abilist32 found
+# ro.product.cpu.abilist64 found x86_64,arm64-v8a
+ro.product.first_api_level found set
+ro.product.system.model found set
+ro.product.vendor.model found set
+ro.product.odm.model found set
+ro.product.product.model found set
+# ro.system.build.version.sdk found 31
+# ro.vendor.build.version.sdk found 31
+ro.system.build.fingerprint found set
+ro.vendor.build.fingerprint found set
+ro.bootimage.build.fingerprint none
+ro.vendor.api_level none
+ro.board.first_api_level none
+ro.serialno none
+ro.boot.serialno none
+ro.bootloader found set
+ro.baseband found set
+ro.hardware found set
+# ro.boot.hardware found set
+ro.boot.mode none
+ro.bootmode found set
+ro.boot.verifiedbootstate none
+ro.boot.flash.locked none
+ro.boot.vbmeta.device_state none
+ro.boot.veritymode found enforcing
+# ro.boot.qemu found set
+# ro.kernel.qemu found set
+ro.debuggable found 1
+ro.secure found 1
+# ro.adb.secure found 0
+ro.oem_unlock_supported none
+ro.crypto.state found encrypted
+ro.crypto.type found file
+# ro.zygote found zygote64
+ro.sf.lcd_density none
+ro.opengles.version found set
+ro.treble.enabled found true
+ro.vndk.version found set
+ro.apex.updatable found true
+# ro.dalvik.vm.native.bridge found libndk_translation.so
+# ro.dalvik.vm.isa.arm found x86
+ro.runtime.firstboot none
+# ro.config.ringtone found set
+ro.com.google.clientidbase none
+# gsm.version.baseband found set
+# gsm.operator.alpha found set
+# gsm.sim.state found set
+# gsm.sim.operator.numeric found set
+net.dns1 none
+net.hostname none
+persist.sys.timezone found set
+persist.sys.locale none
+persist.sys.language none
+# persist.sys.usb.config found set
+# sys.usb.state found set
+sys.boot_completed found 1
+dev.bootcomplete found 1
+# init.svc.adbd found running
+init.svc.zygote found running
+service.adb.root none
+service.bootanim.exit none
+dalvik.vm.heapsize found 512m
+dalvik.vm.heapgrowthlimit found 192m
+# dalvik.vm.isa.x86_64.variant found x86_64
+# dalvik.vm.isa.arm64.variant none
+selinux.reload_policy none
+wifi.interface none
+vold.decrypt none
+log.tag none
+debug.atrace.tags.enableflags found 0
+no.such.property none
+# foreach many 1
+directory Permission denied
+stat 0 kind 40711
+# properties_serial 0 property_info 0 u:object_r:default_prop:s0 0 u:object_r:build_prop:s0 0 u:object_r:serialno_prop:s0 -13 u:object_r:debug_prop:s0 0 
+== files
+/ stat 0 dir open -13 access -13 -30
+/data stat 0 dir open -13 access -13 -13
+/data/app stat 0 dir open -13 access -13 -13
+/data/data stat 0 dir open -13 access -13 -13
+/data/user/0 stat 0 link open -13 access -13 -13
+/data/local stat 0 dir open -13 access -13 -13
+/data/local/tmp stat 0 dir open -13 access -13 -13
+/data/system stat 0 dir open -13 access -13 -13
+/data/misc stat 0 dir open -13 access -13 -13
+# /sdcard stat 0 link open 0 access 0 -13
+/storage stat 0 dir open -13 access -13 -13
+# /mnt stat 0 dir open 0 access 0 -13
+/cache stat 0 dir open -13 access -13 -30
+/system stat 0 dir open 0 access 0 -30
+/system/bin stat 0 dir open -13 access -13 -30
+# /system/xbin stat 0 dir open -13 access -13 -30
+/system/lib stat 0 dir open 0 access 0 -30
+/system/etc stat 0 dir open 0 access 0 -30
+# /system/app stat 0 dir open 0 access 0 -30
+# /system/framework stat 0 dir open 0 access 0 -30
+# /system/fonts stat 0 dir open 0 access 0 -30
+/vendor stat 0 dir open 0 access 0 -30
+# /vendor/lib stat 0 dir open 0 access 0 -30
+# /product stat 0 dir open 0 access 0 -30
+# /system_ext stat 0 dir open 0 access 0 -30
+# /odm stat 0 dir open 0 access 0 -30
+/apex stat 0 dir open -13 access -13 -13
+/apex/com.android.runtime stat 0 dir open 0 access 0 -30
+# /apex/com.android.runtime/lib/bionic stat 0 dir open 0 access 0 -30
+# /apex/com.android.art/lib stat 0 dir open 0 access 0 -30
+/apex/com.android.tzdata stat 0 dir open 0 access 0 -30
+# /apex/com.android.conscrypt stat 0 dir open 0 access 0 -30
+/dev stat 0 dir open -13 access -13 -13
+# /dev/socket stat 0 dir open 0 access 0 -13
+/dev/block stat -13 open -13 access -13 -13
+/proc stat 0 dir open 0 access 0 -13
+# /proc/1 stat -13 open -2 access -2 -1
+# /proc/net stat 0 link open 0 access 0 -13
+# /proc/self stat 0 link open 0 access 0 -1
+/proc/self/fd stat 0 dir open 0 access 0 -13
+/proc/self/task stat 0 dir open 0 access 0 -13
+# /proc/self/net stat 0 dir open 0 access 0 -13
+# /proc/self/ns stat 0 dir open 0 access 0 -13
+/proc/sys/kernel stat 0 dir open 0 access 0 -13
+/sys stat 0 dir open -13 access -13 -13
+/sys/class stat 0 dir open -13 access -13 -13
+/sys/class/net stat 0 dir open -13 access -13 -13
+/sys/fs/selinux stat 0 dir open -13 access -13 -13
+/sys/devices/system/cpu stat 0 dir open 0 access 0 -13
+/sys/class/thermal stat 0 dir open -13 access -13 -13
+/sys/class/power_supply stat 0 dir open -13 access -13 -13
+/sbin stat -2 open -2 access -2 -2
+/config stat 0 dir open -13 access -13 -13
+/metadata stat -13 open -13 access -13 -13
+# /acct stat 0 dir open -13 access -13 -30
+/d stat 0 link open -13 access -13 -13
+/su stat -2 open -2 access -2 -2
+# /system/bin/app_process stat 0 120755 open 0 read 1 access 0 -30
+# /system/bin/linker stat -2 0 open -2 access -2 -2
+# /system/bin/linker stat 0 120755 open 0 read 1 access 0 -30
+# /system/bin/sh stat 0 100755 open 0 read 1 access 0 -30
+/system/bin/su stat -2 0 open -2 access -2 -2
+# /system/xbin/su stat -13 0 open -13 access -13 -13
+/sbin/su stat -2 0 open -2 access -2 -2
+# /system/bin/ls stat 0 120755 open 0 read 1 access 0 -30
+# /system/bin/toybox stat 0 100755 open 0 read 1 access 0 -30
+/system/build.prop stat 0 100600 open -13 access -13 -30
+/vendor/build.prop stat -13 0 open -13 access -13 -30
+/default.prop stat -2 0 open -2 access -2 -2
+/system/etc/prop.default stat -2 0 open -2 access -2 -2
+/system/etc/public.libraries.txt stat 0 100644 open 0 read 1 access 0 -30
+/system/etc/hosts stat 0 100644 open 0 read 1 access 0 -30
+# /system/etc/fonts.xml stat 0 100644 open 0 read 1 access 0 -30
+/system/etc/linker.config.txt stat -2 0 open -2 access -2 -2
+# /linkerconfig/ld.config.txt stat 0 100644 open 0 read 1 access 0 -13
+# /system/framework/framework.jar stat 0 100644 open 0 read 1 access 0 -30
+# /system/framework/framework-res.apk stat 0 100644 open 0 read 1 access 0 -30
+# /system/lib/libc.so stat 0 120644 open 0 read 1 access 0 -30
+# /system/lib/libandroid_runtime.so stat 0 100644 open 0 read 1 access 0 -30
+/system/usr/share/zoneinfo/tzdata stat 0 100644 open 0 read 1 access 0 -30
+/apex/com.android.tzdata/etc/tz/tzdata stat 0 100644 open 0 read 1 access 0 -30
+# /apex/com.android.runtime/bin/linker stat 0 100755 open 0 read 1 access 0 -30
+/apex/com.android.runtime/lib/bionic/libc.so stat 0 100644 open 0 read 1 access 0 -30
+/init stat -13 0 open -13 access -13 -13
+/init.rc stat -2 0 open -2 access -2 -2
+# /system/etc/init/hw/init.rc stat 0 100644 open 0 read 1 access 0 -30
+# /data/local.prop stat 0 100644 open -13 access 0 -13
+/data/anr stat -13 0 open -13 access -13 -13
+/data/tombstones stat -13 0 open -13 access -13 -13
+/dev/null stat 0 20666 open 0 read 0 access 0 0
+/dev/zero stat 0 20666 open 0 read 1 access 0 0
+/dev/random stat 0 20666 open 0 read 1 access 0 0
+/dev/urandom stat 0 20666 open 0 read 1 access 0 0
+# /dev/ashmem stat 0 20666 open -13 access 0 0
+# /dev/binder stat 0 120777 open 0 read -22 access 0 0
+/dev/kmsg stat -13 0 open -13 access -13 -13
+# /dev/tty stat 0 20666 open -6 access 0 0
+# /dev/ptmx stat 0 20666 open 0 read -11 access 0 0
+/dev/fuse stat -13 0 open -13 access -13 -13
+/dev/log/main stat -2 0 open -2 access -2 -2
+# /dev/socket/logdw stat -13 0 open -13 access -13 0
+# /dev/socket/logdr stat -13 0 open -13 access -13 0
+/dev/__properties__ stat 0 40711 open -13 access -13 -13
+/dev/mem stat -2 0 open -2 access -2 -2
+/dev/kvm stat -2 0 open -2 access -2 -2
+# /dev/qemu_pipe stat 0 120777 open 0 read -5 access 0 0
+/dev/socket/zygote stat -13 0 open -13 access -13 -13
+/proc/cpuinfo stat 0 100444 open 0 read 1 access 0 -13
+/proc/meminfo stat 0 100444 open 0 read 1 access 0 -13
+/proc/stat stat -13 0 open -13 access -13 -13
+/proc/version stat -13 0 open -13 access -13 -13
+/proc/uptime stat -13 0 open -13 access -13 -13
+/proc/loadavg stat -13 0 open -13 access -13 -13
+/proc/filesystems stat -13 0 open -13 access -13 -13
+/proc/mounts stat 0 120777 open 0 read 1 access 0 -13
+/proc/partitions stat -13 0 open -13 access -13 -13
+/proc/modules stat -13 0 open -13 access -13 -13
+/proc/vmstat stat -13 0 open -13 access -13 -13
+/proc/misc stat -13 0 open -13 access -13 -13
+/proc/kallsyms stat -13 0 open -13 access -13 -13
+/proc/cmdline stat -13 0 open -13 access -13 -13
+/proc/config.gz stat -13 0 open -13 access -13 -13
+/proc/interrupts stat -13 0 open -13 access -13 -13
+/proc/net/tcp stat -13 0 open -13 access -13 -13
+/proc/net/tcp6 stat -13 0 open -13 access -13 -13
+/proc/net/udp stat -13 0 open -13 access -13 -13
+/proc/net/arp stat -13 0 open -13 access -13 -13
+/proc/net/route stat -13 0 open -13 access -13 -13
+/proc/net/dev stat -13 0 open -13 access -13 -13
+/proc/net/unix stat -13 0 open -13 access -13 -13
+/proc/net/if_inet6 stat -13 0 open -13 access -13 -13
+/proc/1/cmdline stat -2 0 open -2 access -2 -2
+/proc/2/stat stat -2 0 open -2 access -2 -2
+/proc/sys/kernel/random/boot_id stat 0 100444 open 0 read 1 access 0 -13
+/proc/sys/kernel/random/uuid stat 0 100444 open 0 read 1 access 0 -13
+/proc/sys/kernel/osrelease stat -13 0 open -13 access -13 -13
+/proc/sys/kernel/randomize_va_space stat -13 0 open -13 access -13 -13
+/proc/sys/vm/overcommit_memory stat -13 0 open -13 access -13 -13
+/proc/sys/fs/pipe-max-size stat -13 0 open -13 access -13 -13
+/proc/sys/kernel/pid_max stat -13 0 open -13 access -13 -13
+/proc/sys/kernel/cap_last_cap stat -13 0 open -13 access -13 -13
+/proc/self/maps stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/smaps stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/smaps_rollup stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/status stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/stat stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/statm stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/cmdline stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/comm stat 0 100644 open 0 read 1 access 0 0
+/proc/self/environ stat 0 100400 open 0 read 1 access 0 -13
+/proc/self/auxv stat 0 100400 open 0 read 1 access 0 -13
+/proc/self/mounts stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/mountinfo stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/mem stat 0 100600 open 0 read -5 access 0 0
+# /proc/self/pagemap stat 0 100400 open 0 read 1 access 0 -13
+/proc/self/limits stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/cgroup stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/wchan stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/syscall stat 0 100400 open 0 read 1 access 0 -13
+# /proc/self/stack stat 0 100400 open 0 read -13 access 0 -13
+/proc/self/oom_score stat 0 100444 open 0 read 1 access 0 -13
+/proc/self/oom_adj stat 0 100644 open 0 read 1 access 0 0
+/proc/self/oom_score_adj stat 0 100644 open 0 read 1 access 0 0
+/proc/self/attr/current stat 0 100666 open 0 read 1 access 0 0
+/proc/self/attr/prev stat 0 100444 open 0 read 1 access 0 -13
+# /proc/self/exe stat 0 120777 open 0 read 1 access 0 -30
+/proc/self/root stat 0 120777 open -13 access -13 -30
+/proc/self/cwd stat 0 120777 open -13 access -13 -30
+/proc/self/io stat 0 100400 open 0 read 1 access 0 -13
+/proc/self/sched stat 0 100644 open 0 read 1 access 0 0
+/proc/self/personality stat 0 100400 open 0 read 1 access 0 -13
+/proc/self/loginuid stat 0 100644 open 0 read 1 access 0 0
+# /proc/self/timerslack_ns stat 0 100666 open 0 read -1 access 0 0
+# /proc/self/ns/net stat 0 120777 open -13 access -13 -1
+# /proc/self/clear_refs stat 0 100200 open -13 access -13 0
+/proc/self/numa_maps stat -2 0 open -2 access -2 -2
+/sys/devices/system/cpu/possible stat 0 100444 open 0 read 1 access 0 -13
+/sys/devices/system/cpu/present stat 0 100444 open 0 read 1 access 0 -13
+/sys/devices/system/cpu/online stat 0 100444 open 0 read 1 access 0 -13
+/sys/devices/system/cpu/kernel_max stat 0 100444 open 0 read 1 access 0 -13
+# /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq stat 0 100444 open 0 read 1 access 0 -13
+# /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq stat 0 100444 open 0 read 1 access 0 -13
+/sys/devices/system/cpu/cpu0/regs/identification/midr_el1 stat -2 0 open -2 access -2 -2
+/sys/class/net/wlan0/address stat -13 0 open -13 access -13 -13
+/sys/class/net/lo/address stat -13 0 open -13 access -13 -13
+/sys/class/android_usb/android0/iSerial stat -13 0 open -13 access -13 -13
+/sys/fs/selinux/enforce stat 0 100644 open -13 access -13 -13
+/sys/fs/selinux/status stat 0 100444 open -13 access -13 -13
+/sys/kernel/mm/transparent_hugepage/enabled stat 0 100644 open 0 read 1 access 0 -13
+/sys/block/mmcblk0/device/cid stat -2 0 open -2 access -2 -2
+/sys/module stat 0 40755 open -13 access -13 -13
+== contents
+# /proc/self/status: Name Umask State Tgid Ngid Pid PPid TracerPid Uid Gid FDSize Groups VmPeak VmSize VmLck VmPin VmHWM VmRSS RssAnon RssFile RssShmem VmData VmStk VmExe VmLib VmPTE VmSwap CoreDumping THP_enabled Threads SigQ SigPnd ShdPnd SigBlk SigIgn SigCgt CapInh CapPrm CapEff CapBnd CapAmb NoNewPrivs Seccomp Seccomp_filters Speculation_Store_Bypass Cpus_allowed Cpus_allowed_list Mems_allowed Mems_allowed_list voluntary_ctxt_switches nonvoluntary_ctxt_switches
+# /proc/meminfo: MemTotal MemFree MemAvailable Buffers Cached SwapCached Active Inactive Active(anon) Inactive(anon) Active(file) Inactive(file) Unevictable Mlocked SwapTotal SwapFree Dirty Writeback AnonPages Mapped Shmem KReclaimable Slab SReclaimable SUnreclaim KernelStack PageTables NFS_Unstable Bounce WritebackTmp CommitLimit Committed_AS VmallocTotal VmallocUsed VmallocChunk Percpu AnonHugePages ShmemHugePages ShmemPmdMapped FileHugePages FilePmdMapped CmaTotal CmaFree DirectMap4k DirectMap2M
+  Umask:	0077
+#   State:	S (sleeping)
+  PPid other
+  TracerPid:	0
+  FDSize:	128
+  Groups has inet 0 everybody 1
+  SigBlk:	0000000080001204
+#   SigIgn:	0000000000000001
+  CapInh:	0000000000000000
+  CapEff:	0000000000000000
+  CapBnd:	0000000000000000
+  CapAmb:	0000000000000000
+  NoNewPrivs:	0
+  Seccomp:	2
+ppid 1 0
+# stat fields 52 state S
+# cgroup lines 5 4:memory:/ 3:cpuset:/top-app 2:cpu:/top-app 1:blkio:/ 0::/ 
+# context u:r:untrusted_app:s0:c145,c256
+mount / ext4 ro
+mount /dev tmpfs rw
+mount /dev/pts devpts rw
+mount /proc proc rw
+mount /sys sysfs rw
+mount /sys/fs/selinux selinuxfs rw
+mount /vendor ext4 ro
+mount /apex tmpfs rw
+mount /apex/com.android.runtime ext4 ro
+mount /data ext4 rw
+mount /storage tmpfs rw
+limits: [Limit] [Max cpu time] [Max file size] [Max data size] [Max stack size] [Max core file size] [Max resident set] [Max processes] [Max open files] [Max locked memory] [Max address space] [Max file locks] [Max pending signals] [Max msgqueue size] [Max nice priority] [Max realtime priority] [Max realtime timeout]
+link /proc/self/exe /system/bin/app_process
+link /proc/self/cwd /
+link /proc/self/root /
+link /sdcard /storage/self/primary
+link /etc /system/etc
+link /bin /system/bin
+link /system/bin/linker /apex/com.android.runtime/bin/linker
+link /system/bin/ls toybox
+link /system/bin/app_process app_process
+link /system/lib/libc.so /apex/com.android.runtime/lib/bionic/libc.so
+link /default.prop -2
+link /d /sys/kernel/debug
+link /proc/self/fd/0 /dev/null
+link /proc/mounts self/mounts
+link /proc/net self/net
+# link /proc/thread-self 6855/task/6874
+link /proc/self/ns/net namespace
+processes own 1 others 0
+# cpuinfo keys: address sizes; apicid; bogomips; bugs; cache size; cache_alignment; clflush size; core id; cpu MHz; cpu cores; cpu family; cpuid level; flags; fpu; fpu_exception; initial apicid; microcode; model; model name; physical id; power management; processor; siblings; stepping; vendor_id; wp;
+statfs / 0 ef53
+statfs /data 0 ef53
+statfs /dev 0 1021994
+statfs /proc 0 9fa0
+statfs /sys 0 62656572
+statfs /system 0 ef53
+statfs /apex/com.android.runtime 0 ef53
+statfs /storage/emulated/0 0 65735546
+== process
+# environment ANDROID_ART_ROOT ANDROID_ASSETS ANDROID_BOOTLOGO ANDROID_DATA ANDROID_I18N_ROOT ANDROID_ROOT ANDROID_SOCKET_usap_pool_primary ANDROID_SOCKET_zygote ANDROID_STORAGE ANDROID_TZDATA_ROOT ASEC_MOUNTPOINT BOOTCLASSPATH DEX2OATBOOTCLASSPATH DOWNLOAD_CACHE EXTERNAL_STORAGE PATH SYSTEMSERVERCLASSPATH
+PATH=/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin
+ANDROID_ROOT=/system
+ANDROID_DATA=/data
+ANDROID_STORAGE=/storage
+ANDROID_ART_ROOT=/apex/com.android.art
+ANDROID_I18N_ROOT=/apex/com.android.i18n
+ANDROID_TZDATA_ROOT=/apex/com.android.tzdata
+ANDROID_ASSETS=/system/app
+EXTERNAL_STORAGE=/sdcard
+ASEC_MOUNTPOINT=/mnt/asec
+ANDROID_BOOTLOGO=1
+DOWNLOAD_CACHE=/data/cache
+# TMPDIR=(none)
+HOME=(none)
+# ANDROID_SOCKET_zygote=18
+limit 0 inf inf
+limit 1 inf inf
+limit 2 inf inf
+limit 3 8388608 inf
+limit 4 0 inf
+limit 5 inf inf
+limit 6 some
+limit 7 32768 32768
+# limit 8 8388608 8388608
+limit 9 inf inf
+limit 10 inf inf
+limit 11 some
+limit 12 819200 819200
+limit 13 40 40
+limit 14 0 0
+limit 15 inf inf
+# dumpable 1 seccomp 2 no new privileges 0 keep caps 1 timer slack 50000 pdeathsig ok
+blocked 3 10 13 32
+# not default 1:ignored 4:handled 5:handled 6:handled 7:handled 8:handled 11:handled 16:handled 31:handled 34:handled 35:handled 36:handled 38:handled 39:handled
+auxv secure 1 page 4096 clktck 100 uid 0
+uid range 1 gid same 1
+groups 9997 and own 1
+umask 77 cpus 1
+target 34 device 1
+== zones
+America/Sao_Paulo 0: 1969-12-31 21:00:00 -0300 -03 dst 0 back 1
+America/Sao_Paulo 1700000000: 2023-11-14 19:13:20 -0300 -03 dst 0 back 1
+America/Sao_Paulo 1720000000: 2024-07-03 06:46:40 -0300 -03 dst 0 back 1
+America/Sao_Paulo 1540000000: 2018-10-19 22:46:40 -0300 -03 dst 0 back 1
+America/Sao_Paulo 1546300800: 2018-12-31 22:00:00 -0200 -02 dst 1 back 1
+UTC 0: 1970-01-01 00:00:00 +0000 UTC dst 0 back 1
+UTC 1700000000: 2023-11-14 22:13:20 +0000 UTC dst 0 back 1
+UTC 1720000000: 2024-07-03 09:46:40 +0000 UTC dst 0 back 1
+UTC 1540000000: 2018-10-20 01:46:40 +0000 UTC dst 0 back 1
+UTC 1546300800: 2019-01-01 00:00:00 +0000 UTC dst 0 back 1
+Asia/Shanghai 0: 1970-01-01 08:00:00 +0800 CST dst 0 back 1
+Asia/Shanghai 1700000000: 2023-11-15 06:13:20 +0800 CST dst 0 back 1
+Asia/Shanghai 1720000000: 2024-07-03 17:46:40 +0800 CST dst 0 back 1
+Asia/Shanghai 1540000000: 2018-10-20 09:46:40 +0800 CST dst 0 back 1
+Asia/Shanghai 1546300800: 2019-01-01 08:00:00 +0800 CST dst 0 back 1
+Europe/London 0: 1970-01-01 01:00:00 +0100 BST dst 0 back 1
+Europe/London 1700000000: 2023-11-14 22:13:20 +0000 GMT dst 0 back 1
+Europe/London 1720000000: 2024-07-03 10:46:40 +0100 BST dst 1 back 1
+Europe/London 1540000000: 2018-10-20 02:46:40 +0100 BST dst 1 back 1
+Europe/London 1546300800: 2019-01-01 00:00:00 +0000 GMT dst 0 back 1
+Asia/Kolkata 0: 1970-01-01 05:30:00 +0530 IST dst 0 back 1
+Asia/Kolkata 1700000000: 2023-11-15 03:43:20 +0530 IST dst 0 back 1
+Asia/Kolkata 1720000000: 2024-07-03 15:16:40 +0530 IST dst 0 back 1
+Asia/Kolkata 1540000000: 2018-10-20 07:16:40 +0530 IST dst 0 back 1
+Asia/Kolkata 1546300800: 2019-01-01 05:30:00 +0530 IST dst 0 back 1
+America/New_York 0: 1969-12-31 19:00:00 -0500 EST dst 0 back 1
+America/New_York 1700000000: 2023-11-14 17:13:20 -0500 EST dst 0 back 1
+America/New_York 1720000000: 2024-07-03 05:46:40 -0400 EDT dst 1 back 1
+America/New_York 1540000000: 2018-10-19 21:46:40 -0400 EDT dst 1 back 1
+America/New_York 1546300800: 2018-12-31 19:00:00 -0500 EST dst 0 back 1
+No/Such 0: 1970-01-01 00:00:00 +0000 GMT dst 0 back 1
+No/Such 1700000000: 2023-11-14 22:13:20 +0000 GMT dst 0 back 1
+No/Such 1720000000: 2024-07-03 09:46:40 +0000 GMT dst 0 back 1
+No/Such 1540000000: 2018-10-20 01:46:40 +0000 GMT dst 0 back 1
+No/Such 1546300800: 2019-01-01 00:00:00 +0000 GMT dst 0 back 1
+GMT+3 0: 1969-12-31 21:00:00 -0300 GMT dst 0 back 1
+GMT+3 1700000000: 2023-11-14 19:13:20 -0300 GMT dst 0 back 1
+GMT+3 1720000000: 2024-07-03 06:46:40 -0300 GMT dst 0 back 1
+GMT+3 1540000000: 2018-10-19 22:46:40 -0300 GMT dst 0 back 1
+GMT+3 1546300800: 2018-12-31 21:00:00 -0300 GMT dst 0 back 1
+<-03>3 0: 1969-12-31 21:00:00 -0300 -03 dst 0 back 1
+<-03>3 1700000000: 2023-11-14 19:13:20 -0300 -03 dst 0 back 1
+<-03>3 1720000000: 2024-07-03 06:46:40 -0300 -03 dst 0 back 1
+<-03>3 1540000000: 2018-10-19 22:46:40 -0300 -03 dst 0 back 1
+<-03>3 1546300800: 2018-12-31 21:00:00 -0300 -03 dst 0 back 1

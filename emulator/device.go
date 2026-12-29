@@ -36,21 +36,12 @@ const (
 	defaultHWCap = 0xff
 )
 
-func defaultEnv() map[string]string {
-	return map[string]string{
-		"PATH":             "/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin",
-		"ANDROID_ROOT":     "/system",
-		"ANDROID_DATA":     "/data",
-		"EXTERNAL_STORAGE": "/sdcard",
-	}
-}
-
 // setupDevice fills in what the guest reads from memory at start-up. It returns where
 // the name of the program and the environment are.
 func (e *Emulator) setupDevice() (progname, environ uint64) {
 	e.auxv = map[uint64]uint64{
-		4: e.abi.phent, atPageSize: 0x1000, atUID: 10000, atEUID: 10000, atGID: 10000, atEGID: 10000, atHWCap: e.abi.hwcap,
-		atClkTck: 100, atSecure: 0, atHWCap2: e.abi.hwcap2, atRandom: e.atRandom, atPlatform: e.WriteCStringAlloc(e.abi.platform),
+		4: e.abi.phent, atPageSize: 0x1000, atUID: e.android.startUser(), atEUID: e.android.startUser(), atGID: e.android.startUser(), atEGID: e.android.startUser(), atHWCap: e.abi.hwcap,
+		atClkTck: 100, atSecure: e.android.secure(), atHWCap2: e.abi.hwcap2, atRandom: e.atRandom, atPlatform: e.WriteCStringAlloc(e.abi.platform),
 	}
 	maps.Copy(e.auxv, e.cfg.Auxv)
 	if e.abi.ptr == 4 {
@@ -67,7 +58,7 @@ func (e *Emulator) setupDevice() (progname, environ uint64) {
 
 	env := e.cfg.Env
 	if env == nil {
-		env = defaultEnv()
+		env = e.environment()
 	}
 	var vars []string
 	for _, k := range slices.Sorted(maps.Keys(env)) {
@@ -158,7 +149,7 @@ func hostSystemPropertyForeach(e *Emulator, b emu.Backend) {
 func hostDlIteratePhdr(e *Emulator, b emu.Backend) {
 	ptr := e.abi.ptr
 	// struct dl_phdr_info: address, name, headers and their number; then two
-	// counters of 64 bits and the TLS block, which are left at zero.
+	// counters of 64 bits, of what was loaded and unloaded, and the TLS block.
 	infoSize := 6*ptr + 16
 	ePhoff, ePhnum := 32, 56
 	if ptr == 4 {
@@ -174,9 +165,10 @@ func hostDlIteratePhdr(e *Emulator, b emu.Backend) {
 		}
 		info := make([]byte, 0, infoSize)
 		info = e.abi.appendPointer(info, m.Base)
-		info = e.abi.appendPointer(info, e.internDlStr(m.guestPath(e.vm.App().PackageName)))
+		info = e.abi.appendPointer(info, e.internDlStr(m.guestPath(e.vm.App())))
 		info = e.abi.appendPointer(info, m.Base+e.abi.pointer(header[ePhoff:]))
 		info = append(info, header[ePhnum:ePhnum+2]...)[:infoSize]
+		binary.LittleEndian.PutUint64(info[4*ptr:], uint64(len(e.modules)))
 		p := e.WriteScratch(info)
 		ret, err = e.CallFunc(fn, p, infoSize, data)
 		e.Free(p)

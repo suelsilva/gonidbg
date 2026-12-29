@@ -34,7 +34,7 @@ func registerHostFns(e *Emulator) {
 	e.hostByName["dlopen"] = hostDlopen
 	e.hostByName["android_dlopen_ext"] = hostDlopen
 	e.hostByName["dlsym"] = hostDlsym
-	e.hostByName["dlclose"] = hostRet0
+	e.hostByName["dlclose"] = hostDlclose
 	e.hostByName["dlerror"] = hostDlerror
 	e.hostByName["dladdr"] = hostDladdr
 
@@ -92,12 +92,12 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 		return
 	}
 	rawName, err := e.ReadCStr(namePtr)
-	if err != nil || rawName == "" {
+	if err != nil || rawName == "" && !e.android.modern() {
 		e.dlErr = "dlopen failed: invalid library path"
 		_ = b.RegWrite(emu.RegX0, 0)
 		return
 	}
-	if other := map[uint64]string{4: "lib64", 8: "lib"}[e.abi.ptr]; isSystemLibPath(rawName) && strings.Contains(rawName, "/"+other+"/") {
+	if other := map[uint64]string{4: "lib64", 8: "lib"}[e.abi.ptr]; e.restricted(b) == nil && isSystemLibPath(rawName) && strings.Contains(rawName, "/"+other+"/") {
 		// The file is there, but for the other kind of process.
 		is, want := 64, 32
 		if e.abi.ptr == 8 {
@@ -105,6 +105,21 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 		}
 		e.dlErr = fmt.Sprintf("dlopen failed: \"%s\" is %d-bit instead of %d-bit", rawName, is, want)
 		_ = b.RegWrite(emu.RegX0, 0)
+		return
+	}
+	if caller := e.restricted(b); caller != nil {
+		flags, _ := b.RegRead(emu.RegX1)
+		handle, message := e.libraryOpen(caller, rawName, uint64(uint32(flags)))
+		const rtldGlobal = 0x100
+		for _, m := range e.modules {
+			if m.Base == handle && flags&rtldGlobal != 0 {
+				for _, dep := range breadthFirst(m) {
+					dep.global = true
+				}
+			}
+		}
+		e.dlErr = message
+		_ = b.RegWrite(emu.RegX0, handle)
 		return
 	}
 	base := filepath.Base(rawName)
@@ -186,7 +201,7 @@ func hostDlsym(e *Emulator, b emu.Backend) {
 	handle, _ := b.RegRead(emu.RegX0)
 	symPtr, _ := b.RegRead(emu.RegX1)
 	if symPtr == 0 {
-		e.dlErr = "dlsym: null symbol name"
+		e.dlErr = "dlsym failed: symbol name is null"
 		_ = b.RegWrite(emu.RegX0, 0)
 		return
 	}
@@ -206,6 +221,12 @@ func hostDlsym(e *Emulator, b emu.Backend) {
 		}
 	}
 
+	if caller := e.restricted(b); caller != nil {
+		a, message := e.librarySym(caller, handle, sym)
+		e.dlErr = message
+		_ = b.RegWrite(emu.RegX0, a)
+		return
+	}
 	if a, ok := e.dlsym(handle, sym); ok {
 		e.dlErr = ""
 		_ = b.RegWrite(emu.RegX0, a)
@@ -274,6 +295,29 @@ func hostDlerror(e *Emulator, b emu.Backend) {
 	_ = b.RegWrite(emu.RegX0, e.dlErrBuf)
 }
 
+// stubName is the function of the system that is done in Go at an address.
+func (e *Emulator) stubName(addr uint64) (string, bool) {
+	if addr < stubBase || addr >= stubBase+stubSize {
+		return "", false
+	}
+	for name, a := range e.hostStubs {
+		if a == e.abi.plain(addr) || a == addr {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// definer is the library that has a function, and its address there.
+func (e *Emulator) definer(name string) (*Module, uint64) {
+	for _, m := range e.modules {
+		if off, ok := m.Img.Exports[name]; ok && m.sysLib {
+			return m, m.Base + off
+		}
+	}
+	return nil, 0
+}
+
 // hostDladdr implements dladdr(const void* addr, Dl_info* info).
 // Dl_info is four pointers: dli_fname, dli_fbase, dli_sname and dli_saddr.
 func hostDladdr(e *Emulator, b emu.Backend) {
@@ -283,15 +327,18 @@ func hostDladdr(e *Emulator, b emu.Backend) {
 		_ = b.RegWrite(emu.RegX0, 0)
 		return
 	}
-	m := e.ModuleAt(addr)
+	m, at := e.ModuleAt(addr), addr
+	if name, ok := e.stubName(addr); ok { // it stands for the function of a library
+		m, at = e.definer(name)
+	}
 	if m == nil {
 		_ = e.be.MemWrite(info, make([]byte, 4*e.abi.ptr))
 		_ = b.RegWrite(emu.RegX0, 0)
 		return
 	}
-	fnamePtr := e.internDlStr(m.guestPath(e.vm.App().PackageName))
+	fnamePtr := e.internDlStr(m.guestPath(e.vm.App()))
 	var snamePtr, saddr uint64
-	if s, ok := m.Img.SymAt(addr - m.Base); ok && s.Name != "" {
+	if s, ok := m.Img.SymWith(at - m.Base); ok {
 		snamePtr = e.internDlStr(s.Name)
 		saddr = m.Base + s.Offset
 		if s.Thumb { // as the symbol has it

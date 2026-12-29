@@ -24,7 +24,7 @@ func onFd(c *Context, a [6]uint64) int64 {
 func setID(args int) Handler {
 	return func(_ *Context, a [6]uint64) int64 {
 		for _, id := range a[:args] {
-			if uint32(id) != appUID && int32(id) != -1 {
+			if uint32(id) != AppUID && int32(id) != -1 {
 				return -EPERM
 			}
 		}
@@ -36,6 +36,9 @@ func (c *Context) setMode(p string, mode uint64) int64 {
 	_, isDir, old, exists := c.pathExists(p)
 	if !exists {
 		return -ENOENT
+	}
+	if err := c.refuses(p, Write); err != 0 {
+		return err
 	}
 	set(&c.modes, inoFor(p), old&modeType|uint32(mode)&0o7777)
 	c.notify(p, inAttrib|dirBit(isDir), 0)

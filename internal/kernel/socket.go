@@ -290,7 +290,7 @@ func sysGetsockopt(c *Context, a [6]uint64) int64 {
 	case soSndbuf, soRcvbuf:
 		v = []uint32{212992}
 	case soPeercred:
-		v = []uint32{uint32(c.Pid), appUID, appUID}
+		v = []uint32{uint32(c.Pid), AppUID, AppUID}
 	case soDomain:
 		v = []uint32{1}
 	default:

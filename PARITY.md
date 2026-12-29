@@ -24,7 +24,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Network sockets | no | `socket` fails with `EACCES`, as for an app without permission. Socket pairs work |
 | `fork`, `clone` | no | Fail with `ENOSYS` |
 | Threads, signals, timers | done | `pthread_t` is libc's structure, so its functions work on it. Compared with a real Android, `emulator/testdata/threads.cc` |
-| Properties | done | From the property area, as in unidbg, minus the serial number |
+| Properties | done | From the property area, as in unidbg, minus the serial number. Android 14's are of a generic AOSP build |
 | Hooks, tracing, debugger | done | In Go, instead of HookZz, Dobby, Whale and xHook |
 | gdb and IDA servers | no | |
 | Stack unwinder | no | |
@@ -45,6 +45,9 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 - **libc:** with what an Android 11 system prints, `emulator/testdata/libc.txt`.
 - **Threads, signals and system calls:** with what an Android 12 system answers,
   `emulator/testdata/threads.txt`.
+- **What an application of Android 14 sees:** with what a real application is told on
+  Android 12 and 16, by native code (`emulator/testdata/system.txt`) and by the Java
+  library (`dvm/testdata/java_android.txt`, `java_framework.txt`).
 - **The order symbols are searched in:** with the source of Android 6's linker,
   `emulator/testdata/order`.
 - **Everything else:** with what Linux and Android document, through the libraries

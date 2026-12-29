@@ -1,6 +1,6 @@
 # Plan: a newer Android (14, API level 34)
 
-Status: **stages 1 to 3, 5 and 7 of 8 are done, and most of 4.** Same rules as the rest of the fork: Go only,
+Status: **stages 1 to 3 and 5 to 7 of 8 are done, and most of 4.** Same rules as the rest of the fork: Go only,
 `interp` engine, no cgo, no JVM, no other module. Both versions are kept, side by side.
 Android 6 stays the default until this one passes the same tests.
 
@@ -83,10 +83,36 @@ exists of 14.
      at the end;
    - the 52 calls: symbolic links, named pipes, extended attributes,
      `inotify`, `splice`, the memory of the process, `pidfd_*`, capabilities.
-6. **What an application sees.** Properties, `Build`, `/apex` paths in
-   `/proc/self/maps` and `dladdr`, `dlopen` with namespaces (what Android 7 and later
-   refuse to an application), `/dev/__properties__` as a directory, and what changed in
-   the Java library: PSS, OAEP's mask, plain `"RSA"`, exceptions.
+6. **What an application sees: done.** Two references, both of a real application on the
+   emulator images of Android 12 and 16, which agree on nearly everything, and Android
+   14's source where they do not: `emulator/testdata/system.cc` for native code and
+   `dvm/testdata/RefAndroid.java`, `RefAndroidExtra.java` for the Java library.
+   - **Libraries:** the runtime's are in `/apex` for `/proc/self/maps`, `dladdr` and
+     `dl_iterate_phdr`; what the linker wrote is read-only afterwards. `dlopen` has
+     namespaces: the application's libraries and the public ones, and for the others
+     the linker's messages. `dlsym(RTLD_DEFAULT)` finds what was loaded with who asks,
+     not what another library of the application has. `dladdr` names a symbol only if the
+     address is in it, on both versions: it used to name the one before.
+   - **Files:** what the policy hides (`emulator/appview.go`), which error comes for
+     each, symbolic links, modes, owners, and `/proc/self` as a kernel 5.15 writes it.
+     `/proc/self/mem` reads and writes the memory, on both versions.
+   - **Process:** environment, limits, groups, parent, signals that ART leaves blocked,
+     `AT_SECURE`, seccomp told but not done.
+   - **Time zones:** there were none, and every local time was GMT. Now IANA's 2025a.
+     Android 6 keeps its own file, of 2015, in which Brazil still has summer time.
+   - **Properties and `Build`:** those of AOSP's generic `aosp_arm64`, which is nobody's
+     device, until a user gives others.
+   - **Java library:** the exceptions of conscrypt and of the little that BouncyCastle
+     still does, GCM's rule of not encrypting twice, `BigInteger.hashCode`, what is said
+     of bad indexes and numbers, `System.getProperty`, `Context`'s directories.
+     3,620 cases are the same. OAEP turned out not to have changed.
+
+   Not the same, and why: 106 lines of `system.txt` begin with `#`. Most are of
+   the image (its processor, its version, files that are not here). The others are
+   limits: the linker and `[vdso]` are not in the map of the memory, `liblog` is Android
+   6's, and files that exist but have nothing to show (`/system/bin/sh`,
+   `framework.jar`) cannot be opened. `Double.toString` gives the shortest digits, as
+   Android 16 does; Android 14 gives one more for some numbers, as 1 in 6 powers of two.
 7. **ARMv8 instructions in 32-bit code: done.** `internal/arm32/armv8.go`. Android 14's 32-bit libraries are built for
    them and Android 6's were not. libc++ does not start without loads and stores with
    acquire and release, and libm rounds with `VRINT`. libcrypto and libz use AES, SHA
@@ -104,9 +130,9 @@ exists of 14.
 
 ## Open questions
 
-- **Which device?** Android 6's properties are a Nexus 5X's, from unidbg. For 14 there
-  is nothing to copy; the neutral choice is a generic AOSP build that says so. The
-  values of a real device are the user's to give.
+- **Which device?** Android 6's properties are a Nexus 5X's, from unidbg. For 14 they
+  are of a generic AOSP build that says so. The values of a real device are the user's
+  to give.
 - **Cost**, measured: an emulator starts in 10 ms, to Android 6's 6, and takes 4 to 5 MB,
   to its 2.
 - **Size.** The binary carries the libraries: about 7 MB more, if both versions go.

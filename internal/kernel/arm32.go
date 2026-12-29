@@ -317,7 +317,7 @@ var arm32Handlers = map[uint64]Handler{
 	},
 	239: func(c *Context, a [6]uint64) int64 { return c.sendfile(a, 8) }, // sendfile64
 	266: statfs64,
-	267: statfs64,
+	267: fstatfs64,
 	269: func(c *Context, a [6]uint64) int64 { // utimes(path, two struct timeval)
 		p := c.resolveAt(workDirFd, a[0])
 		if _, _, _, exists := c.pathExists(p); !exists {
@@ -369,12 +369,31 @@ func oldSigaction(c *Context, a [6]uint64) int64 {
 
 // statfs64 has the size of the buffer between the file and the buffer.
 func statfs64(c *Context, a [6]uint64) int64 {
+	p, err := c.statfsPath(a[0])
+	if err != 0 {
+		return err
+	}
+	return c.statfs64(p, a)
+}
+
+func fstatfs64(c *Context, a [6]uint64) int64 {
+	if err := onFd(c, a); err != 0 {
+		return err
+	}
+	p := "/dev/null"
+	if f := c.fdTable()[int32(a[0])]; f != nil {
+		p = f.path
+	}
+	return c.statfs64(p, a)
+}
+
+func (c *Context) statfs64(p string, a [6]uint64) int64 {
 	const size = 84 // the structure is packed; in C it takes 88
 	if a[1] != size && a[1] != 88 {
 		return -EINVAL
 	}
 	le := binary.LittleEndian
-	b := le.AppendUint32(nil, 0xef53) // ext4
+	b := le.AppendUint32(nil, uint32(fileSystem(p)))
 	b = le.AppendUint32(b, 4096)
 	for _, v := range []uint64{16 * 1024 * 256, 8 * 1024 * 256, 8 * 1024 * 256, 1000000, 900000, 0} {
 		b = le.AppendUint64(b, v) // blocks, free, available; files, free; id

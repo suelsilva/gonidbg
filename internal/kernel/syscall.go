@@ -139,6 +139,8 @@ const (
 	EINVAL  = 22
 	ENOTTY  = 25
 	E2BIG   = 7
+	EROFS   = 30
+	EIO     = 5
 	ENXIO   = 6
 	ENODATA = 61
 	ELOOP   = 40
@@ -161,8 +163,8 @@ const (
 	EINTR           = 4
 )
 
-// appUID is the uid and gid the guest runs as, u0_a0.
-const appUID = 10000
+// AppUID is the uid and gid the guest runs as, u0_a0.
+const AppUID = 10000
 
 const oCLOEXEC = 0x80000
 
@@ -189,6 +191,7 @@ const (
 	fkPipeRW // a named pipe, open for both
 	fkInotify
 	fkPidfd
+	fkMem // /proc/self/mem
 )
 
 // Context is the state a syscall handler operates on.
@@ -214,6 +217,19 @@ type Context struct {
 	Comm   string // name of the main thread until prctl changes it
 	// HasThread reports whether tid is a live thread other than the main one.
 	HasThread func(tid int) bool
+
+	// View is the policy on files: an error number for what the application may not do.
+	// nil: it may do anything.
+	View func(p string, how Access) int64
+	// Limits are the resource limits that are not the kernel's defaults, soft and hard.
+	Limits map[uint64][2]uint64
+	// Groups are the supplementary groups.
+	Groups []uint32
+	// ParentPid is the process that this one comes from. 0: init.
+	ParentPid int
+	// Sandboxed: a filter of system calls is in force, as for every application since
+	// Android 8. Only told, not done.
+	Sandboxed bool
 
 	// Skipped is the time the scheduler jumped over, for timers.
 	Skipped func() time.Duration
@@ -511,7 +527,7 @@ type Handler func(c *Context, args [6]uint64) int64
 // scheduler services them before Dispatch.
 var table = map[uint64]Handler{
 	SYS_getpid:  func(c *Context, _ [6]uint64) int64 { return int64(c.Pid) },
-	SYS_getppid: func(c *Context, _ [6]uint64) int64 { return 1 },
+	SYS_getppid: func(c *Context, _ [6]uint64) int64 { return int64(max(1, c.ParentPid)) },
 	SYS_gettid: func(c *Context, _ [6]uint64) int64 {
 		if c.Tid != 0 {
 			return int64(c.Tid)
@@ -520,10 +536,10 @@ var table = map[uint64]Handler{
 	},
 	SYS_getpgid:         func(c *Context, _ [6]uint64) int64 { return int64(c.Pid) },
 	SYS_getsid:          func(c *Context, _ [6]uint64) int64 { return int64(c.Pid) },
-	SYS_getuid:          func(c *Context, _ [6]uint64) int64 { return appUID },
-	SYS_geteuid:         func(c *Context, _ [6]uint64) int64 { return appUID },
-	SYS_getgid:          func(c *Context, _ [6]uint64) int64 { return appUID },
-	SYS_getegid:         func(c *Context, _ [6]uint64) int64 { return appUID },
+	SYS_getuid:          func(c *Context, _ [6]uint64) int64 { return AppUID },
+	SYS_geteuid:         func(c *Context, _ [6]uint64) int64 { return AppUID },
+	SYS_getgid:          func(c *Context, _ [6]uint64) int64 { return AppUID },
+	SYS_getegid:         func(c *Context, _ [6]uint64) int64 { return AppUID },
 	SYS_getresuid:       sysGetresugid,
 	SYS_getresgid:       sysGetresugid,
 	SYS_set_tid_address: func(c *Context, _ [6]uint64) int64 { return int64(c.Pid) },
@@ -628,7 +644,7 @@ var table = map[uint64]Handler{
 	SYS_setresgid:              setID(3),
 	SYS_setpgid:                fails(EPERM),
 	SYS_setsid:                 fails(EPERM),
-	SYS_getgroups:              ok,
+	SYS_getgroups:              sysGetgroups,
 	SYS_setpriority:            sysSetpriority,
 	SYS_getpriority:            sysGetpriority,
 	SYS_sched_setscheduler:     sysSchedSetscheduler,
@@ -682,7 +698,7 @@ var table = map[uint64]Handler{
 	SYS_newfstatat:        sysNewfstatat,
 	SYS_fstat:             sysFstat,
 	SYS_statfs:            sysStatfs,
-	SYS_fstatfs:           sysStatfs,
+	SYS_fstatfs:           sysFstatfs,
 	SYS_faccessat:         sysFaccessat,
 	SYS_mkdirat:           sysMkdirat,
 	SYS_lseek:             sysLseek,
@@ -1063,6 +1079,12 @@ func sysWrite(c *Context, a [6]uint64) int64 {
 			c.pipes[f.pipeID] = append(c.pipes[f.pipeID], d...)
 			c.wrote(f.pipeID)
 			return int64(len(d))
+		case fkMem:
+			r := c.writeMem(f, buf, n, f.pos)
+			if r > 0 {
+				f.pos += r
+			}
+			return r
 		case fkSocket:
 			return sysSendto(c, [6]uint64{fd, buf, n})
 		case fkTaskName:
@@ -1101,12 +1123,32 @@ func sysWrite(c *Context, a [6]uint64) int64 {
 	return int64(n)
 }
 
+// writeMem writes through /proc/self/mem, which the protection of a page does not stop.
+func (c *Context) writeMem(f *openFile, buf, n uint64, at int64) int64 {
+	if f.flags&(oWRONLY|oRDWR) == 0 {
+		return -EBADF
+	}
+	d, err := c.B.MemRead(buf, min(n, 1<<20))
+	if err != nil {
+		return -EFAULT
+	}
+	if c.B.MemWrite(uint64(at), d) != nil {
+		return -EIO
+	}
+	c.CodeTouched = true // it may have been code
+	_ = c.B.FlushCache()
+	return int64(len(d))
+}
+
 func sysPwrite64(c *Context, a [6]uint64) int64 {
 	fd, buf, n, off := int32(a[0]), a[1], a[2], int64(a[3])
 	if off < 0 {
 		return -EINVAL
 	}
 	f := c.fdTable()[fd]
+	if f != nil && f.kind == fkMem {
+		return c.writeMem(f, buf, n, off)
+	}
 	if f == nil || !f.writable {
 		return -EBADF
 	}
@@ -1374,7 +1416,12 @@ func (c *Context) taskComm(p string) (tid int, ok bool) {
 
 func sysOpenat(c *Context, a [6]uint64) int64 {
 	p, flags := c.resolveAt(a[0], a[1]), uint32(a[2])
-	if target, linked := c.links[p]; linked {
+	target, linked := c.links[p]
+	if !linked && strings.HasPrefix(p, "/proc/") {
+		target, linked = c.procLink(p)
+		linked = linked && strings.HasPrefix(target, "/")
+	}
+	if linked {
 		switch {
 		case flags&(oCREAT|oEXCL) == oCREAT|oEXCL:
 			return -EEXIST
@@ -1408,6 +1455,23 @@ func sysOpenat(c *Context, a [6]uint64) int64 {
 
 // open opens the file at p, which is no link.
 func (c *Context) open(p string, flags uint32) int64 {
+	if c.View != nil {
+		if err := c.refuses(p, Look); err != 0 {
+			return err
+		}
+		how := Read
+		if flags&(oWRONLY|oRDWR|oTRUNC) != 0 {
+			how = Write
+		}
+		if _, _, _, exists := c.pathExists(p); !exists && flags&oCREAT != 0 {
+			how = Write
+		} else if !exists {
+			return -ENOENT
+		}
+		if err := c.refuses(p, how); err != 0 {
+			return err
+		}
+	}
 	if p == "" {
 		// An empty (or unreadable) path names nothing. It used to fall through
 		// to isDir(""), which is true as soon as the overlay holds any file.
@@ -1431,6 +1495,14 @@ func (c *Context) open(p string, flags uint32) int64 {
 		return int64(c.allocFd(&openFile{path: key, unlinkedFrom: p, flags: flags, writable: true}))
 	}
 
+	if p == "/proc/self/mem" || p == "/proc/"+strconv.Itoa(c.Pid)+"/mem" {
+		return int64(c.allocFd(&openFile{path: p, flags: flags, kind: fkMem}))
+	}
+	if c.VFS != nil {
+		if _, sealed, _ := c.VFS.Mode(p); sealed {
+			return -EACCES
+		}
+	}
 	if id, ok := c.fifos[p]; ok {
 		return c.openFifo(p, id, flags)
 	}
@@ -1598,6 +1670,22 @@ func (c *Context) readFromFile(f *openFile, dst, rawLen uint64, pos int64, updat
 		return int64(len(d))
 	case fkInotify:
 		return c.readInotify(f, dst, rawLen)
+	case fkMem: // the address space, by its addresses
+		n := min(rawLen, 1<<20)
+		d, err := c.B.MemRead(uint64(pos), n)
+		for err != nil && n > 0 { // up to where there is nothing
+			if n = (uint64(pos)+n-1)&^0xfff - uint64(pos); int64(n) <= 0 {
+				return -EIO
+			}
+			d, err = c.B.MemRead(uint64(pos), n)
+		}
+		if c.B.MemWrite(dst, d) != nil {
+			return -EFAULT
+		}
+		if updatePos {
+			f.pos = pos + int64(n)
+		}
+		return int64(n)
 	case fkPipeW, fkEpoll, fkPidfd:
 		return -EINVAL
 	case fkPipeR, fkPipeRW:
@@ -1912,6 +2000,9 @@ func (c *Context) renameDir(oldP, newP string) {
 
 func sysUnlinkat(c *Context, a [6]uint64) int64 {
 	p := c.resolveAt(a[0], a[1])
+	if err := c.refusesChange(p); err != 0 {
+		return err
+	}
 	dir := c.isDir(p)
 	r := c.unlink(p, dir, a[2]&0x200 != 0) // AT_REMOVEDIR
 	if r == 0 {
@@ -1967,6 +2058,9 @@ func (c *Context) unlink(p string, dir, rmdir bool) int64 {
 
 func sysRenameat(c *Context, a [6]uint64) int64 {
 	oldP, newP := c.resolveAt(a[0], a[1]), c.resolveAt(a[2], a[3])
+	if err := min(c.refusesChange(oldP), c.refusesChange(newP)); err != 0 {
+		return err
+	}
 	isDir := c.isDir(oldP)
 	if _, _, _, there := c.pathExists(newP); there && c.watching && oldP != newP {
 		if _, _, _, moves := c.pathExists(oldP); moves {
@@ -2043,6 +2137,9 @@ func sysMkdirat(c *Context, a [6]uint64) int64 {
 	if _, _, _, ok := c.pathExists(p); ok {
 		return -EEXIST
 	}
+	if err := c.refuses(p, Write); err != 0 {
+		return err
+	}
 	// (A missing parent is not an error: the VFS does not model most of the
 	// directories a real device has.)
 	if c.dirs == nil {
@@ -2091,10 +2188,20 @@ func (c *Context) pathExists(p string) (size int64, isDir bool, mode uint32, ok 
 	if target, ok := c.links[p]; ok {
 		return int64(len(target)), false, modeLink | 0o777, true
 	}
+	if strings.HasPrefix(p, "/proc/") {
+		if _, ok := c.procLink(p); ok {
+			return 0, false, modeLink | 0o777, true
+		}
+	}
 	if _, ok := c.fifos[p]; ok {
 		return 0, false, modeFIFO | 0o600, true
 	}
 	if c.isDir(p) {
+		if c.VFS != nil {
+			if mode, _, ok := c.VFS.Mode(p); ok {
+				return 4096, true, mode, true
+			}
+		}
 		return 4096, true, 0x41ed, true // S_IFDIR|0755
 	}
 	if w, okW := c.wstore()[p]; okW {
@@ -2103,8 +2210,23 @@ func (c *Context) pathExists(p string) (size int64, isDir bool, mode uint32, ok 
 	if c.deleted[p] {
 		return 0, false, 0, false
 	}
+	if p == "/proc/self/mem" || p == "/proc/"+strconv.Itoa(c.Pid)+"/mem" {
+		return 0, false, modeFile | 0o600, true
+	}
 	if c.VFS != nil {
+		if mode, sealed, ok := c.VFS.Mode(p); sealed {
+			return 0, false, mode, true
+		} else if ok && c.VFS.Exists(p) {
+			n, _ := c.VFS.Size(p)
+			if strings.HasPrefix(p, "/proc/") {
+				n = 0
+			}
+			return n, false, mode, true
+		}
 		if n, found := c.VFS.Size(p); found {
+			if strings.HasPrefix(p, "/proc/") || strings.HasPrefix(p, "/sys/") {
+				return 0, false, modeFile | 0o444, true
+			}
 			return n, false, 0x81a4, true
 		}
 		if c.VFS.Exists(p) {
@@ -2119,11 +2241,29 @@ func sysFaccessat(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
-	if _, _, _, ok := c.pathExists(p); ok {
-		return 0
+	const readable, writable = 4, 2
+	if a[2]&writable != 0 && c.refuses(p, Write) == -EROFS {
+		if _, _, _, ok := c.pathExists(p); ok || c.refuses(p, Look) != 0 {
+			return -EROFS
+		}
 	}
-	return -ENOENT
+	if err := c.refuses(p, Look); err != 0 {
+		return err
+	}
+	if _, _, _, ok := c.pathExists(p); !ok {
+		return -ENOENT
+	}
+	if a[2]&readable != 0 {
+		err = c.refuses(p, Read)
+	}
+	if err == 0 && a[2]&writable != 0 {
+		err = c.refuses(p, Write)
+	}
+	return err
 }
+
+// Inode is the number of the file at a path.
+func Inode(p string) uint64 { return inoFor(p) }
 
 // inoFor derives a stable, non-zero inode number from a guest path.
 func inoFor(p string) uint64 {
@@ -2143,11 +2283,11 @@ func writeStat(c *Context, addr uint64, size int64, isDir bool, p string) error 
 	if isDir {
 		mode = 0x41ed // S_IFDIR|0755
 	}
-	return writeStatMode(c, addr, size, mode, inoFor(p))
+	return writeStatMode(c, addr, size, mode, inoFor(p), ownerOf(p))
 }
 
 // writeStatMode is writeStat with an explicit st_mode (character devices etc.).
-func writeStatMode(c *Context, addr uint64, size int64, mode uint32, ino uint64) error {
+func writeStatMode(c *Context, addr uint64, size int64, mode uint32, ino uint64, owner uint32) error {
 	var st [128]byte
 	binary.LittleEndian.PutUint64(st[0:], 1)   // st_dev
 	binary.LittleEndian.PutUint64(st[8:], ino) // st_ino
@@ -2162,8 +2302,8 @@ func writeStatMode(c *Context, addr uint64, size int64, mode uint32, ino uint64)
 	}
 	binary.LittleEndian.PutUint32(st[16:], mode)                   // st_mode
 	binary.LittleEndian.PutUint32(st[20:], 1)                      // st_nlink
-	binary.LittleEndian.PutUint32(st[24:], 10000)                  // st_uid
-	binary.LittleEndian.PutUint32(st[28:], 10000)                  // st_gid
+	binary.LittleEndian.PutUint32(st[24:], owner)                  // st_uid
+	binary.LittleEndian.PutUint32(st[28:], owner)                  // st_gid
 	binary.LittleEndian.PutUint64(st[48:], uint64(size))           // st_size
 	binary.LittleEndian.PutUint32(st[56:], 0x1000)                 // st_blksize
 	binary.LittleEndian.PutUint64(st[64:], uint64((size+511)/512)) // st_blocks
@@ -2178,7 +2318,7 @@ func sysFstat(c *Context, a [6]uint64) int64 {
 	f := c.fdTable()[fd]
 	if f == nil {
 		if fd >= 0 && fd <= 2 {
-			if err := writeStatMode(c, a[1], 0, 0x2190, uint64(fd)+1); err != nil {
+			if err := writeStatMode(c, a[1], 0, 0x2190, uint64(fd)+1, 0); err != nil {
 				return -EFAULT
 			}
 			return 0
@@ -2187,7 +2327,7 @@ func sysFstat(c *Context, a [6]uint64) int64 {
 	}
 	switch f.kind {
 	case fkNull, fkZero, fkRandom:
-		if err := writeStatMode(c, a[1], 0, 0x21b6, inoFor(f.path)); err != nil {
+		if err := writeStatMode(c, a[1], 0, 0x21b6, inoFor(f.path), 0); err != nil {
 			return -EFAULT
 		}
 		return 0
@@ -2197,7 +2337,19 @@ func sysFstat(c *Context, a [6]uint64) int64 {
 		}
 		return 0
 	case fkPipeR, fkPipeW, fkPipeRW:
-		if err := writeStatMode(c, a[1], 0, 0x1180, uint64(0x9000+f.pipeID)); err != nil { // S_IFIFO|0600
+		if err := writeStatMode(c, a[1], 0, 0x1180, uint64(0x9000+f.pipeID), AppUID); err != nil { // S_IFIFO|0600
+			return -EFAULT
+		}
+		return 0
+	}
+	size, _, mode, ok := c.pathExists(f.path)
+	if ok && mode&modeType == modeFile {
+		if strings.HasPrefix(f.path, "/proc/") {
+			size = 0
+		} else {
+			size = int64(len(c.fileData(f)))
+		}
+		if writeStatMode(c, a[1], size, mode, inoFor(f.path), ownerOf(f.path)) != nil {
 			return -EFAULT
 		}
 		return 0
@@ -2217,6 +2369,9 @@ func sysNewfstatat(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
+	if err := c.refuses(p, Look); err != 0 {
+		return err
+	}
 	size, _, mode, ok := c.pathExists(p)
 	if !ok {
 		if c.Verbose {
@@ -2224,7 +2379,7 @@ func sysNewfstatat(c *Context, a [6]uint64) int64 {
 		}
 		return -ENOENT
 	}
-	if err := writeStatMode(c, a[2], size, mode, inoFor(p)); err != nil {
+	if err := writeStatMode(c, a[2], size, mode, inoFor(p), ownerOf(p)); err != nil {
 		return -EFAULT
 	}
 	if c.Verbose {
@@ -2236,9 +2391,42 @@ func sysNewfstatat(c *Context, a [6]uint64) int64 {
 // sysStatfs / sysFstatfs fills Linux LP64 `struct statfs` (120 bytes) with
 // realistic ext4 metrics so free-space / filesystem-magic checks pass.
 func sysStatfs(c *Context, a [6]uint64) int64 {
+	p, err := c.statfsPath(a[0])
+	if err != 0 {
+		return err
+	}
+	return c.statfs(p, a[1])
+}
+
+func (c *Context) statfsPath(at uint64) (string, int64) {
+	p, err := c.followAt(workDirFd, at)
+	if err != 0 {
+		return "", err
+	}
+	if err := c.refuses(p, Look); err != 0 {
+		return "", err
+	}
+	if _, _, _, ok := c.pathExists(p); !ok {
+		return "", -ENOENT
+	}
+	return p, 0
+}
+
+func sysFstatfs(c *Context, a [6]uint64) int64 {
+	if err := onFd(c, a); err != 0 {
+		return err
+	}
+	p := "/dev/null"
+	if f := c.fdTable()[int32(a[0])]; f != nil {
+		p = f.path
+	}
+	return c.statfs(p, a[1])
+}
+
+func (c *Context) statfs(p string, at uint64) int64 {
 	var st [120]byte
 	put := func(off int, v uint64) { binary.LittleEndian.PutUint64(st[off:], v) }
-	put(0, 0xef53)       // f_type = EXT4_SUPER_MAGIC
+	put(0, fileSystem(p))
 	put(8, 4096)         // f_bsize
 	put(16, 16*1024*256) // f_blocks (16 GiB)
 	put(24, 8*1024*256)  // f_bfree  (8 GiB)
@@ -2247,7 +2435,7 @@ func sysStatfs(c *Context, a [6]uint64) int64 {
 	put(48, 900000)      // f_ffree
 	put(64, 255)         // f_namelen
 	put(72, 4096)        // f_frsize
-	if err := c.B.MemWrite(a[1], st[:]); err != nil {
+	if err := c.B.MemWrite(at, st[:]); err != nil {
 		return -EFAULT
 	}
 	return 0
@@ -2643,29 +2831,15 @@ func sysSysinfo(c *Context, a [6]uint64) int64 {
 
 func sysReadlinkat(c *Context, a [6]uint64) int64 {
 	p := c.resolveAt(a[0], a[1])
-	pidPrefix := "/proc/" + strconv.Itoa(c.Pid) + "/"
-	if strings.HasPrefix(p, pidPrefix) {
-		p = "/proc/self/" + strings.TrimPrefix(p, pidPrefix)
+	if err := c.refuses(p, Look); err != 0 {
+		return err
 	}
 	target, linked := c.links[p]
+	if !linked {
+		target, linked = c.procLink(p)
+	}
 	switch {
 	case linked:
-	case p == "/proc/self/exe":
-		target = "/system/bin/app_process64"
-	case p == "/proc/self/cwd", p == "/proc/self/root":
-		target = "/"
-	case strings.HasPrefix(p, "/proc/self/fd/"):
-		fdNum, err := strconv.Atoi(strings.TrimPrefix(p, "/proc/self/fd/"))
-		if err != nil {
-			return -ENOENT
-		}
-		if fdNum >= 0 && fdNum <= 2 {
-			target = "/dev/null"
-		} else if f := c.fdTable()[int32(fdNum)]; f != nil {
-			target = f.name()
-		} else {
-			return -ENOENT
-		}
 	default:
 		if _, _, _, exists := c.pathExists(p); exists {
 			return -EINVAL // no link
@@ -2834,7 +3008,11 @@ func sysGetcwd(c *Context, a [6]uint64) int64 {
 }
 
 // rlimit is the limits on a resource.
-func rlimit(resource uint64) (cur, max uint64) {
+// Limit is a resource limit, soft and hard.
+func (c *Context) Limit(resource uint64) (cur, max uint64) {
+	if l, ok := c.Limits[resource]; ok {
+		return l[0], l[1]
+	}
 	switch resource {
 	case 3: // RLIMIT_STACK
 		return 8 << 20, 8 << 20
@@ -2848,13 +3026,13 @@ func rlimit(resource uint64) (cur, max uint64) {
 
 // sysGetrlimit uses longs, in which no limit is all ones too.
 func sysGetrlimit(c *Context, a [6]uint64) int64 {
-	cur, max := rlimit(a[0])
+	cur, max := c.Limit(a[0])
 	return c.putWords(a[1], cur, max)
 }
 
 func sysPrlimit64(c *Context, a [6]uint64) int64 {
 	if old := a[3]; old != 0 {
-		cur, max := rlimit(a[1])
+		cur, max := c.Limit(a[1])
 		var b [16]byte
 		binary.LittleEndian.PutUint64(b[0:], cur)
 		binary.LittleEndian.PutUint64(b[8:], max)
@@ -2892,6 +3070,9 @@ func sysStatx(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
+	if err := c.refuses(p, Look); err != 0 {
+		return err
+	}
 	size, _, mode, ok := c.pathExists(p)
 	if !ok {
 		if c.Verbose {
@@ -2903,8 +3084,8 @@ func sysStatx(c *Context, a [6]uint64) int64 {
 	binary.LittleEndian.PutUint32(st[0:], 0x7ff)                   // stx_mask
 	binary.LittleEndian.PutUint32(st[4:], 0x1000)                  // stx_blksize
 	binary.LittleEndian.PutUint32(st[16:], 1)                      // stx_nlink
-	binary.LittleEndian.PutUint32(st[20:], 10000)                  // stx_uid
-	binary.LittleEndian.PutUint32(st[24:], 10000)                  // stx_gid
+	binary.LittleEndian.PutUint32(st[20:], ownerOf(p))             // stx_uid
+	binary.LittleEndian.PutUint32(st[24:], ownerOf(p))             // stx_gid
 	binary.LittleEndian.PutUint16(st[28:], uint16(mode))           // stx_mode
 	binary.LittleEndian.PutUint64(st[32:], inoFor(p))              // stx_ino
 	binary.LittleEndian.PutUint64(st[40:], uint64(size))           // stx_size

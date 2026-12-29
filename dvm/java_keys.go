@@ -397,7 +397,12 @@ func init() {
 			return c.vm.object(class, v)
 		}
 		statics[class+"->getInstance("+S+")L"+class+";"] = func(c *call) any { return get(c, "BC") }
-		statics[class+"->getInstance("+S+S+")L"+class+";"] = func(c *call) any { return get(c, c.str(1)) }
+		statics[class+"->getInstance("+S+S+")L"+class+";"] = func(c *call) any {
+			if !c.checkProvider(class, c.str(0), c.str(1)) {
+				return nil
+			}
+			return get(c, c.str(1))
+		}
 	}
 	random := func(c *call) func([]byte) {
 		if c.vm.host.Random == nil {
@@ -511,7 +516,11 @@ func init() {
 			return nil
 		}
 		if err != nil {
-			return fail(err.Error())
+			why := err.Error()
+			if c.vm.modern() && !errors.Is(err, errKeyType) {
+				why = "com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing " + map[bool]string{true: "private", false: "public"}[private] + " key"
+			}
+			return fail(why)
 		}
 		return c.vm.keyObject(k)
 	}
@@ -674,9 +683,13 @@ func init() {
 		return nil
 	})
 	signer := func(c *call) *Signer { return c.recv.Value.(*Signer) }
-	ready := func(c *call, ok bool) bool {
+	ready := func(c *call, ok bool, what string) bool {
 		if !c.threw() && !ok {
-			c.vm.Throw("java/security/SignatureException", "Signature object is not initialized properly")
+			why := "Signature object is not initialized properly"
+			if c.vm.modern() {
+				why = "object not initialized for " + what
+			}
+			c.vm.Throw(exSignature, why)
 		}
 		return !c.threw()
 	}
@@ -692,6 +705,10 @@ func init() {
 			}
 		}
 		if s.ec != (ec != nil) || rsa != nil && rsa.private != signing || ec != nil && signing && ec.d == nil {
+			if c.vm.modern() && s.ec != (ec != nil) {
+				c.vm.Throw(exKey, s.otherKey())
+				return nil
+			}
 			c.vm.Throw("java/security/InvalidKeyException", "Need "+map[bool]string{true: "EC ", false: "RSA "}[s.ec]+map[bool]string{true: "private key", false: "public key"}[signing])
 			return nil
 		}
@@ -709,14 +726,14 @@ func init() {
 		}
 	}
 	update := func(c *call, b []byte) any {
-		if s := signer(c); ready(c, started(s)) {
+		if s := signer(c); ready(c, started(s), "signature or verification") {
 			s.data = append(s.data, b...)
 		}
 		return nil
 	}
 	sign := func(c *call) []byte {
 		s := signer(c)
-		if !ready(c, started(s) && s.signing) {
+		if !ready(c, started(s) && s.signing, "signing") {
 			return nil
 		}
 		r := random(c)
@@ -725,13 +742,17 @@ func init() {
 		}
 		sig, err := s.sign(r)
 		if s.data = nil; err != nil {
-			c.vm.Throw("java/security/SignatureException", err.Error())
+			why := err.Error()
+			if c.vm.modern() && why == "DATA_TOO_LARGE_FOR_KEY_SIZE" {
+				why = "javax.crypto.IllegalBlockSizeException: " + boring("", 0x04000072, why).Error()
+			}
+			c.vm.Throw("java/security/SignatureException", why)
 		}
 		return sig
 	}
 	verify := func(c *call, sig []byte) any {
 		s := signer(c)
-		if !ready(c, started(s) && !s.signing) {
+		if !ready(c, started(s) && !s.signing, "verification") {
 			return nil
 		}
 		ok, err := s.verify(sig)

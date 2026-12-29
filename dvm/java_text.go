@@ -31,8 +31,8 @@ func javaFloat(v float64, bits int) string {
 		return s
 	}
 	m, e, _ := strings.Cut(strconv.FormatFloat(v, 'e', -1, bits), "e")
-	if !strings.Contains(m, ".") {
-		m += ".0"
+	if !strings.Contains(m, ".") { // Java never has fewer than two digits, and takes the nearest
+		m, e, _ = strings.Cut(strconv.FormatFloat(v, 'e', 1, bits), "e")
 	}
 	n, _ := strconv.Atoi(e)
 	return m + "E" + strconv.Itoa(n)
@@ -66,20 +66,20 @@ func encodeCharset(name, s string) ([]byte, bool) {
 		return nil, false
 	}
 	b := make([]byte, 0, len(s))
-	for _, r := range s {
-		if r > limit {
-			r = '?'
+	for _, u := range utf16.Encode([]rune(s)) { // one "?" for each unit, unlike on a PC
+		if rune(u) > limit {
+			u = '?'
 		}
-		b = append(b, byte(r))
+		b = append(b, byte(u))
 	}
 	return b, true
 }
 
-func decodeCharset(name string, b []byte) (string, bool) {
+func decodeCharset(name string, b []byte, modern bool) (string, bool) {
 	limit := byte(0xff)
 	switch strings.ToUpper(name) {
 	case "UTF-8", "UTF8":
-		return decodeUTF8(b), true
+		return decodeUTF8(b, modern), true
 	case "US-ASCII", "ASCII":
 		limit = 0x7f
 	case "ISO-8859-1", "ISO8859-1", "ISO8859_1", "LATIN1":
@@ -110,7 +110,7 @@ func decodeCharset(name string, b []byte) (string, bool) {
 
 // decodeUTF8 replaces malformed input as Java does: one U+FFFD for each maximal
 // piece of a sequence, where Go has one for every byte.
-func decodeUTF8(b []byte) string {
+func decodeUTF8(b []byte, modern bool) string {
 	if utf8.Valid(b) {
 		return string(b)
 	}
@@ -118,7 +118,7 @@ func decodeUTF8(b []byte) string {
 	for len(b) > 0 {
 		r, n := utf8.DecodeRune(b)
 		if r == utf8.RuneError && n == 1 {
-			n = badPrefix(b)
+			n = badPrefix(b, modern)
 		}
 		out.WriteRune(r)
 		b = b[n:]
@@ -127,9 +127,9 @@ func decodeUTF8(b []byte) string {
 }
 
 // badPrefix is the length of the malformed sequence b starts with.
-func badPrefix(b []byte) int {
-	if len(b) >= 3 && b[0] == 0xed && b[1]&0xe0 == 0xa0 && b[2]&0xc0 == 0x80 {
-		return 3 // an encoded surrogate
+func badPrefix(b []byte, modern bool) int {
+	if !modern && len(b) >= 3 && b[0] == 0xed && b[1]&0xe0 == 0xa0 && b[2]&0xc0 == 0x80 {
+		return 3 // an encoded surrogate, as on a PC; newer versions see three wrong bytes
 	}
 	want, lo, hi := 0, byte(0x80), byte(0xbf)
 	switch c := b[0]; {
@@ -182,7 +182,7 @@ func (c *call) newString(b []byte, charset string) any {
 	if c.threw() {
 		return nil
 	}
-	s, ok := decodeCharset(charset, b)
+	s, ok := decodeCharset(charset, b, c.vm.modern())
 	if !ok {
 		c.vm.Throw("java/io/UnsupportedEncodingException", charset)
 		return nil
@@ -356,15 +356,22 @@ func init() {
 		"trim()" + S:                             str(func(c *call, s string) any { return trimJava(s) }),
 		"concat(" + S + ")" + S:                  str(func(c *call, s string) any { return s + c.str(0) }),
 		"substring(I)" + S:                       str(func(c *call, s string) any { return c.sub(s, c.int(0), -1) }),
-		"substring(II)" + S:                      str(func(c *call, s string) any { return c.sub(s, c.int(0), max(c.int(1), -2)) }),
-		"startsWith(" + S + ")Z":                 str(func(c *call, s string) any { return strings.HasPrefix(s, c.str(0)) }),
-		"endsWith(" + S + ")Z":                   str(func(c *call, s string) any { return strings.HasSuffix(s, c.str(0)) }),
-		"contains(" + CS + ")Z":                  str(func(c *call, s string) any { return strings.Contains(s, c.str(0)) }),
-		"indexOf(" + S + ")I":                    str(func(c *call, s string) any { return unitIndex(s, strings.Index(s, c.str(0))) }),
-		"lastIndexOf(" + S + ")I":                str(func(c *call, s string) any { return unitIndex(s, strings.LastIndex(s, c.str(0))) }),
-		"indexOf(I)I":                            str(func(c *call, s string) any { return unitIndex(s, strings.IndexRune(s, rune(c.int(0)))) }),
-		"lastIndexOf(I)I":                        str(func(c *call, s string) any { return unitIndex(s, strings.LastIndex(s, string(rune(c.int(0))))) }),
-		"compareTo(" + S + ")I":                  str(func(c *call, s string) any { return compareUnits(s, c.str(0)) }),
+		"substring(II)" + S: str(func(c *call, s string) any {
+			from, to, n := c.int(0), c.int(1), len(units(s))
+			if c.vm.modern() && (from < 0 || from > to || to > n) {
+				c.vm.Throw("java/lang/StringIndexOutOfBoundsException", fmt.Sprintf("begin %d, end %d, length %d", from, to, n))
+				return nil
+			}
+			return c.sub(s, from, max(to, -2))
+		}),
+		"startsWith(" + S + ")Z":  str(func(c *call, s string) any { return strings.HasPrefix(s, c.str(0)) }),
+		"endsWith(" + S + ")Z":    str(func(c *call, s string) any { return strings.HasSuffix(s, c.str(0)) }),
+		"contains(" + CS + ")Z":   str(func(c *call, s string) any { return strings.Contains(s, c.str(0)) }),
+		"indexOf(" + S + ")I":     str(func(c *call, s string) any { return unitIndex(s, strings.Index(s, c.str(0))) }),
+		"lastIndexOf(" + S + ")I": str(func(c *call, s string) any { return unitIndex(s, strings.LastIndex(s, c.str(0))) }),
+		"indexOf(I)I":             str(func(c *call, s string) any { return unitIndex(s, strings.IndexRune(s, rune(c.int(0)))) }),
+		"lastIndexOf(I)I":         str(func(c *call, s string) any { return unitIndex(s, strings.LastIndex(s, string(rune(c.int(0))))) }),
+		"compareTo(" + S + ")I":   str(func(c *call, s string) any { return compareUnits(s, c.str(0)) }),
 		"compareToIgnoreCase(" + S + ")I": str(func(c *call, s string) any {
 			return compareUnits(strings.ToLower(strings.ToUpper(s)), strings.ToLower(strings.ToUpper(c.str(0))))
 		}),
@@ -509,12 +516,30 @@ func init() {
 			if o != nil {
 				s = c.str(0)
 			}
-			v, err := strconv.ParseInt(s, radix, bits)
-			if err != nil || strings.Contains(s, "_") {
-				c.vm.Throw("java/lang/NumberFormatException", fmt.Sprintf("For input string: %q", s))
-				return nil
+			var why string
+			v, err := int64(0), error(nil)
+			if radix >= 2 && radix <= 36 { // 0 is something else in Go
+				v, err = strconv.ParseInt(s, radix, bits)
 			}
-			return conv(v)
+			old := c.vm.host.API < 24 // Android had its own classes until then
+			switch {
+			case old && (radix < 2 || radix > 36):
+				why = fmt.Sprintf("Invalid radix: %d", radix)
+			case radix < 2:
+				why = fmt.Sprintf("radix %d less than Character.MIN_RADIX", radix)
+			case radix > 36:
+				why = fmt.Sprintf("radix %d greater than Character.MAX_RADIX", radix)
+			case o == nil && !old:
+				why = "s == null"
+			case err == nil && !strings.Contains(s, "_"):
+				return conv(v)
+			case old:
+				why = map[int]string{32: "Invalid int: ", 64: "Invalid long: "}[bits] + `"` + s + `"`
+			default:
+				why = c.vm.badNumber(s, radix)
+			}
+			c.vm.Throw("java/lang/NumberFormatException", why)
+			return nil
 		}
 	}
 	toInt, toLong := func(v int64) any { return int32(v) }, func(v int64) any { return v }

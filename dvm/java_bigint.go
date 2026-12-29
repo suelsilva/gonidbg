@@ -1,8 +1,12 @@
 package dvm
 
 import (
+	"encoding/binary"
 	"fmt"
+	"math"
 	"math/big"
+	"strconv"
+	"strings"
 )
 
 // java.math.BigInteger: its payload is a *big.Int, which nothing changes after it is
@@ -36,8 +40,18 @@ func bigFromBytes(b []byte) *big.Int {
 	return x
 }
 
-// bigHash is hashCode as Android 6 has it. A PC's multiplies by 31, from the other end.
-func bigHash(x *big.Int) int32 {
+// bigHash is hashCode: Android 6's own, or that of newer versions, which is a PC's and
+// goes from the other end.
+func bigHash(x *big.Int, modern bool) int32 {
+	if modern {
+		var h int32
+		b := new(big.Int).Abs(x).Bytes()
+		b = append(make([]byte, -len(b)&3), b...)
+		for ; len(b) > 0; b = b[4:] {
+			h = 31*h + int32(binary.BigEndian.Uint32(b))
+		}
+		return h * int32(x.Sign())
+	}
 	var h int32
 	b := new(big.Int).Abs(x).Bytes()
 	for len(b) > 0 {
@@ -49,6 +63,46 @@ func bigHash(x *big.Int) int32 {
 		h, b = h*33+word, b[:from]
 	}
 	return h * int32(x.Sign())
+}
+
+// badNumber is the message of NumberFormatException.
+func (vm *VM) badNumber(s string, radix int) string {
+	why := `For input string: "` + s + `"`
+	if radix != 10 && vm.host.API >= 34 {
+		why += fmt.Sprintf(" under radix %d", radix)
+	}
+	return why
+}
+
+// badBigInteger is what is wrong with a string for newer versions, which read it in
+// groups of as many digits as fit an int and complain of a group.
+func (vm *VM) badBigInteger(s string, radix int) string {
+	if radix < 2 || radix > 36 {
+		return "Radix out of range"
+	}
+	digits := strings.TrimPrefix(strings.TrimPrefix(s, "-"), "+")
+	switch {
+	case strings.ContainsAny(digits, "+-") || len(s)-len(digits) > 1:
+		return "Illegal embedded sign character"
+	case digits == "":
+		return "Zero length BigInteger"
+	}
+	group := 0
+	for x := 1; x*radix <= math.MaxInt32; x *= radix {
+		group++
+	}
+	digits = strings.TrimLeft(digits, "0")
+	n := len(digits) % group
+	if n == 0 {
+		n = group
+	}
+	for ; digits != ""; n = group {
+		if _, err := strconv.ParseUint(digits[:n], radix, 32); err != nil || strings.Contains(digits[:n], "_") {
+			return vm.badNumber(digits[:n], radix)
+		}
+		digits = digits[n:]
+	}
+	return ""
 }
 
 func (c *call) big(i int) *big.Int {
@@ -75,8 +129,15 @@ func init() {
 			return nil
 		}
 		x, ok := new(big.Int).SetString(s, max(min(radix, 36), 2))
-		if !ok || radix < 2 || radix > 36 {
-			c.vm.Throw("java/lang/NumberFormatException", fmt.Sprintf("Invalid BigInteger: %s", s))
+		if modern := c.vm.modern(); modern || !ok || radix < 2 || radix > 36 {
+			why := "Invalid BigInteger: " + s
+			if modern {
+				why = c.vm.badBigInteger(s, radix)
+			}
+			if why == "" {
+				return x
+			}
+			c.vm.Throw("java/lang/NumberFormatException", why)
 			return nil
 		}
 		return x
@@ -107,28 +168,34 @@ func init() {
 
 	self := func(c *call) *big.Int { return c.recv.Value.(*big.Int) }
 	// binary is an operation on another number. fail is why it cannot be made.
-	binary := func(op func(z, x, y *big.Int) *big.Int, fail func(y *big.Int) string) javaFunc {
+	binary := func(op func(z, x, y *big.Int) *big.Int, fail func(*VM, *big.Int) string) javaFunc {
 		return func(c *call) any {
 			x, y := self(c), c.big(0)
 			if c.threw() {
 				return nil
 			}
-			if why := fail(y); why != "" {
+			if why := fail(c.vm, y); why != "" {
 				c.vm.Throw("java/lang/ArithmeticException", why)
 				return nil
 			}
 			return c.vm.bigInteger(op(new(big.Int), x, y))
 		}
 	}
-	always := func(*big.Int) string { return "" }
-	divisor := func(y *big.Int) string {
+	always := func(*VM, *big.Int) string { return "" }
+	divisor := func(vm *VM, y *big.Int) string {
 		if y.Sign() == 0 {
+			if vm.modern() {
+				return "BigInteger divide by zero"
+			}
 			return "divide by zero"
 		}
 		return ""
 	}
-	modulus := func(y *big.Int) string {
+	modulus := func(vm *VM, y *big.Int) string {
 		if y.Sign() <= 0 {
+			if vm.modern() {
+				return "BigInteger: modulus not positive"
+			}
 			return "m.signum() <= 0"
 		}
 		return ""
@@ -195,7 +262,11 @@ func init() {
 		"pow(I)" + B: func(c *call) any {
 			n := c.int(0)
 			if n < 0 {
-				c.vm.Throw("java/lang/ArithmeticException", fmt.Sprintf("exp < 0: %d", n))
+				why := fmt.Sprintf("exp < 0: %d", n)
+				if c.vm.modern() {
+					why = "Negative exponent"
+				}
+				c.vm.Throw("java/lang/ArithmeticException", why)
 				return nil
 			}
 			if c.unknown = self(c).BitLen() > 1 && self(c).BitLen() > maxBigBits/max(n, 1); c.unknown {

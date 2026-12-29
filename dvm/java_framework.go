@@ -121,6 +121,16 @@ func (vm *VM) JavaField(obj *Object, sig string) (any, bool) {
 	}
 	switch class {
 	case "android/os/Build":
+		switch name {
+		case "UNKNOWN":
+			return vm.str("unknown"), true
+		case "TIME":
+			n, err := strconv.ParseInt(vm.property("ro.build.date.utc", ""), 10, 64)
+			return n * 1000, err == nil
+		}
+		if v, ok := vm.modernBuildField(name); vm.modern() && ok {
+			return v, true
+		}
 		if key := buildProperties[name]; key != "" {
 			return property(key)
 		}
@@ -143,6 +153,9 @@ func (vm *VM) JavaField(obj *Object, sig string) (any, bool) {
 			return vm.str(list[0]), true
 		}
 	case "android/os/Build$VERSION":
+		if v, ok := vm.modernBuildField("VERSION." + name); vm.modern() && ok {
+			return v, true
+		}
 		if key := versionProperties[name]; key != "" {
 			return property(key)
 		}
@@ -255,11 +268,13 @@ func (applicationInfo) javaField(vm *VM, name, _ string) (any, bool) {
 	case "packageName", "processName":
 		return vm.str(a.PackageName), known
 	case "sourceDir", "publicSourceDir":
-		return vm.str(a.installDir() + "/base.apk"), known
+		return vm.str(a.InstallDir() + "/base.apk"), known
 	case "nativeLibraryDir":
-		return vm.str(a.installDir() + "/lib/" + map[bool]string{true: "arm", false: "arm64"}[vm.host.Is32Bit]), known
-	case "dataDir":
-		return vm.str(a.dataDir()), known
+		return vm.str(a.InstallDir() + "/lib/" + map[bool]string{true: "arm", false: "arm64"}[vm.host.Is32Bit]), known
+	case "dataDir", "credentialProtectedDataDir":
+		return vm.str(a.DataDir()), known
+	case "deviceProtectedDataDir":
+		return vm.str("/data/user_de/0/" + a.PackageName), known && vm.modern()
 	case "targetSdkVersion":
 		return a.TargetSDK, a.TargetSDK != 0
 	case "minSdkVersion":
@@ -298,7 +313,7 @@ func init() {
 	file := func(vm *VM, p string) *Object { return vm.object("java/io/File", File(p)) }
 	application := func(c *call) any { return c.vm.Application() }
 	appInfo := app(func(c *call, _ *App) any { return c.vm.object("android/content/pm/ApplicationInfo", applicationInfo{}) })
-	apkPath := app(func(c *call, a *App) any { return c.vm.str(a.installDir() + "/base.apk") })
+	apkPath := app(func(c *call, a *App) any { return c.vm.str(a.InstallDir() + "/base.apk") })
 	packageName := app(func(c *call, a *App) any { return c.vm.str(a.PackageName) })
 
 	defineStatic("android/app/ActivityThread", map[string]javaFunc{
@@ -328,15 +343,37 @@ func init() {
 			return c.vm.object("android/content/ContentResolver", android("ContentResolver"))
 		},
 		"getAssets()Landroid/content/res/AssetManager;": func(c *call) any { return c.vm.AssetManager() },
-		"getFilesDir()Ljava/io/File;":                   app(func(c *call, a *App) any { return file(c.vm, a.dataDir()+"/files") }),
-		"getCacheDir()Ljava/io/File;":                   app(func(c *call, a *App) any { return file(c.vm, a.dataDir()+"/cache") }),
-		"getDataDir()Ljava/io/File;":                    app(func(c *call, a *App) any { return file(c.vm, a.dataDir()) }),
+		"getDir(" + S + "I)Ljava/io/File;":              app(func(c *call, a *App) any { return file(c.vm, a.DataDir()+"/app_"+c.str(0)) }),
+		"getFileStreamPath(" + S + ")Ljava/io/File;":    app(func(c *call, a *App) any { return file(c.vm, a.DataDir()+"/files/"+c.str(0)) }),
+		"getDatabasePath(" + S + ")Ljava/io/File;":      app(func(c *call, a *App) any { return file(c.vm, a.DataDir()+"/databases/"+c.str(0)) }),
+		"getExternalFilesDir(" + S + ")Ljava/io/File;": app(func(c *call, a *App) any {
+			dir := "/storage/emulated/0/Android/data/" + a.PackageName + "/files"
+			if c.obj(0) != nil {
+				dir = path.Join(dir, c.str(0))
+			}
+			return file(c.vm, dir)
+		}),
 		"getSystemService(" + S + ")Ljava/lang/Object;": func(c *call) any {
 			class := systemServices[c.str(0)]
+			if x := modernServices[c.str(0)]; x != "" && c.vm.modern() {
+				class = x
+			}
 			c.unknown = c.unknown || class == ""
 			return c.vm.object(class, nil)
 		},
 	})
+	for name, dir := range appDirs {
+		methods["Context."+name+"()Ljava/io/File;"] = app(func(c *call, a *App) any { return file(c.vm, appDir(a, dir)) })
+	}
+	for name, dir := range map[string]string{"getExternalStorageDirectory": "/storage/emulated/0", "getDataDirectory": "/data", "getRootDirectory": "/system"} {
+		statics["android/os/Environment->"+name+"()Ljava/io/File;"] = func(c *call) any { return file(c.vm, dir) }
+	}
+	methods["ClassLoader.toString()"+S] = func(c *call) any {
+		if c.unknown = !c.vm.modern() || c.vm.app.PackageName == ""; c.unknown {
+			return nil
+		}
+		return c.vm.str(c.vm.loaderText())
+	}
 	own := func(c *call, result func() any) any { // about this app, or not known
 		name := c.str(0)
 		if c.vm.app.PackageName == "" || name != c.vm.app.PackageName {
@@ -416,7 +453,7 @@ func init() {
 		return NewInputStream(c.vm, b)
 	}
 
-	property := func(c *call, def string) any { return c.vm.property(c.str(0), def) }
+	property := func(c *call, def string) any { return c.vm.setProperty(c.str(0), def) }
 	defineStatic("android/os/SystemProperties", map[string]javaFunc{
 		"get(" + S + ")" + S:     func(c *call) any { return c.vm.str(property(c, "").(string)) },
 		"get(" + S + S + ")" + S: func(c *call) any { return c.vm.str(property(c, c.str(1)).(string)) },
@@ -425,6 +462,21 @@ func init() {
 				return int32(n)
 			}
 			return int32(c.int(1))
+		},
+		"getLong(" + S + "J)J": func(c *call) any {
+			if n, err := strconv.ParseInt(property(c, "").(string), 0, 64); err == nil {
+				return n
+			}
+			return c.args.GetLongArg(1)
+		},
+		"getBoolean(" + S + "Z)Z": func(c *call) any {
+			switch property(c, "") {
+			case "y", "yes", "1", "true", "on":
+				return true
+			case "n", "no", "0", "false", "off":
+				return false
+			}
+			return c.int(1) != 0
 		},
 	})
 	defineStatic("android/os/Debug", map[string]javaFunc{"isDebuggerConnected()Z": func(*call) any { return false }})

@@ -281,7 +281,11 @@ func (c *call) items(i int) []*Object {
 func (c *call) index(i, length int) (int, bool) {
 	n := c.int(i)
 	if n < 0 || n >= length {
-		c.vm.Throw("java/lang/IndexOutOfBoundsException", fmt.Sprintf("Index: %d, Size: %d", n, length))
+		why := "Index: %d, Size: %d"
+		if c.vm.modern() {
+			why = "Index %d out of bounds for length %d"
+		}
+		c.vm.Throw("java/lang/IndexOutOfBoundsException", fmt.Sprintf(why, n, length))
 		return 0, false
 	}
 	return n, true

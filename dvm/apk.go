@@ -3,7 +3,9 @@ package dvm
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"encoding/asn1"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -25,14 +27,40 @@ type App struct {
 	Debuggable  bool
 	Signatures  [][]byte // DER certificates, one per signer
 	APKPath     string   // on the host; "" if there is none
+	InstallPath string   // /data/app/..., instead of the one that InstallDir makes up
+	api         int      // of the Android it runs on
 	Err         error    // why the manifest or the certificates could not be read
 }
 
 // App returns the app's description, which the host may change.
 func (vm *VM) App() *App { return &vm.app }
 
-func (a *App) dataDir() string    { return "/data/data/" + a.PackageName }
-func (a *App) installDir() string { return "/data/app/" + a.PackageName + "-1" }
+// DataDir is where the application keeps its files.
+func (a *App) DataDir() string {
+	if a.api >= 24 {
+		return "/data/user/0/" + a.PackageName
+	}
+	return "/data/data/" + a.PackageName
+}
+
+// InstallDir is where the APK and the libraries are. Since Android 8 there is something
+// random in it, for each time it is installed: here it is made of the name of the
+// package, unless InstallPath says otherwise.
+func (a *App) InstallDir() string {
+	random := func(what string) string {
+		h := sha256.Sum256([]byte(what + a.PackageName))
+		return base64.URLEncoding.EncodeToString(h[:16])
+	}
+	switch {
+	case a.InstallPath != "":
+		return a.InstallPath
+	case a.api >= 30:
+		return "/data/app/~~" + random("directory of ") + "/" + a.PackageName + "-" + random("")
+	case a.api >= 26:
+		return "/data/app/" + a.PackageName + "-" + random("")
+	}
+	return "/data/app/" + a.PackageName + "-1"
+}
 
 // ReadAPK returns a file of the APK, such as "lib/arm64-v8a/libx.so". It is an
 // os.ErrNotExist error if there is no APK or no such file.

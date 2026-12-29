@@ -68,19 +68,12 @@ func threadsProbe(t *testing.T, cfg Config, i int, want string) {
 		t.Fatal(err)
 	}
 	defer e.Close()
+	e.kctx.SetSigMask(0) // the reference is of a program, not of an application
 	at, err := e.CallSymbol("probe", uint64(i), e.WriteCStringAlloc("/data/local/tmp/dir"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var text []byte
-	for {
-		b, err := e.ReadBytes(at+uint64(len(text)), 1)
-		if err != nil || b[0] == 0 {
-			break
-		}
-		text = append(text, b[0])
-	}
-	got, expected := strings.Split(strings.TrimPrefix(string(text), "== "), "\n"), strings.Split(want, "\n")
+	got, expected := strings.Split(strings.TrimPrefix(readText(e, at), "== "), "\n"), strings.Split(want, "\n")
 	for k := range max(len(got), len(expected)) {
 		g, w := "", ""
 		if k < len(got) {

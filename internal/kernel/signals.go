@@ -264,6 +264,9 @@ func sysRtSigaction(c *Context, a [6]uint64) int64 {
 	return 0
 }
 
+// IgnoreSignal leaves a signal ignored, as a process may find it when it starts.
+func (c *Context) IgnoreSignal(sig int) { c.setAction(sig, SigAction{Handler: sigIGN}) }
+
 // setAction changes what a signal does. One that does nothing is dropped, even if it is
 // waiting to be unblocked.
 func (c *Context) setAction(sig int, act SigAction) {
@@ -381,7 +384,7 @@ func (s SigInfo) Bytes(word uint64) []byte {
 		switch {
 		case s.Pid != 0:
 			le.PutUint32(b[12:], uint32(s.Pid))
-			le.PutUint32(b[16:], appUID)
+			le.PutUint32(b[16:], AppUID)
 			le.PutUint32(b[20:], uint32(s.Value))
 		case s.Addr == 0 && (s.Value != 0 || s.Timer != 0):
 			le.PutUint32(b[12:], uint32(s.Timer))
@@ -395,7 +398,7 @@ func (s SigInfo) Bytes(word uint64) []byte {
 	binary.LittleEndian.PutUint32(b[8:], uint32(s.Code))
 	if s.Pid != 0 {
 		binary.LittleEndian.PutUint32(b[16:], uint32(s.Pid))
-		binary.LittleEndian.PutUint32(b[20:], appUID)
+		binary.LittleEndian.PutUint32(b[20:], AppUID)
 		binary.LittleEndian.PutUint64(b[24:], s.Value)
 	} else if s.Addr == 0 && (s.Value != 0 || s.Timer != 0) {
 		binary.LittleEndian.PutUint32(b[16:], uint32(s.Timer))
@@ -494,6 +497,7 @@ const (
 	prGetPdeathsig  = 2
 	prGetDumpable   = 3
 	prSetDumpable   = 4
+	prGetKeepCaps   = 7
 	prSetName       = 15
 	prGetName       = 16
 	prGetSeccomp    = 21
@@ -550,9 +554,42 @@ func sysPrctl(c *Context, a [6]uint64) int64 {
 		set(&c.prctl, prGetPdeathsig, a[1])
 	case prGetTimerSlack:
 		return 50000 // ns, the default
-	case prGetSeccomp, prSetTimerSlack, prSetVMA, prSetPtracer:
+	case prGetSeccomp:
+		if c.Sandboxed {
+			return 2 // SECCOMP_MODE_FILTER
+		}
+	case prGetKeepCaps:
+		if c.Sandboxed {
+			return 1 // as the zygote leaves it
+		}
+	case prSetTimerSlack, prSetVMA, prSetPtracer:
 	default:
 		return -EINVAL
 	}
 	return 0
+}
+
+// SignalSets are the signals of a thread as /proc/<pid>/status shows them.
+type SignalSets struct{ Pending, Shared, Blocked, Ignored, Caught uint64 }
+
+// SignalSets returns those of a thread.
+func (c *Context) SignalSets(tid int) (s SignalSets) {
+	s.Blocked = c.sig.masks[tid]
+	for sig, act := range c.sig.actions {
+		switch {
+		case act.Handled():
+			s.Caught |= sigBit(sig)
+		case act.Handler == sigIGN:
+			s.Ignored |= sigBit(sig)
+		}
+	}
+	for _, p := range c.sig.pending {
+		switch p.tid {
+		case tid:
+			s.Pending |= sigBit(p.info.Signo)
+		case 0:
+			s.Shared |= sigBit(p.info.Signo)
+		}
+	}
+	return s
 }

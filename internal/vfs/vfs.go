@@ -27,6 +27,16 @@ type VFS struct {
 	// CPUFeatures is what /proc/cpuinfo lists. As the rest of what is said of the
 	// processor, it depends on the kind of process that asks.
 	CPUFeatures string
+	// Sealed are files that exist, with their modes, and have nothing to read here.
+	Sealed map[string]uint32
+	// Modes are those of files, where they are not the usual ones.
+	Modes map[string]uint32
+	// Dirs are directories that exist besides those of the files here.
+	Dirs map[string]bool
+	// Extra answers for files that come and go, as the libraries that are loaded.
+	Extra func(guest string) (data []byte, ok bool)
+	// Status, if set, writes /proc/self/status of a thread, and Stat its stat.
+	Status, Stat func(t Task) []byte
 	// Tasks lists the threads, the main one first.
 	Tasks func() []Task
 	// StackStart is where the main thread's stack began, for /proc/self/stat.
@@ -42,6 +52,16 @@ type VFS struct {
 	// supplies/denies a path; (nil, false, nil) falls through. Set by the
 	// emulator from Config.FileResolver.
 	fallback func(guest string) ([]byte, bool, error)
+}
+
+// Mode is the mode of a file that has one of its own.
+func (v *VFS) Mode(guest string) (mode uint32, sealed, ok bool) {
+	norm := v.normalizeProc(guest)
+	if m, ok := v.Sealed[norm]; ok {
+		return m, true, true
+	}
+	m, ok := v.Modes[norm]
+	return m, false, ok
 }
 
 // SetFallback installs an override/fallback resolver for guest paths (the host
@@ -90,6 +110,9 @@ func New(root string, pid int, procName string) *VFS {
 		procName: procName,
 		synth:    map[string]func() ([]byte, error){},
 		custom:   map[string][]byte{},
+		Dirs:     map[string]bool{},
+		Sealed:   map[string]uint32{},
+		Extra:    func(string) ([]byte, bool) { return nil, false },
 
 		CPUFeatures: "fp asimd evtstrm aes pmull sha1 sha2 crc32",
 	}
@@ -142,12 +165,18 @@ func (v *VFS) readTask(norm string) ([]byte, bool) {
 }
 
 func (v *VFS) taskStatus(t Task) []byte {
+	if v.Status != nil {
+		return v.Status(t)
+	}
 	return fmt.Appendf(nil,
 		"Name:\t%s\nState:\tR (running)\nTgid:\t%d\nPid:\t%d\nPPid:\t1\nTracerPid:\t0\nUid:\t10000\t10000\t10000\t10000\nGid:\t10000\t10000\t10000\t10000\nThreads:\t%d\n",
 		t.Name, v.pid, t.Tid, len(v.Tasks()))
 }
 
 func (v *VFS) taskStat(t Task) []byte {
+	if v.Stat != nil {
+		return v.Stat(t)
+	}
 	return fmt.Appendf(nil, "%d (%s) R 1 %d 1 0 -1 4194560 0 0 0 0 10 2 0 0 20 0 %d 0 100 134217728 4096 18446744073709551615 0 0 %d 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0\n",
 		t.Tid, t.Name, v.pid, len(v.Tasks()), v.StackStart)
 }
@@ -240,6 +269,9 @@ func (v *VFS) Read(guest string) ([]byte, error) {
 	if data, ok := v.readTask(norm); ok {
 		return data, nil
 	}
+	if data, ok := v.Extra(clean); ok {
+		return data, nil
+	}
 	if hp := v.hostPath(clean); hp != "" {
 		return os.ReadFile(hp)
 	}
@@ -270,6 +302,9 @@ func (v *VFS) Size(guest string) (int64, bool) {
 	if data, ok := v.readTask(norm); ok {
 		return int64(len(data)), true
 	}
+	if data, ok := v.Extra(clean); ok {
+		return int64(len(data)), true
+	}
 	if hp := v.hostPath(clean); hp != "" {
 		if st, err := os.Stat(hp); err == nil && st.Mode().IsRegular() {
 			return st.Size(), true
@@ -286,6 +321,9 @@ func (v *VFS) IsDir(guest string) bool {
 		"/system/usr/share", "/system/usr/share/zoneinfo",
 		"/data", "/data/local", "/data/local/tmp",
 		"/sys", "/sys/devices", "/sys/devices/system", cpuDir:
+		return true
+	}
+	if v.Dirs[norm] {
 		return true
 	}
 	if n, ok := strings.CutPrefix(norm, cpuDir+"/cpu"); ok {
@@ -386,6 +424,12 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 		add("usr", true)
 	}
 
+	for k := range v.Dirs {
+		if k != "/" && path.Dir(k) == norm {
+			add(path.Base(k), true)
+		}
+	}
+
 	// Include any custom injected files under this directory.
 	clean := path.Clean(guest)
 	prefix := clean + "/"
@@ -429,6 +473,9 @@ func (v *VFS) Exists(guest string) bool {
 		return true
 	}
 	if _, ok := v.readTask(norm); ok {
+		return true
+	}
+	if _, ok := v.Extra(clean); ok {
 		return true
 	}
 	if hp := v.hostPath(clean); hp != "" {

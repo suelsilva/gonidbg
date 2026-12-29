@@ -53,3 +53,8 @@ doubao-sign
 !/emulator/testdata/libc.txt
 !/emulator/testdata/threads.txt
 !/emulator/testdata/threads-32.txt
+!/emulator/testdata/system.txt
+!/dvm/testdata/java_android.txt
+!/dvm/testdata/java_framework.txt
+!/dvm/testdata/java_ref_crypto_android.txt
+!/internal/zoneinfo/zoneinfo.zip

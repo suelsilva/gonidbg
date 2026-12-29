@@ -29,10 +29,14 @@ type Host struct {
 	Property func(name string) (string, bool)
 	Exists   func(path string) bool
 	Is32Bit  bool // the process runs 32-bit code, on a 64-bit device
+	API      int  // API level; 0: 23
 }
 
 // SetHost connects the VM to the device around it.
-func (vm *VM) SetHost(h Host) { vm.host = h }
+func (vm *VM) SetHost(h Host) {
+	vm.host = h
+	vm.app.api = h.API
+}
 
 func (vm *VM) now() time.Time {
 	if vm.host.Now != nil {
@@ -400,7 +404,7 @@ func (vm *VM) hash(o *Object) int32 {
 	case float64:
 		return hashLong(int64(math.Float64bits(v)))
 	case *big.Int:
-		return bigHash(v)
+		return bigHash(v, vm.modern())
 	case *RSAKey, *ECKey: // equal ones have the same; a device's is another
 		h := int32(1)
 		_, b, _ := encodeKey(v)
@@ -580,7 +584,10 @@ func init() {
 			return nil
 		}
 		jni := strings.ReplaceAll(name, ".", "/")
-		if strings.Contains(name, "/") || c.vm.HasClass(jni) == Missing {
+		if strings.Contains(name, "/") || isPrimitiveName(name) || c.vm.HasClass(jni) == Missing {
+			if c.vm.modern() && strings.Contains(name, "/") {
+				name = "Invalid name: " + name
+			}
 			c.vm.Throw("java/lang/ClassNotFoundException", name)
 			return nil
 		}
@@ -611,12 +618,17 @@ func init() {
 		},
 		"lineSeparator()Ljava/lang/String;": func(c *call) any { return c.vm.str("\n") },
 		"getProperty(Ljava/lang/String;)Ljava/lang/String;": func(c *call) any {
-			v, ok := map[string]string{"line.separator": "\n", "file.separator": "/", "path.separator": ":", "java.vm.name": "Dalvik",
-				"java.vendor": "The Android Project", "os.name": "Linux", "os.arch": c.vm.arch(), "java.io.tmpdir": c.vm.app.dataDir() + "/cache"}[c.str(0)]
+			v, ok := c.vm.systemProperty(c.str(0))
 			c.unknown = c.unknown || !ok
 			return c.vm.str(v)
 		},
-		"arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V": arraycopy,
+		"getProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;": func(c *call) any {
+			v, ok := c.vm.systemProperty(c.str(0))
+			c.unknown = c.unknown || !ok
+			return c.vm.str(v)
+		},
+		"mapLibraryName(Ljava/lang/String;)Ljava/lang/String;": func(c *call) any { return c.vm.str("lib" + c.str(0) + ".so") },
+		"arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V":  arraycopy,
 	})
 	defineStatic("android/os/SystemClock", map[string]javaFunc{
 		"elapsedRealtime()J": func(c *call) any { return c.vm.uptime().Milliseconds() },

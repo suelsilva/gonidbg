@@ -163,6 +163,9 @@ type Module struct {
 	Img    *loader.Image
 	path   string
 	sysLib bool
+	bionic bool // of the runtime's APEX, where the version has one
+	global bool // opened with RTLD_GLOBAL
+	relro  bool // what only the linker writes to is no longer writable
 	deps   []*Module
 	hosted bool      // one of Android's, by its name: the functions done in Go stand for its own
 	scope  []*Module // where its imports are looked up, in order; not set for sysLib
@@ -210,14 +213,19 @@ func (m *Module) Path() string {
 	return m.path
 }
 
-func (m *Module) guestPath(pkg string) string {
+// guestPath is where the library is in the guest, for an application.
+func (m *Module) guestPath(app *dvm.App) string {
 	if m.sysLib {
-		return "/system/" + m.abi.lib + "/" + m.Name
+		name := m.Name
+		if alias := sysLibAlias(name); strings.Contains(alias, "+") {
+			name = alias
+		}
+		if m.bionic {
+			return "/apex/com.android.runtime/" + m.abi.lib + "/bionic/" + name
+		}
+		return "/system/" + m.abi.lib + "/" + name
 	}
-	if pkg == "" {
-		pkg = "com.gonidbg.app"
-	}
-	return "/data/app/" + pkg + "-1/lib/" + m.abi.appLib + "/" + m.Name
+	return app.InstallDir() + "/lib/" + m.abi.appLib + "/" + m.Name
 }
 
 // Emulator is one isolated guest process.
@@ -584,6 +592,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Property: e.GetProperty,
 		Exists:   e.fs.Exists,
 		Is32Bit:  e.abi.ptr == 4,
+		API:      e.android.api,
 	})
 	e.kctx = &kernel.Context{
 		B:        be,
@@ -617,6 +626,11 @@ func New(cfg Config) (_ *Emulator, err error) {
 		return tasks
 	}
 	e.fs.StackStart = stackBase + stackSize - 0x1000
+
+	e.fs.Extra = e.loadedFile
+	e.setupView()
+	e.setupProcFiles()
+	e.kctx.SetDumpable(e.vm.App().Debuggable)
 
 	// Reserve fixed regions before registerHostFns (which allocates AT_RANDOM / stubs).
 	if err := be.MemMap(stubBase, stubSize, emu.ProtAll); err != nil {
@@ -698,6 +712,7 @@ func (e *Emulator) boot() error {
 			return err
 		}
 	}
+	e.blockRuntimeSignals()
 	if e.cfg.SOPath == "" {
 		return nil
 	}
@@ -1355,19 +1370,45 @@ func (e *Emulator) InitArrayPtrs(m *Module) ([]uint64, error) {
 // formatMaps renders a realistic Linux /proc/self/maps reflecting every
 // currently mapped module segment, heap, mmap allocation, stack, and TLS block.
 func (e *Emulator) formatMaps() string {
-	type mapEntry struct {
-		lo, hi uint64
-		perms  string
-		off    uint64
-		label  string
+	var b strings.Builder
+	for _, m := range e.mapEntries() {
+		b.WriteString(m.String())
 	}
+	return b.String()
+}
+
+// mapEntry is a line of /proc/self/maps.
+type mapEntry struct {
+	lo, hi uint64
+	perms  string
+	off    uint64
+	label  string
+}
+
+func (m mapEntry) String() string {
+	device, inode := "00:00", uint64(0)
+	if strings.HasPrefix(m.label, "/") { // as stat has them
+		device, inode = "00:01", kernel.Inode(m.label)
+	}
+	line := fmt.Sprintf("%08x-%08x %s %08x %s %d ", m.lo, m.hi, m.perms, m.off, device, inode)
+	return fmt.Sprintf("%-72s %s\n", line, m.label)
+}
+
+func (e *Emulator) mapEntries() []mapEntry {
 	var entries []mapEntry
 	for _, m := range e.modules {
-		gp := m.guestPath(e.vm.App().PackageName)
+		gp := m.guestPath(e.vm.App())
 		for _, s := range m.Img.Segments {
 			lo := m.Base + (s.Vaddr &^ 0xfff)
 			hi := m.Base + ((s.Vaddr + s.MemSz + 0xfff) &^ 0xfff)
 			off := s.Off &^ 0xfff
+			// The part that only the linker writes to.
+			if end := m.Base + (m.Img.RelroEnd &^ 0xfff); m.relro && end > lo && end <= hi && s.Vaddr <= m.Img.RelroEnd && s.Flags&elf.PF_W != 0 {
+				entries = append(entries, mapEntry{lo, end, "r--p", off, gp})
+				if lo, off = end, off+end-lo; lo == hi {
+					continue
+				}
+			}
 			entries = append(entries, mapEntry{
 				lo:    lo,
 				hi:    hi,
@@ -1400,12 +1441,24 @@ func (e *Emulator) formatMaps() string {
 		}
 		return entries[i].hi < entries[j].hi
 	})
-	var b strings.Builder
-	for _, en := range entries {
-		fmt.Fprintf(&b, "%08x-%08x %s %08x 00:00 0          %s\n",
-			en.lo, en.hi, en.perms, en.off, en.label)
+	return entries
+}
+
+// loadedFile is the file of a library that is loaded, or the APK, by its path in the
+// guest.
+func (e *Emulator) loadedFile(p string) ([]byte, bool) {
+	app := e.vm.App()
+	if p == app.InstallDir()+"/base.apk" && app.APKPath != "" {
+		b, err := os.ReadFile(app.APKPath)
+		return b, err == nil
 	}
-	return b.String()
+	for _, m := range e.modules {
+		if m.path != "" && m.guestPath(app) == p {
+			b, err := os.ReadFile(m.path)
+			return b, err == nil
+		}
+	}
+	return nil, false
 }
 
 func elfPermStr(f elf.ProgFlag) string {
