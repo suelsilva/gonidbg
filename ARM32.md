@@ -1,7 +1,7 @@
 # Plan: 32-bit libraries (`armeabi-v7a`)
 
-Status: **stages 1 to 7 done: 32-bit libraries run as 64-bit ones do, with threads,
-signals, system calls, JNI and the same tools. The audit is what is left.** Same rules as the rest of the fork: Go
+Status: **done: 32-bit libraries run as 64-bit ones do, with threads, signals, system
+calls, JNI and the same tools. Only a comparison with a phone is left.** Same rules as the rest of the fork: Go
 only, `interp` engine, no cgo, no JVM, no other module. Asking for a 32-bit
 library with `unicorn` or `dynarmic` is an error that says so.
 
@@ -103,10 +103,31 @@ Each ends with the 64-bit tests passing and its speed unchanged.
    for `str lr, [sp, #-4]!`, `vext.8` for `vext.32`. Traces and the debugger
    (`emulator/disasm.go`) work in both kinds of code, across calls from one to the
    other and inside `IT` blocks.
-8. **Audit.** Random programs built for ARM and Thumb, sabotage of the rules, a
-   real library, speed against 64 bits.
+8. **Audit: done.** See "The audit" below.
 
 Stages 2 and 3 are most of the code: 5.6k lines, to `internal/arm64`'s 8.9k.
+
+## The audit
+
+- **Random programs.** C++ made at random, of arithmetic of every type, loops that
+  become NEON, vectors, calls with many arguments, structures and atomics, built five
+  ways each: as ARM and as Thumb code, with other optimizations and processors, and
+  for arm64. A PC runs the same source. Of 126018 results of 526
+  programs, 6 were others, from three programs. Those are the compiler's: its assembly
+  says what the emulator did. One more such program is a test of the repository
+  (`emulator/testdata/random.c`).
+- **Real libraries**, in 64 and in 32 bits. Android's own `libcrypto`, `libssl`,
+  `libz` and `libm` against Go (`emulator/reallibs_test.go`): hashes, AES, 3DES, RC4,
+  big numbers, RSA and ECDSA both ways, compression both ways, 28 functions of
+  numbers, and a TLS connection. By hand, with libraries that are not in the
+  repository: SQLCipher 4.10 answers a script of SQL as SQLite on a PC does, and opens
+  its encrypted file again; the 11 MB of MapLibre load and register 549 methods.
+- **Sabotage.** Changes to `internal/arm32` picked at random by a program. Of 358, the tests
+  noticed 326. Half of the others change no result; the other half has tests now
+  (encodings that are not instructions, stores that end where the memory does, NaNs as
+  the first operand).
+- **Speed.** The same tasks take from 0.8 to 1.6 times what they take in
+  64 bits; SHA-512 takes 1.8, and SHA-256 2.4: in 64 bits it has instructions of its own.
 
 ## Risks
 

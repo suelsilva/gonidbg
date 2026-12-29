@@ -822,6 +822,10 @@ func TestDlopenedSystemLibraryPath(t *testing.T) {
 		if err != nil || h == 0 {
 			t.Fatalf("dlopen(libz.so) = %#x, %v", h, err)
 		}
+		other := map[string]string{"lib": "lib64", "lib64": "lib"}[e.abi.lib]
+		if h, err := e.CallSymbol("dlopen", e.WriteCStringAlloc("/system/"+other+"/libz.so"), 2); err != nil || h != 0 || !strings.Contains(e.dlErr, "-bit instead of ") {
+			t.Errorf("a library of the other kind: %#x, %v, %q", h, err, e.dlErr)
+		}
 		maps := e.formatMaps()
 		if want := "/system/" + e.abi.lib + "/libz.so"; !strings.Contains(maps, want) {
 			t.Errorf("/proc/self/maps does not list %s", want)

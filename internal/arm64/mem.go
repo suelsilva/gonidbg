@@ -835,6 +835,23 @@ func (m *Memory) Write64(a uint64, v uint64) {
 	m.writeSlow(a, 8, v)
 }
 
+// Readable is the memory of the n bytes at a, if they can be read with no more ado:
+// in one page, read before, with no hook on reads. Otherwise it is nil.
+func (m *Memory) Readable(a uint64, n uint32) []byte {
+	if e := &m.rtlb[(a>>PageBits)&tlbMask]; e.vpn == a>>PageBits && a&pageMask+uint64(n) <= PageSize {
+		return e.data[a&pageMask:][:n]
+	}
+	return nil
+}
+
+// Writable is Readable for writing.
+func (m *Memory) Writable(a uint64, n uint32) []byte {
+	if e := &m.wtlb[(a>>PageBits)&tlbMask]; e.vpn == a>>PageBits && a&pageMask+uint64(n) <= PageSize {
+		return e.data[a&pageMask:][:n]
+	}
+	return nil
+}
+
 // ReadN / WriteN take the access size at run time (1, 2, 4 or 8 bytes).
 func (m *Memory) ReadN(a uint64, size int) uint64 {
 	switch size {

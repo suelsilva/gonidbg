@@ -26,7 +26,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Hooks, tracing, debugger | done | In Go, instead of HookZz, Dobby, Whale and xHook |
 | gdb and IDA servers | no | |
 | Stack unwinder | no | |
-| 32-bit libraries (`armeabi-v7a`) | done | `interp` engine. See [ARM32.md](ARM32.md): a last audit is pending |
+| 32-bit libraries (`armeabi-v7a`) | done | `interp` engine. See [ARM32.md](ARM32.md) |
 | Other Android versions | no | unidbg also bundles API levels 19 and 36; here it is 23 |
 | iOS | no | |
 
@@ -34,6 +34,8 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 
 - **Instructions:** encodings with LLVM; the saturating ones also with an
   arbitrary-precision model written from the assembly text.
+- **32-bit code:** with a translator of ARM code, LLVM, a PC running the same source,
+  and Go, for what Android's own libraries compute; see [ARM32.md](ARM32.md).
 - **Java library:** with a real JVM, `dvm/testdata/Ref.java`.
 - **APK certificates:** with `apksigner`'s.
 - **libc:** with what an Android 11 system prints, `emulator/testdata/libc.txt`.

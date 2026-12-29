@@ -91,6 +91,16 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 		_ = b.RegWrite(emu.RegX0, 0)
 		return
 	}
+	if other := map[uint64]string{4: "lib64", 8: "lib"}[e.abi.ptr]; isSystemLibPath(rawName) && strings.Contains(rawName, "/"+other+"/") {
+		// The file is there, but for the other kind of process.
+		is, want := 64, 32
+		if e.abi.ptr == 8 {
+			is, want = want, is
+		}
+		e.dlErr = fmt.Sprintf("dlopen failed: \"%s\" is %d-bit instead of %d-bit", rawName, is, want)
+		_ = b.RegWrite(emu.RegX0, 0)
+		return
+	}
 	base := filepath.Base(rawName)
 	if m := e.FindModule(base); m != nil {
 		e.dlErr = ""

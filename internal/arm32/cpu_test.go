@@ -1,9 +1,12 @@
 package arm32
 
 import (
+	"bytes"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/sisi0318/gonidbg/internal/arm32/ref"
@@ -258,6 +261,39 @@ func TestWaysOfRunning(t *testing.T) {
 	}
 }
 
+// Code of several pages gives the same with a hook on every instruction.
+func TestLongCodeWithHooks(t *testing.T) {
+	const n = 2500 // of each
+	for _, thumb := range []bool{false, true} {
+		var want uint32
+		var code strings.Builder
+		for i := range uint32(n) {
+			v := i * 7 & 0xff
+			want = want*3 + v
+			if thumb {
+				fmt.Fprintf(&code, "%02x2001eb41010918", v) // movs r0, #v; add.w r1, r1, r1, lsl #1; adds r1, r1, r0
+			} else {
+				fmt.Fprintf(&code, "%02x00a0e3811081e0001081e0", v)
+			}
+		}
+		for _, hooked := range []bool{false, true} {
+			c := newRef(t)
+			if err := c.Mem.Map(0x200000, 0x10000, arm64.ProtAll); err != nil {
+				t.Fatal(err)
+			}
+			poke(t, c, 0x200000, code.String())
+			seen := 0
+			if hooked {
+				c.AddCodeHook(1, 0, func(uint64, uint32) { seen++ })
+			}
+			c.PC, c.Thumb = 0x200000, thumb
+			if c.mustRun(t, 3*n); c.R[1] != want || hooked && seen != 3*n {
+				t.Errorf("thumb=%v hooked=%v: r1 = %#x, want %#x; %d seen", thumb, hooked, c.R[1], want, seen)
+			}
+		}
+	}
+}
+
 func TestHookChangesCourse(t *testing.T) {
 	c := boot(t, "0100a0e30200a0e3", false) // mov r0, #1; mov r0, #2
 	remove := c.AddCodeHook(ref.Slot, ref.Slot, func(uint64, uint32) { c.PC += 4 })
@@ -332,6 +368,16 @@ func TestAcrossPages(t *testing.T) {
 			t.Errorf("second half: r0 = %#x", c.R[0])
 		}
 	}
+	// Nor does an IT block keep what was there: it eq; addeq.w r1, r1, #1, then #2.
+	c.SetCPSR(flagZ | 1<<5)
+	poke(t, c, at-2, "08bf01f1")
+	for _, second := range []string{"0101", "0201"} {
+		poke(t, c, at+2, second)
+		c.PC, c.R[1] = at-2, 0
+		if c.mustRun(t, 2); c.R[1] != uint32(second[1]-'0') {
+			t.Errorf("in an IT block: r1 = %d after %s", c.R[1], second)
+		}
+	}
 	// And the second page may not be there.
 	last := uint64(ref.Slot&^0xfff + 0x1ffe)
 	poke(t, c, last, "41f2")
@@ -361,6 +407,41 @@ func TestModeSwitch(t *testing.T) {
 	}
 }
 
+// What ends where the memory does is written; a byte further, and nothing is.
+func TestStoresAtTheEnd(t *testing.T) {
+	for code, size := range map[string]uint32{
+		"0f0088e8": 16, "f800c8e1": 16, "0f0a08f4": 16, "040b88ec": 16, "0c0088e5": 16, "be00c8e1": 16, // stm, strd, vst1, vstm, str, strh
+		"8f0888f4": 4, "020b88ed": 16, // vst1 of a lane, vstr
+	} {
+		c := boot(t, code, false)
+		for i := range 4 {
+			c.R[i] = 0x11111111
+		}
+		c.D[0], c.D[1] = 0x1111111111111111, 0x1111111111111111
+		c.R[8] = ref.Window + ref.WinLen - size
+		if c.mustRun(t, 1); word(t, c, ref.Window+ref.WinLen-4)>>16 != 0x1111 {
+			t.Errorf("%s does not write the end", code)
+		}
+		before := make([]byte, 64)
+		if err := c.Mem.HostRead(ref.Window+ref.WinLen-64, before); err != nil {
+			t.Fatal(err)
+		}
+		c.D[0], c.D[1] = 0x2222222222222222, 0x2222222222222222
+		for i := range 4 {
+			c.R[i] = 0x22222222
+		}
+		c.PC, c.R[8] = ref.Slot, c.R[8]+1
+		var f *arm64.Fault
+		if err := c.Run(0, 1); !errors.As(err, &f) {
+			t.Errorf("%s past the end: %v", code, err)
+		}
+		after := make([]byte, 64)
+		if err := c.Mem.HostRead(ref.Window+ref.WinLen-64, after); err != nil || !bytes.Equal(before, after) {
+			t.Errorf("%s wrote part of it, %v", code, err)
+		}
+	}
+}
+
 func TestSystemRegisters(t *testing.T) {
 	c := boot(t, "700f1dee501f0dee502f1dee", false)
 	c.TPIDRURO, c.R[1] = 0x1000, 0x2000
@@ -381,6 +462,14 @@ func TestSystemRegisters(t *testing.T) {
 	c.SetCPSR(c.CPSR())
 	if c.CPSR() != 0xf80f0010 {
 		t.Errorf("cpsr = %#x", c.CPSR())
+	}
+	// msr apsr_g, #0x50000; msr apsr_nzcvq, #0xf0000000: each its own bits.
+	c = boot(t, "05f824e30ff228e3", false)
+	if c.mustRun(t, 1); c.CPSR() != 0x50010 {
+		t.Errorf("apsr_g: cpsr = %#x", c.CPSR())
+	}
+	if c.mustRun(t, 1); c.CPSR() != 0xf0050010 {
+		t.Errorf("apsr_nzcvq: cpsr = %#x", c.CPSR())
 	}
 	c = boot(t, "1e0f51ec", false) // mrrc p15, 1, r0, r1, c14
 	c.icount = 1<<32 + 5
@@ -476,10 +565,57 @@ func TestNotInReference(t *testing.T) {
 	if c.mustRun(t, 1); c.D[2] != 0x1111 || c.D[3] != 0x2222 || c.D[4] != 0x3333 || c.R[8] != ref.Base {
 		t.Errorf("fldmdbx: %#x %#x, r8 = %#x", c.D[2], c.D[3], c.R[8])
 	}
+	// fldmiax r8, {d0-d15}: all it can have.
+	c = boot(t, "210b98ec", false)
+	for i := range 16 {
+		if err := c.Mem.HostWrite(ref.Base+uint64(8*i), []byte{byte(i + 1), 0, 0, 0, 0, 0, 0, 0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.mustRun(t, 1); c.D[0] != 1 || c.D[15] != 16 {
+		t.Errorf("fldmiax of 16: %#x %#x", c.D[0], c.D[15])
+	}
 	// Thumb: nop; vldr d0, 1f; vldr s2, 1f+8, where PC is not a multiple of 4.
 	c = boot(t, vldrLiteral, true)
 	if c.mustRun(t, 3); c.D[0] != 0x2222222211111111 || c.s(2) != 0x33333333 {
 		t.Errorf("vldr: %#x %#x", c.D[0], c.s(2))
+	}
+	// vcvtb.f32.f16 s0, s0 and vcvtt.f16.f32 s0, s1, with and without infinities.
+	for _, tc := range []struct{ fpscr, wide, half uint32 }{{0, 0x7f800000, 0x7c007c00}, {fpscrAHP, 0x47800000, 0x7fff7c00}} {
+		c = boot(t, "400ab2eee00ab3ee", false)
+		c.FPSCR = tc.fpscr
+		c.setS(0, 0x7c00)
+		if c.mustRun(t, 1); uint32(c.s(0)) != tc.wide {
+			t.Errorf("vcvtb with fpscr %#x: %#x", tc.fpscr, c.s(0))
+		}
+		c.setS(0, 0x7c00)
+		c.setS(1, 0x7f800000)
+		if c.mustRun(t, 1); uint32(c.s(0)) != tc.half {
+			t.Errorf("vcvtt with fpscr %#x: %#x", tc.fpscr, c.s(0))
+		}
+	}
+	// adr.w r0, #-8 and #8, where PC is a multiple of 4 and where not.
+	for code, want := range map[string]uint32{"aff20800": ref.Slot - 4, "0ff20800": ref.Slot + 12, "00bfaff20800": ref.Slot - 4, "00bf0ff20800": ref.Slot + 12} {
+		c = boot(t, code, true)
+		if c.mustRun(t, uint64(len(code)/8+len(code)%8/4)); c.R[0] != want {
+			t.Errorf("adr.w %s = %#x, want %#x", code, c.R[0], want)
+		}
+	}
+	// Jumps through a table, from Thumb and from ARM code; pld and pli go nowhere.
+	for _, tc := range []struct {
+		code  string
+		thumb bool
+		jumps bool
+	}{{"d8f804f0", true, true}, {"58f820f0", true, true}, {"00f198e7", false, true}, {"98f804f0", true, false}, {"98f904f0", true, false}} {
+		c = boot(t, tc.code, tc.thumb)
+		c.R[0] = 1
+		if err := c.Mem.HostWrite(ref.Base+4, []byte{0x01, 0x05, 0x00, 0x10}); err != nil { // Slot + 0x101
+			t.Fatal(err)
+		}
+		c.mustRun(t, 1)
+		if want := uint64(ref.Slot + 0x100); tc.jumps && (c.PC != want || !c.Thumb) || !tc.jumps && c.PC != ref.Slot+4 {
+			t.Errorf("%s goes to %#x", tc.code, c.PC)
+		}
 	}
 	// movne pc, lr, taken and not. In ARM code it may go to Thumb code.
 	c = boot(t, "0ef0a011", false)
@@ -495,6 +631,11 @@ func TestNotInReference(t *testing.T) {
 
 // FPSCR reaches the operations, and comes back from them, at each kind of one.
 func TestVFPStatus(t *testing.T) {
+	// The other tests go by name.
+	if got, want := [...]uint32{excIO, excDZ, excOF, excUF, excIX, excID, fpscrQC, fpscrDN, fpscrFZ, fpscrAHP, flagN, flagZ, flagC, flagV, flagQ},
+		[...]uint32{1, 2, 4, 8, 16, 128, 1 << 27, 1 << 25, 1 << 24, 1 << 26, 1 << 31, 1 << 30, 1 << 29, 1 << 28, 1 << 27}; got != want {
+		t.Errorf("bits of FPSCR and CPSR: %#x, want %#x", got, want)
+	}
 	bitsOf := func(f float32) uint64 { return uint64(math.Float32bits(f)) }
 	c := boot(t, vfpAdd, false)
 	c.D[0] = bitsOf(1) | bitsOf(0x1p-30)<<32

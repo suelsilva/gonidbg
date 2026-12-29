@@ -368,6 +368,14 @@ func (o *operands) address(rn uint32, off string, zero, before, up, wback bool) 
 	return fmt.Sprintf("[%s, %s]", base, off)
 }
 
+// wordAddress is that of a word or a byte in ARM code.
+func (o *operands) wordAddress(before, up, wback bool) string {
+	if o.bit(25) {
+		return o.address(o.bits(16, 4), shifted(o.bits(0, 4), o.bits(5, 2), o.bits(7, 5)), false, before, up, wback)
+	}
+	return o.immAddress(o.bits(16, 4), o.bits(0, 12), before, up, wback)
+}
+
 func (o *operands) immAddress(rn, off uint32, before, up, wback bool) string {
 	s := o.address(rn, hexNumber(int64(off)), off == 0, before, up, wback)
 	if rn == rPC && before && !wback {
@@ -450,18 +458,13 @@ func init() {
 		},
 
 		// Loads and stores.
-		"pair":  func(o *operands) string { r := o.field('d'); return regName(r) + ", " + regName(r+1) },
-		"pairm": func(o *operands) string { r := o.field('m'); return regName(r) + ", " + regName(r+1) },
-		"pld":   func(o *operands) string { return b2s(o.bit(24), b2s(o.bit(22), "pld", "pldw"), "pli") },
-		"am":    func(o *operands) string { return [4]string{"da", "", "db", "ib"}[o.bits(23, 2)] },
-		"w":     func(o *operands) string { return b2s(o.bit(21), "!", "") },
-		"mem": func(o *operands) string { // of words and bytes
-			before, up, wback := o.puw()
-			if o.bit(25) {
-				return o.address(o.bits(16, 4), shifted(o.bits(0, 4), o.bits(5, 2), o.bits(7, 5)), false, before, up, wback)
-			}
-			return o.immAddress(o.bits(16, 4), o.bits(0, 12), before, up, wback)
-		},
+		"pair":   func(o *operands) string { r := o.field('d'); return regName(r) + ", " + regName(r+1) },
+		"pairm":  func(o *operands) string { r := o.field('m'); return regName(r) + ", " + regName(r+1) },
+		"pld":    func(o *operands) string { return b2s(o.bit(24), b2s(o.bit(22), "pld", "pldw"), "pli") },
+		"am":     func(o *operands) string { return [4]string{"da", "", "db", "ib"}[o.bits(23, 2)] },
+		"w":      func(o *operands) string { return b2s(o.bit(21), "!", "") },
+		"mem":    func(o *operands) string { return o.wordAddress(o.puw()) },
+		"hinted": func(o *operands) string { return o.wordAddress(true, o.bit(23), false) }, // P and W tell the hints apart
 		"mem8": func(o *operands) string { // of the other sizes
 			before, up, wback := o.puw()
 			if o.bit(22) {

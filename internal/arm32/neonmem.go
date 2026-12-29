@@ -1,5 +1,7 @@
 package arm32
 
+import "encoding/binary"
+
 // VLD1 to VLD4 and VST1 to VST4. imm2 has the operation; ra is how many bytes are
 // moved, which is what [rn]! adds; typ says what happens to rn.
 
@@ -169,6 +171,10 @@ func opElements(c *CPU, i *inst) {
 	base := c.R[i.rn]
 	how, store := i.imm2, i.imm2&elemStore != 0
 	count, regs := uint8(how>>elemCount&15), uint8(how>>elemRegs&15)
+	if count == 1 && c.wholeRegisters(i, base, regs, store) {
+		c.elemBase(i, base)
+		return
+	}
 	step := uint8(1)
 	if how&elemStep != 0 || how&elemPair != 0 {
 		step = 2 // VLD2 of four: the second structure is in the registers between
@@ -221,6 +227,30 @@ func opElements(c *CPU, i *inst) {
 		}
 	}
 	c.elemBase(i, base)
+}
+
+// wholeRegisters moves regs registers in one go, if the memory lets it.
+func (c *CPU) wholeRegisters(i *inst, base uint32, regs uint8, store bool) bool {
+	if store {
+		b := c.Mem.Writable(uint64(base), uint32(regs)*8)
+		if b == nil {
+			return false
+		}
+		for k := uint8(0); k < regs && len(b) >= 8; k++ {
+			binary.LittleEndian.PutUint64(b, c.D[(i.rd+k)&31])
+			b = b[8:]
+		}
+		return true
+	}
+	b := c.Mem.Readable(uint64(base), uint32(regs)*8)
+	if b == nil {
+		return false
+	}
+	for k := uint8(0); k < regs && len(b) >= 8; k++ {
+		c.D[(i.rd+k)&31] = binary.LittleEndian.Uint64(b)
+		b = b[8:]
+	}
+	return true
 }
 
 // opElement moves one structure, to or from a lane, or to all of them.

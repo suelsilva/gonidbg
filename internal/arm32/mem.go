@@ -1,6 +1,9 @@
 package arm32
 
-import "math/bits"
+import (
+	"encoding/binary"
+	"math/bits"
+)
 
 // imm2 of a load or store: what is moved, and how the address is made. The offset
 // is imm (already negative when subtracted), or rm shifted.
@@ -156,11 +159,18 @@ func opMem(c *CPU, i *inst) {
 // Pairs are two accesses of a word, as memory hooks see them on a device, except
 // that the second one wraps at 4 GiB.
 func (c *CPU) readPair(at uint64) uint64 {
+	if b := c.Mem.Readable(at, 8); b != nil {
+		return binary.LittleEndian.Uint64(b)
+	}
 	lo := c.Mem.Read32(at)
 	return uint64(lo) | uint64(c.Mem.Read32(uint64(uint32(at)+4)))<<32
 }
 
 func (c *CPU) writePair(at uint64, lo, hi uint32) {
+	if b := c.Mem.Writable(at, 8); b != nil {
+		binary.LittleEndian.PutUint64(b, uint64(lo)|uint64(hi)<<32)
+		return
+	}
 	next := uint64(uint32(at) + 4)
 	c.Mem.CheckWrite(next, 4)
 	c.Mem.Write32(at, lo)
@@ -200,9 +210,16 @@ func opLdm(c *CPU, i *inst) {
 	base := c.R[i.rn]
 	at := base + i.imm2
 	var got [16]uint32
-	for list := i.imm; list != 0; list &= list - 1 {
-		got[bits.TrailingZeros32(list)&15] = c.Mem.Read32(uint64(at))
-		at += 4
+	if b := c.Mem.Readable(uint64(at), 4*uint32(bits.OnesCount32(i.imm))); b != nil {
+		for list := i.imm; list != 0 && len(b) >= 4; list &= list - 1 {
+			got[bits.TrailingZeros32(list)&15] = binary.LittleEndian.Uint32(b)
+			b = b[4:]
+		}
+	} else {
+		for list := i.imm; list != 0; list &= list - 1 {
+			got[bits.TrailingZeros32(list)&15] = c.Mem.Read32(uint64(at))
+			at += 4
+		}
 	}
 	if i.ra != 0 {
 		c.R[i.rn] = base + uint32(int8(i.ra))*4
@@ -221,12 +238,19 @@ func opLdm(c *CPU, i *inst) {
 func opStm(c *CPU, i *inst) {
 	base := c.R[i.rn]
 	at := base + i.imm2
-	last := at + 4*uint32(bits.OnesCount32(i.imm)-1)
-	c.Mem.CheckWrite(uint64(at), 4)
-	c.Mem.CheckWrite(uint64(last), 4)
-	for list := i.imm; list != 0; list &= list - 1 {
-		c.Mem.Write32(uint64(at), c.R[bits.TrailingZeros32(list)&15])
-		at += 4
+	n := uint32(bits.OnesCount32(i.imm))
+	if b := c.Mem.Writable(uint64(at), 4*n); b != nil {
+		for list := i.imm; list != 0 && len(b) >= 4; list &= list - 1 {
+			binary.LittleEndian.PutUint32(b, c.R[bits.TrailingZeros32(list)&15])
+			b = b[4:]
+		}
+	} else {
+		c.Mem.CheckWrite(uint64(at), 4)
+		c.Mem.CheckWrite(uint64(at+4*(n-1)), 4)
+		for list := i.imm; list != 0; list &= list - 1 {
+			c.Mem.Write32(uint64(at), c.R[bits.TrailingZeros32(list)&15])
+			at += 4
+		}
 	}
 	if i.ra != 0 {
 		c.R[i.rn] = base + uint32(int8(i.ra))*4

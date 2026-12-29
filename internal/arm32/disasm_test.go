@@ -32,7 +32,8 @@ func next(d *Disassembler, raw, pc uint32) string {
 }
 
 // testdata/disasm.txt.gz has instructions for which llvm-objdump writes the same, once
-// numbers are in one base: those of ref, and random ones of every pattern.
+// numbers are in one base: those of ref, and random ones of every pattern. Among them
+// are those that are no instruction for either.
 func TestDisasmAgainstLLVM(t *testing.T) {
 	f, err := os.Open("testdata/disasm.txt.gz")
 	if err != nil {
@@ -78,6 +79,8 @@ func TestDisasmForms(t *testing.T) {
 		{0xfb000000, false, "blx 0x100a"},
 		{0xe7f000f0, false, ".word 0xe7f000f0"},
 		{0xee29c7ee, false, ".word 0xee29c7ee"},
+		{0xec5f0b10, false, ".word 0xec5f0b10"}, // vmov r0, pc, d0
+		{0xec50fb10, false, ".word 0xec50fb10"},
 		{0x4801, true, "ldr r0, [pc, #0x4] ; 0x1008"},
 		{0xa001, true, "adr r0, #0x4 ; 0x1008"},
 		{0xf2af0004, true, "adr.w r0, #-0x4 ; 0x1000"},

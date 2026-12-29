@@ -267,7 +267,21 @@ func opNeonLogic(c *CPU, i *inst) {
 }
 
 // addLanes and subLanes keep the carries inside the lanes. top has their high bits.
-func topBits(size uint8) uint64 { return ^uint64(0) / laneMask(size) << (size - 1) }
+func topBits(size uint8) uint64 { return lowBits(size, 1) << (size - 1) }
+
+// lowBits has the n low bits of every lane.
+func lowBits(size uint8, n uint32) uint64 { return laneBits[size>>4&7][n&127] }
+
+var laneBits = func() (t [8][128]uint64) { // by size/16, which is 0 for 8 bits
+	for size := uint32(8); size <= 64; size *= 2 {
+		for n := range size + 1 {
+			for at := uint32(0); at < 64; at += size {
+				t[size/16][n] |= (1<<n - 1) << at
+			}
+		}
+	}
+	return t
+}()
 
 func addLanes(a, b, top uint64) uint64 { return (a&^top + b&^top) ^ (a^b)&top }
 func subLanes(a, b, top uint64) uint64 { return (a | top - b&^top) ^ (a^^b)&top }
@@ -313,7 +327,7 @@ func (c *CPU) scalar(i *inst) uint64 {
 }
 
 func fill(v uint64, size uint8) uint64 {
-	return v & laneMask(size) * (^uint64(0) / laneMask(size))
+	return v & laneMask(size) * lowBits(size, 1)
 }
 
 func ones(b bool) uint64 {
@@ -592,13 +606,16 @@ func decodeNEONShift(in *inst, raw uint32) handler {
 	switch op {
 	case 0, 1, 2, 3:
 		in.imm2 = nSHR + op
+		if u != 0 && op < 2 {
+			return opNeonShiftWhole
+		}
 		return opNeonShift
 	case 4:
 		in.imm2 = nSRI
 		if u == 0 {
 			return nil
 		}
-		return opNeonShift
+		return opNeonShiftWhole
 	case 5, 6, 7:
 		in.imm = left
 		switch {
@@ -607,6 +624,7 @@ func decodeNEONShift(in *inst, raw uint32) handler {
 			if u != 0 {
 				in.imm2 = nSLI
 			}
+			return opNeonShiftWhole
 		case op == 7:
 			in.imm2 = nQSHLI
 		case u == 0:
@@ -645,6 +663,30 @@ func decodeNEONShift(in *inst, raw uint32) handler {
 	return nil
 }
 
+// opNeonShiftWhole is for shifts that need no sign: the bits that come from the next
+// lane are taken out afterwards.
+func opNeonShiftWhole(c *CPU, i *inst) {
+	size, by := i.amt, i.imm
+	for k := range i.ra {
+		d, m := &c.D[(i.rd+k)&31], c.D[(i.rm+k)&31]
+		switch i.imm2 {
+		case nSHR:
+			*d = m >> by & lowBits(size, uint32(size)-by)
+		case nSRA:
+			*d = addLanes(*d, m>>by&lowBits(size, uint32(size)-by), topBits(size))
+		case nSRI:
+			stay := lowBits(size, uint32(size)-by)
+			*d = *d&^stay | m>>by&stay
+		case nSHLI:
+			*d = m << by &^ lowBits(size, by)
+		case nSLI:
+			stay := lowBits(size, by)
+			*d = *d&stay | m<<by&^stay
+		}
+	}
+	c.PC += uint64(i.n)
+}
+
 func opNeonShift(c *CPU, i *inst) {
 	size, mask, by := i.amt, laneMask(i.amt), uint(i.imm)
 	for k := range i.ra {
@@ -656,7 +698,7 @@ func opNeonShift(c *CPU, i *inst) {
 			x := uint64(extend(a, size, i.typ))
 			var v uint64
 			switch i.imm2 {
-			case nSHR:
+			case nSHR: // the unsigned ones are opNeonShiftWhole's
 				v = shiftRight(x, by, i.typ, false)
 			case nSRA:
 				v = old>>at + shiftRight(x, by, i.typ, false)
@@ -664,12 +706,6 @@ func opNeonShift(c *CPU, i *inst) {
 				v = shiftRight(x, by, i.typ, true)
 			case nRSRA:
 				v = old>>at + shiftRight(x, by, i.typ, true)
-			case nSRI:
-				v = old>>at&^(mask>>by) | a>>by
-			case nSLI:
-				v = old>>at&(1<<by-1) | a<<by
-			case nSHLI:
-				v = a << by
 			case nQSHLI:
 				v = c.shiftSat(x, by, size, i.typ)
 			case nQSHLU: // from signed to unsigned

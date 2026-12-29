@@ -518,7 +518,7 @@ func decodeVFPMem(in *inst, raw, pc uint32) (handler, bool) {
 	}
 	if dbl { // an odd count is FLDMX, which skips the extra word
 		in.ra &^= 1
-		if words > 33 || uint32(in.rd)+words/2 > 32 {
+		if words < 2 || words > 33 || uint32(in.rd)+words/2 > 32 {
 			return nil, false
 		}
 	} else if uint32(in.rd)+words > 32 {
