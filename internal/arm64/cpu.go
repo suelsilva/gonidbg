@@ -46,6 +46,9 @@ type CPU struct {
 	MIDR    uint64 // MIDR_EL1, which names the processor
 	CNTFRQ  uint64 // CNTFRQ_EL0, how fast the counter of time says it goes
 
+	features    Features
+	dit, noSSBS bool // PSTATE.DIT, and PSTATE.SSBS the other way round
+
 	// exclusive monitor, QEMU-style: a store-exclusive succeeds when the
 	// address matches and memory still holds the value the load-exclusive saw.
 	exclAddr  uint64
@@ -81,6 +84,8 @@ type Context struct {
 	FPCR, FPSR uint32
 	TPIDR      uint64
 	TPIDRRO    uint64
+	dit        bool
+	noSSBS     bool
 	exclAddr   uint64
 	exclVal    uint64
 	exclVal2   uint64
@@ -113,7 +118,7 @@ const (
 
 // New returns a CPU with an empty address space.
 func New() *CPU {
-	c := &CPU{MIDR: 0x410fd083, CNTFRQ: 62500000} // a Cortex-A72
+	c := &CPU{MIDR: 0x410fd083, CNTFRQ: 62500000, features: BaseFeatures} // a Cortex-A72
 	c.Mem.init(&c.PC)
 	return c
 }
@@ -122,7 +127,8 @@ func New() *CPU {
 func (c *CPU) SaveContext() *Context {
 	x := &Context{PC: c.PC, NZCV: c.NZCV, V: c.V, FPCR: c.FPCR, FPSR: c.FPSR,
 		TPIDR: c.TPIDR, TPIDRRO: c.TPIDRRO, exclAddr: c.exclAddr, exclVal: c.exclVal,
-		exclVal2: c.exclVal2, exclSize: c.exclSize, exclValid: c.exclValid, icount: c.icount}
+		exclVal2: c.exclVal2, exclSize: c.exclSize, exclValid: c.exclValid, icount: c.icount,
+		dit: c.dit, noSSBS: c.noSSBS}
 	copy(x.R[:], c.R[:33])
 	return x
 }
@@ -132,6 +138,7 @@ func (c *CPU) RestoreContext(x *Context) {
 	c.R[rSP] = x.R[rSP]
 	c.PC, c.NZCV, c.V, c.FPCR, c.FPSR = x.PC, x.NZCV, x.V, x.FPCR, x.FPSR
 	c.TPIDR, c.TPIDRRO = x.TPIDR, x.TPIDRRO
+	c.dit, c.noSSBS = x.dit, x.noSSBS
 	c.exclAddr, c.exclVal, c.exclVal2, c.exclSize, c.exclValid = x.exclAddr, x.exclVal, x.exclVal2, x.exclSize, x.exclValid
 	c.icount = x.icount
 	c.batchEnd = 0
@@ -447,8 +454,14 @@ func newCodePage(p *page) *codePage {
 }
 
 func opDecode(c *CPU, in *inst) {
+	raw := c.Mem.fetchCode.raw(c.PC)
 	*in = inst{}
-	decode(in, c.Mem.fetchCode.raw(c.PC), c.PC)
+	if c.features == BaseFeatures {
+		decode(in, raw, c.PC)
+	} else if need := c.decodeNewer(in, raw); in.fn == nil || c.features&need != need {
+		*in = inst{}
+		decode(in, raw, c.PC)
+	}
 	if in.fn == nil {
 		in.fn = opUndef
 	}

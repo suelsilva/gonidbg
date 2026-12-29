@@ -7,7 +7,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Area | State | Notes |
 |---|---|---|
 | ARMv8.0 instructions | done | All of SIMD/FP checked against LLVM's disassembler: nothing missing, nothing extra |
-| ARMv8.1+ instructions | part | LSE atomics are written and turned off (`featLSE`); FP16, dot product, RDM, FCMA no. `getauxval` does not announce any |
+| ARMv8.1+ instructions | done | Those of the features in `internal/arm64/features.go`, which are all that the Motorola of Android 14 announces: atomics, half precision, dot product, complex numbers, BF16, I8MM, SHA-3, SHA-512, SM3, SM4, signed pointers and the rest. A device has those its `/proc/cpuinfo` says, in `getauxval` and the identification registers too, and to another they are undefined. Decoding checked against LLVM, results against QEMU 8.2. No SVE, MTE or MOPS |
 | Loading | done | `DT_NEEDED`, packed relocations, ELF TLS (the general-dynamic model is written but untested), libraries from the APK (`LoadAPKLibrary`) |
 | Names in several libraries | done | Searched in Android 6's order, by the linker and `dlsym` (`emulator/link.go`). Symbol versions are not compared |
 | C++ exceptions | done | |

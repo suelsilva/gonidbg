@@ -244,7 +244,7 @@ func TestRestoreForgetsTheOrder(t *testing.T) {
 func TestIFuncs(t *testing.T) {
 	onBothKinds(t, func(t *testing.T, dir string) {
 		for hwcap, pick := range map[uint64]int32{0xff: 1, 1<<30 | 1: 2} {
-			e := orderEmulator(t, dir+"chosen.so", Config{Auxv: map[uint64]uint64{atHWCap: hwcap}})
+			e := orderEmulator(t, dir+"chosen.so", Config{Auxv: map[uint64]uint64{atHWCap: hwcap, atHWCap2: 0}})
 			chooser := e.FindModule("libchooser.so")
 			wantCalls(t, e, e.MainModule(), map[string]int32{"from_outside": pick * 11})
 			wantCalls(t, e, chooser, map[string]int32{"direct": pick, "by_table": pick*100 + 10, "inside": 10, "pick": pick, "mistakes": 0})
@@ -271,7 +271,7 @@ func TestIFuncs(t *testing.T) {
 // Asked for before its library is relocated, as happens when a dependency uses what
 // the library that needs it has, a function is chosen then.
 func TestIFuncBeforeItsLibrary(t *testing.T) {
-	e := orderEmulator(t, "", Config{})
+	e := orderEmulator(t, "", Config{Auxv: map[uint64]uint64{atHWCap: 0xff, atHWCap2: 0}})
 	m, err := e.parseModule("testdata/order/arm64/libchooser.so", "libchooser.so", false)
 	if err != nil {
 		t.Fatal(err)

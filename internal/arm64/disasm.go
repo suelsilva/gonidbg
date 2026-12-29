@@ -9,6 +9,9 @@ import (
 // operand string for the 32-bit instruction word `raw` located at `pc`.
 // Unallocated or unknown encodings format as ".word 0xXXXXXXXX".
 func Disasm(raw uint32, pc uint64) string {
+	if s := disasmNewer(raw); s != "" {
+		return s
+	}
 	switch (raw >> 25) & 0xf {
 	case 0b1000, 0b1001:
 		if s := disasmDPImm(raw, pc); s != "" {
@@ -302,6 +305,10 @@ func sysregName(reg uint32) string {
 		return "tpidr_el0"
 	case regTPIDRRO:
 		return "tpidrro_el0"
+	case regDIT:
+		return "dit"
+	case regSSBS:
+		return "ssbs"
 	case regCTR:
 		return "ctr_el0"
 	case regDCZID:
@@ -908,10 +915,11 @@ func disasmSIMDFP(raw uint32) string {
 			}
 		case 0:
 			if (raw>>13)&1 == 1 && (raw>>12)&1 == 0 {
+				name := [2]string{"fcmp", "fcmpe"}[(raw>>4)&1]
 				if (raw>>3)&1 == 1 {
-					return fmt.Sprintf("fcmp %s, #0.0", fpr(rn, fsz))
+					return fmt.Sprintf("%s %s, #0.0", name, fpr(rn, fsz))
 				}
-				return fmt.Sprintf("fcmp %s, %s", fpr(rn, fsz), fpr(rm, fsz))
+				return fmt.Sprintf("%s %s, %s", name, fpr(rn, fsz), fpr(rm, fsz))
 			}
 			if (raw>>14)&1 == 1 && (raw>>12)&3 == 0 {
 				op := (raw >> 15) & 63
@@ -926,7 +934,7 @@ func disasmSIMDFP(raw uint32) string {
 					return fmt.Sprintf("fsqrt %s, %s", fpr(rd, fsz), fpr(rn, fsz))
 				}
 			}
-			if (raw>>15)&1 == 0 {
+			if (raw>>10)&63 == 0 {
 				sf := raw>>31 == 1
 				op := ((raw>>19)&3)<<3 | ((raw >> 16) & 7)
 				switch op {
@@ -969,7 +977,7 @@ func disasmSIMDFP(raw uint32) string {
 		src := [2]string{"8b", "16b"}[q]
 		return fmt.Sprintf("pmull%s v%d.8h, v%d.%s, v%d.%s", suf, rd, rn, src, rm, src)
 	}
-	if Decodable(raw) {
+	if Decodable(raw) || Needs(raw) != 0 {
 		// Fallback for remaining AdvSIMD encodings
 		_ = bits.OnesCount32(raw)
 		return fmt.Sprintf("simd 0x%08x (v%d)", raw, rd)

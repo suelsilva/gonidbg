@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/sisi0318/gonidbg/internal/arm64"
 	"github.com/sisi0318/gonidbg/internal/emu"
 )
 
@@ -88,6 +89,11 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 			if midr != 0x411fd461 || frequency != 19200000 {
 				t.Errorf("the processor says it is %#x, at %d Hz", midr, frequency)
 			}
+			for _, list := range regexp.MustCompile(`(?m)^Features\s*: (.*)$`).FindAllStringSubmatch(d.Files["/proc/cpuinfo"], -1) {
+				if list[1] != e.fs.CPUFeatures || !strings.Contains(string(info), list[0]) {
+					t.Errorf("the phone has %s, and here there is %s", list[1], e.fs.CPUFeatures)
+				}
+			}
 		}
 	}
 }
@@ -122,6 +128,17 @@ func TestKnownDevicesAreNobodys(t *testing.T) {
 	}
 	if _, err := KnownDevice("nope"); err == nil || !strings.Contains(err.Error(), defaultDevice14) {
 		t.Error(err)
+	}
+}
+
+// A program may run on any core: it has what all of them have.
+func TestDeviceOfUnequalCores(t *testing.T) {
+	d := &Device{Files: map[string]string{"/proc/cpuinfo": "processor : 0\nFeatures : fp asimd atomics sve\n\nprocessor : 1\nFeatures : fp asimd atomics sha3\n"}}
+	if f := d.features(); f != arm64.BaseFeatures|arm64.HasATOMICS {
+		t.Errorf("%s", f)
+	}
+	if f := (&Device{}).features(); f != arm64.BaseFeatures {
+		t.Errorf("of a device that says nothing: %s", f)
 	}
 }
 

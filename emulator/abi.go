@@ -18,8 +18,8 @@ type abi struct {
 	lib      string // the directory of system libraries: "lib64"
 	appLib   string // and that of an installed app: "arm64"
 	platform string // AT_PLATFORM
-	hwcap    uint64 // AT_HWCAP: what the engines implement
-	hwcap2   uint64 // AT_HWCAP2, which 64-bit code has not yet
+	hwcap    uint64 // AT_HWCAP: what the engines implement for any device
+	hwcap2   uint64 // AT_HWCAP2
 	phent    uint64 // AT_PHENT
 
 	regArgs int    // arguments of a call that go in registers

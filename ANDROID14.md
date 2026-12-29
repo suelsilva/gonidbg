@@ -143,13 +143,39 @@ exists of 14.
 What is left: a `liblog` of its own; `libandroid` beyond assets, on both versions
 (looper, sensors and configuration answer 0).
 
+## The processor
+
+The newer instructions are in `internal/arm64/newer*.go`. How they were checked:
+
+- **Which words are instructions:** 1.1 million of them, against LLVM's disassembler with
+  and without the extensions. Nothing missing, nothing extra.
+- **Results:** 60 thousand cases against QEMU 8.2, with NaNs, infinities, denormals and
+  limits. Where it was different, it was QEMU's doing: `LDAPUR` with a negative offset
+  reads another address than `LDUR` there, and scalar `FCVTZS` of a half leaves the sign
+  in the bits above. 4400 of the cases are in the tests (`testdata/newer.bin.gz`).
+- **A program:** `emulator/testdata/processor.cc`, from today's compiler, against Go's own
+  SHA-512 and SHA-3, with exceptions and `longjmp` through signed return addresses.
+
+It also found two mistakes in what was there before: infinity times zero plus a quiet NaN
+has to be the default NaN, and `FMAXV` and its kin go by halves, which tells which NaN
+comes out.
+
+What is not as in a phone:
+
+- The signature of a pointer is another function's, with fixed keys: a real one depends on
+  keys nobody can read. A wrong one is a `SIGILL` at the check, as with `FEAT_FPAC`.
+- `BTI` marks do nothing: a jump to where there is none is not refused.
+- Atomics that cross 16 bytes work, where a phone gives `SIGBUS`.
+- `FPCR`'s rounding mode counts only in conversions, and `FPSR` has only `QC`, as before.
+
 ## Open questions
 
 - **Which device?** Settled: Android 6 is a Nexus 5X, as in unidbg, and Android 14 a
   Motorola Edge 50 Pro, from what is public of that model
   (`assets/devices/motorola-edge-50-pro.json` says where each part comes from, and what
   is estimated). `Config.Device` takes another, or `generic`, which is AOSP's own build.
-  Its processor announces only the features that are implemented here.
+  Its processor announces only the features that are implemented here, which now are all
+  that the profile lists: see below.
 - **Cost**, measured: an emulator starts in 10 ms, to Android 6's 6, and takes 4 to 5 MB,
   to its 2.
 - **Size.** The binary carries the libraries: 7.4 MB more for this version and its

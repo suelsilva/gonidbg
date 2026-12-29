@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sisi0318/gonidbg/internal/arm64"
 	"github.com/sisi0318/gonidbg/internal/emu"
 	"github.com/sisi0318/gonidbg/internal/kernel"
 )
@@ -31,17 +32,17 @@ const (
 	atRandom   = 25
 	atHWCap2   = 26
 
-	// defaultHWCap is fp asimd evtstrm aes pmull sha1 sha2 crc32: what the
-	// engines implement, and what /proc/cpuinfo and ID_AA64ISAR0_EL1 say.
-	defaultHWCap = 0xff
+	// defaultHWCap is fp asimd evtstrm aes pmull sha1 sha2 crc32: what every device has.
+	// setupProfile adds what its own processor has.
+	defaultHWCap = uint64(arm64.BaseFeatures)
 )
 
 // setupDevice fills in what the guest reads from memory at start-up. It returns where
 // the name of the program and the environment are.
 func (e *Emulator) setupDevice() (progname, environ uint64) {
 	e.auxv = map[uint64]uint64{
-		4: e.abi.phent, atPageSize: 0x1000, atUID: e.android.startUser(), atEUID: e.android.startUser(), atGID: e.android.startUser(), atEGID: e.android.startUser(), atHWCap: e.abi.hwcap,
-		atClkTck: 100, atSecure: e.android.secure(), atHWCap2: e.abi.hwcap2, atRandom: e.atRandom, atPlatform: e.WriteCStringAlloc(e.abi.platform),
+		4: e.abi.phent, atPageSize: 0x1000, atUID: e.android.startUser(), atEUID: e.android.startUser(), atGID: e.android.startUser(), atEGID: e.android.startUser(), atHWCap: e.hwcap,
+		atClkTck: 100, atSecure: e.android.secure(), atHWCap2: e.hwcap2, atRandom: e.atRandom, atPlatform: e.WriteCStringAlloc(e.abi.platform),
 	}
 	maps.Copy(e.auxv, e.cfg.Auxv)
 	if e.abi.ptr == 4 {

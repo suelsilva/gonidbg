@@ -509,14 +509,11 @@ func opAddLongPair(c *CPU, i *inst) {
 
 func opSimdCvtfFixed(c *CPU, i *inst) {
 	esize, u := 1<<i.sz, i.imm>>8 != 0
-	o := fpTypes[ftSingle]
-	if esize == 8 {
-		o = fpTypes[ftDouble]
-	}
+	o := fpOf(esize)
 	n := c.V[i.rn]
 	var out Vec
 	for l := range int(i.amt) {
-		v := intToFP(getLane(n, esize, l), u, esize == 8, esize == 4)
+		v := intToFP(ext(getLane(n, esize, l), uint(esize)*8, u), u, esize == 8, o)
 		setLane(&out, esize, l, o.put(v/math.Ldexp(1, int(i.imm2))))
 	}
 	c.V[i.rd] = out
@@ -525,10 +522,7 @@ func opSimdCvtfFixed(c *CPU, i *inst) {
 
 func opSimdFcvtzFixed(c *CPU, i *inst) {
 	esize, u := 1<<i.sz, i.imm>>8 != 0
-	o := fpTypes[ftSingle]
-	if esize == 8 {
-		o = fpTypes[ftDouble]
-	}
+	o := fpOf(esize)
 	n := c.V[i.rn]
 	var out Vec
 	for l := range int(i.amt) {
@@ -588,15 +582,18 @@ func opFPEstimate(c *CPU, i *inst) {
 	n := c.V[i.rn]
 	var out Vec
 	for l := range int(i.amt) {
-		setLane(&out, esize, l, fpEstimate(getLane(n, esize, l), esize == 8, op))
+		setLane(&out, esize, l, fpEstimate(getLane(n, esize, l), esize, op))
 	}
 	c.V[i.rd] = out
 	c.PC += 4
 }
 
-func fpEstimate(v uint64, double bool, op uint64) uint64 {
+func fpEstimate(v uint64, esize int, op uint64) uint64 {
 	expBits, fracBits := uint(8), uint(23)
-	if double {
+	switch esize {
+	case 2:
+		expBits, fracBits = 5, 10
+	case 8:
 		expBits, fracBits = 11, 52
 	}
 	maxExp := int64(mask(expBits))

@@ -172,6 +172,9 @@ func (h funcHook) Remove() error {
 	return nil
 }
 
+// SetFeatures implements ProcessorNamer.
+func (b *interpBackend) SetFeatures(f arm64.Features) { b.c.SetFeatures(f) }
+
 // SetProcessor implements ProcessorNamer.
 func (b *interpBackend) SetProcessor(midr, frequency uint64) {
 	b.c.MIDR = midr

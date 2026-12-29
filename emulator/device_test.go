@@ -211,7 +211,7 @@ func TestAuxv(t *testing.T) { onBothABIs(t, testAuxv) }
 
 func testAuxv(t *testing.T, boot func(*testing.T, func(*Config)) *Emulator) {
 	e := boot(t, func(c *Config) { c.Auxv = map[uint64]uint64{atHWCap2: 0x42} })
-	for k, want := range map[uint64]int32{atHWCap: int32(e.abi.hwcap), atHWCap2: 0x42, atPageSize: 4096, atUID: either[int32](10000, 0)} {
+	for k, want := range map[uint64]int32{atHWCap: int32(e.hwcap), atHWCap2: 0x42, atPageSize: 4096, atUID: either[int32](10000, 0)} {
 		if got := callInt(t, e, "aux", k); got != want {
 			t.Errorf("getauxval(%d) = %#x, want %#x", k, got, want)
 		}

@@ -237,6 +237,7 @@ func (m *Module) guestPath(app *dvm.App) string {
 
 // Emulator is one isolated guest process.
 type Emulator struct {
+	hwcap, hwcap2 uint64 // what the processor has, for the auxiliary vector
 	cfg           Config
 	abi           *abi
 	android       *android

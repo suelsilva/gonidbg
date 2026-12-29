@@ -1,6 +1,9 @@
 package arm64
 
-import "math"
+import (
+	"math"
+	"math/bits"
+)
 
 // Floating point. Single-precision operations are carried out in float32 so
 // they round once, as the architecture requires; double-precision in float64.
@@ -160,6 +163,17 @@ var fpTypes = [4]fpOps{
 	ftHalf:   {f16, b16, 2},
 }
 
+// fpOf is that of lanes of esize bytes.
+func fpOf(esize int) fpOps {
+	switch esize {
+	case 2:
+		return fpTypes[ftHalf]
+	case 4:
+		return fpTypes[ftSingle]
+	}
+	return fpTypes[ftDouble]
+}
+
 // single-precision results must round through float32
 func (o fpOps) round(v float64) float64 {
 	if o.sz == 4 {
@@ -214,8 +228,8 @@ func decodeFP(in *inst, raw uint32) {
 	// Rejecting it outright made those two unreachable — and they are not
 	// exotic: the bundled libm uses them several hundred times.
 	//
-	// Half precision is FEAT_FP16, which the CPU this interpreter models does
-	// not have, so type 11 is only allowed as an FCVT operand.
+	// Type 11 is allowed here only as an FCVT operand: the rest of half precision
+	// is not in every CPU, and comes from decodeHalf.
 	half := ft == ftHalf
 	wide := ft == 2
 	in.sz = uint8(ft)
@@ -347,17 +361,18 @@ func opFcvtFP(c *CPU, i *inst) {
 
 func opFP1(c *CPU, i *inst) {
 	o := fpTypes[i.sz]
-	a := o.get(c.V[i.rn][0])
+	n := uint(o.sz) * 8
+	raw := c.V[i.rn][0] & mask(n)
+	a := o.get(raw)
 	var r float64
 	switch i.imm {
-	case 0: // FMOV
-		c.V[i.rd] = Vec{c.V[i.rn][0] & mask(uint(o.sz)*8), 0}
+	case 0, 1, 2: // FMOV, FABS, FNEG: of the bits, so that a NaN stays what it is
+		if i.imm != 0 {
+			raw = signLane(raw, n, i.imm == 2)
+		}
+		c.V[i.rd] = Vec{raw, 0}
 		c.PC += 4
 		return
-	case 1:
-		r = math.Abs(a)
-	case 2:
-		r = -a
 	case 3:
 		r = nanFix(math.Sqrt(a), a)
 	case 8:
@@ -377,6 +392,14 @@ func opFP1(c *CPU, i *inst) {
 	c.PC += 4
 }
 
+// signLane is FNEG of a lane of n bits, or FABS.
+func signLane(v uint64, n uint, flip bool) uint64 {
+	if flip {
+		return v ^ 1<<(n-1)
+	}
+	return v &^ (1 << (n - 1))
+}
+
 func fpcrRMode(fpcr uint32) int {
 	switch (fpcr >> 22) & 3 {
 	case 0:
@@ -391,6 +414,9 @@ func fpcrRMode(fpcr uint32) int {
 }
 
 func roundFP(v float64, mode int) float64 {
+	if math.IsNaN(v) {
+		return quietNaN(v)
+	}
 	switch mode {
 	case rmNearest:
 		return math.RoundToEven(v)
@@ -586,14 +612,20 @@ func opFP3(c *CPU, i *inst) {
 
 // fma is a fused multiply-add: one rounding, as FMADD requires.
 func fma(a, b, acc float64, o fpOps) float64 {
-	if o.sz == 4 {
-		return nanFix(fma32(a, b, acc), acc, a, b)
+	if math.IsNaN(acc) && !isSignalingNaN(acc) && (a == 0 && math.IsInf(b, 0) || math.IsInf(a, 0) && b == 0) {
+		return defaultNaN // the product is invalid, whatever is added to it
+	}
+	switch o.sz {
+	case 4:
+		return nanFix(float64(float32(fmaOdd(a, b, acc))), acc, a, b)
+	case 2: // put rounds it
+		return nanFix(fmaOdd(a, b, acc), acc, a, b)
 	}
 	return nanFix(math.FMA(a, b, acc), acc, a, b)
 }
 
-// fma32 returns a*b + c rounded once to float32, for operands that are exact
-// float32 values (as widened single-precision registers are).
+// fmaOdd returns a*b + c such that narrowing it rounds once, for operands that are
+// exact float32 values (as widened single-precision registers are) or halves.
 //
 // Rounding the float64 FMA result to float32 afterwards is not enough: a*b + c
 // is not exact in float64 when c is far below the product, and if the float64
@@ -603,11 +635,11 @@ func fma(a, b, acc float64, o fpOps) float64 {
 // with round-to-odd: when the sum is inexact its last bit is forced to 1,
 // which keeps it off every float32 tie, so the final narrowing rounds exactly
 // as a direct rounding of the true result would (53 >= 24 + 2 bits).
-func fma32(a, b, c float64) float64 {
+func fmaOdd(a, b, c float64) float64 {
 	p := a * b
 	s := p + c
 	if math.IsInf(s, 0) || math.IsNaN(s) {
-		return float64(float32(s))
+		return s
 	}
 	// TwoSum: e is exactly (p + c) - s.
 	bv := s - p
@@ -623,7 +655,7 @@ func fma32(a, b, c float64) float64 {
 			s = math.Float64frombits(bits)
 		}
 	}
-	return float64(float32(s))
+	return s
 }
 
 // ---- FP <-> integer --------------------------------------------------------
@@ -739,7 +771,29 @@ func opFcvtToInt(c *CPU, i *inst) {
 // fit float64, so a single-precision result has to be rounded from the integer
 // directly: going through float64 first rounds twice and is off by one ulp
 // whenever the first rounding lands on a float32 tie.
-func intToFP(x uint64, unsigned, is64, single bool) float64 {
+//
+// A half gets it rounded to odd instead, if it does not fit: put rounds it again, after
+// a scaling if there is one.
+func intToFP(x uint64, unsigned, is64 bool, o fpOps) float64 {
+	single := o.sz == 4
+	if o.sz == 2 && is64 {
+		neg := !unsigned && int64(x) < 0
+		if neg {
+			x = -x
+		}
+		if n := bits.Len64(x); n > 53 {
+			by := uint(n - 53)
+			lost := x&mask(by) != 0
+			x = x >> by << by
+			if lost {
+				x |= 1 << by
+			}
+		}
+		if neg {
+			return -float64(x)
+		}
+		return float64(x)
+	}
 	switch {
 	case !is64 && unsigned:
 		return float64(uint32(x))
@@ -756,7 +810,7 @@ func intToFP(x uint64, unsigned, is64, single bool) float64 {
 }
 
 func opCvtfFromInt(c *CPU, i *inst) {
-	v := intToFP(c.R[i.rn], i.imm2 != 0, i.sh == 1, i.sz == ftSingle)
+	v := intToFP(c.R[i.rn], i.imm2 != 0, i.sh == 1, fpTypes[i.sz])
 	c.V[i.rd] = Vec{fpTypes[i.sz].put(v), 0}
 	c.PC += 4
 }
@@ -822,7 +876,7 @@ func decodeFPFixed(in *inst, raw uint32) {
 func opCvtfFixed(c *CPU, i *inst) {
 	// Scaling by a power of two afterwards is exact, so the one rounding in
 	// intToFP is the only one.
-	v := intToFP(c.R[i.rn], i.imm2 != 0, i.sh == 1, i.sz == ftSingle)
+	v := intToFP(c.R[i.rn], i.imm2 != 0, i.sh == 1, fpTypes[i.sz])
 	v /= math.Ldexp(1, int(i.imm))
 	c.V[i.rd] = Vec{fpTypes[i.sz].put(v), 0}
 	c.PC += 4
@@ -1036,10 +1090,7 @@ func fpVecCmp(op int, a, b float64) bool {
 
 func opSimdFP3(c *CPU, i *inst) {
 	esize := 1 << i.sz
-	o := fpTypes[ftSingle]
-	if esize == 8 {
-		o = fpTypes[ftDouble]
-	}
+	o := fpOf(esize)
 	lanes := int(i.amt)
 	n, m, d := c.V[i.rn], c.V[i.rm], c.V[i.rd]
 	op := int(i.imm)
@@ -1060,10 +1111,7 @@ func opSimdFP3(c *CPU, i *inst) {
 
 func opSimdFPPairwise(c *CPU, i *inst) {
 	esize := 1 << i.sz
-	o := fpTypes[ftSingle]
-	if esize == 8 {
-		o = fpTypes[ftDouble]
-	}
+	o := fpOf(esize)
 	lanes := int(i.amt)
 	src := [2]Vec{c.V[i.rn], c.V[i.rm]}
 	var out Vec
@@ -1132,10 +1180,7 @@ func opSimdAddpScalar(c *CPU, i *inst) {
 
 func opSimdFPPairScalar(c *CPU, i *inst) {
 	esize := 1 << i.sz
-	o := fpTypes[ftSingle]
-	if esize == 8 {
-		o = fpTypes[ftDouble]
-	}
+	o := fpOf(esize)
 	n := c.V[i.rn]
 	a, b := o.get(getLane(n, esize, 0)), o.get(getLane(n, esize, 1))
 	var r float64
@@ -1298,10 +1343,7 @@ func scalarFP2Misc(op int) bool {
 
 func opSimd2MiscFP(c *CPU, i *inst) {
 	esize := 1 << i.sz
-	o := fpTypes[ftSingle]
-	if esize == 8 {
-		o = fpTypes[ftDouble]
-	}
+	o := fpOf(esize)
 	lanes := int(i.amt)
 	n := c.V[i.rn]
 	nb := uint(esize) * 8
@@ -1311,10 +1353,8 @@ func opSimd2MiscFP(c *CPU, i *inst) {
 		a := o.get(raw)
 		var r uint64
 		switch i.imm {
-		case vmFABS:
-			r = o.put(math.Abs(a))
-		case vmFNEG:
-			r = o.put(-a)
+		case vmFABS, vmFNEG:
+			r = signLane(raw, nb, i.imm == vmFNEG)
 		case vmFSQRT:
 			r = o.put(nanFix(math.Sqrt(a), a))
 		case vmFRINTN:
@@ -1350,17 +1390,9 @@ func opSimd2MiscFP(c *CPU, i *inst) {
 		case vmFCVTAU:
 			r = fpToInt(a, false, nb, rmAway)
 		case vmSCVTF:
-			if esize == 8 {
-				r = o.put(float64(int64(raw)))
-			} else {
-				r = o.put(float64(int32(uint32(raw))))
-			}
+			r = o.put(float64(sxLane(raw, esize)))
 		case vmUCVTF:
-			if esize == 8 {
-				r = o.put(float64(raw))
-			} else {
-				r = o.put(float64(uint32(raw)))
-			}
+			r = o.put(float64(raw))
 		case vmFCMEQ0:
 			r = boolLane(a == 0, nb)
 		case vmFCMGE0:
@@ -1457,23 +1489,20 @@ func decodeSIMDAcrossFP(in *inst, raw uint32, u, size, opcode uint32) {
 }
 
 func opSimdFPAcross(c *CPU, i *inst) {
-	o := fpTypes[ftSingle]
+	esize := 1 << i.sz
+	o := fpOf(esize)
 	n := c.V[i.rn]
-	acc := o.get(getLane(n, 4, 0))
-	for l := 1; l < int(i.amt); l++ {
-		v := o.get(getLane(n, 4, l))
-		switch i.imm {
-		case vfMAX:
-			acc = fpMax(acc, v)
-		case vfMIN:
-			acc = fpMin(acc, v)
-		case vfMAXNM:
-			acc = fpMaxNum(acc, v)
-		case vfMINNM:
-			acc = fpMinNum(acc, v)
+	// By halves, as the architecture does: with more than one NaN, the order tells
+	// which one comes out.
+	var reduce func(from, lanes int) float64
+	reduce = func(from, lanes int) float64 {
+		if lanes == 1 {
+			return o.get(getLane(n, esize, from))
 		}
+		a, b := reduce(from, lanes/2), reduce(from+lanes/2, lanes/2)
+		return fpVecOp(int(i.imm), a, b, 0, o)
 	}
-	c.V[i.rd] = Vec{o.put(acc), 0}
+	c.V[i.rd] = Vec{o.put(reduce(0, int(i.amt))), 0}
 	c.PC += 4
 }
 
@@ -1561,10 +1590,7 @@ func decodeSIMDIndexed(in *inst, raw uint32, scalar bool) {
 
 func opSimdFPIndexed(c *CPU, i *inst) {
 	esize := 1 << i.sz
-	o := fpTypes[ftSingle]
-	if esize == 8 {
-		o = fpTypes[ftDouble]
-	}
+	o := fpOf(esize)
 	b := o.get(getLane(c.V[i.rm], esize, int(i.ra)))
 	n, d := c.V[i.rn], c.V[i.rd]
 	var out Vec

@@ -305,13 +305,17 @@ func (e *Emulator) unmapModule(m *Module) {
 func (e *Emulator) chooseIFunc(resolver uint64) (uint64, error) {
 	hwcap, ok := e.cfg.Auxv[atHWCap]
 	if !ok {
-		hwcap = e.abi.hwcap
+		hwcap = e.hwcap
+	}
+	hwcap2, ok := e.cfg.Auxv[atHWCap2]
+	if !ok {
+		hwcap2 = e.hwcap2
 	}
 	args := []uint64{hwcap}
 	if e.abi.ptr == 8 {
 		const hasArg = 1 << 62 // _IFUNC_ARG_HWCAP
 		var arg []byte
-		for _, v := range []uint64{24, hwcap, e.cfg.Auxv[atHWCap2]} {
+		for _, v := range []uint64{24, hwcap, hwcap2} {
 			arg = e.abi.appendPointer(arg, v)
 		}
 		p := e.WriteScratch(arg)

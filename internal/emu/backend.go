@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"os"
 	"runtime/debug"
+
+	"github.com/sisi0318/gonidbg/internal/arm64"
 )
 
 // ErrNoBackend is returned when no CPU backend is registered. The interpreter
@@ -258,4 +260,6 @@ type FastCaller interface {
 type ProcessorNamer interface {
 	// SetProcessor gives MIDR_EL1 and, if it is not 0, CNTFRQ_EL0.
 	SetProcessor(midr, frequency uint64)
+	// SetFeatures says which instructions it has. It comes before any of them runs.
+	SetFeatures(arm64.Features)
 }

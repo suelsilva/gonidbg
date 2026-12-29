@@ -29,8 +29,7 @@ func decodeLdSt(in *inst, raw uint32, pc uint64) {
 		decodePair(in, raw)
 	case raw&0x3b000000 == 0x38000000: // register, unscaled / indexed / register offset
 		if (raw>>21)&1 == 1 && (raw>>10)&3 == 0 {
-			decodeAtomic(in, raw)
-			return
+			return // the atomics: see newer.go
 		}
 		decodeRegForm(in, raw)
 	case raw&0x3b000000 == 0x39000000: // register, unsigned immediate
@@ -464,13 +463,7 @@ func decodeExclusive(in *inst, raw uint32) {
 	in.sz = uint8(1 << size)
 
 	switch {
-	case o2 == 1 && o1 == 1: // CAS, CASA, CASL, CASAL
-		if !featLSE || (raw>>10)&31 != 31 {
-			return
-		}
-		in.rd, in.rm = xr(raw), xr(raw>>16) // Rt = new value, Rs = compare value
-		in.ra = xw(raw >> 16)               // Rs is written back with the old value
-		in.fn = opCas
+	case o2 == 1 && o1 == 1: // CAS: see newer.go
 	case o2 == 1 && o1 == 0: // STLR / LDAR
 		// o0 == 0 selects STLLR/LDLAR, which need FEAT_LOR.
 		if (raw>>15)&1 == 0 || (raw>>16)&31 != 31 || (raw>>10)&31 != 31 {
@@ -566,99 +559,6 @@ func opStxp(c *CPU, i *inst) {
 	} else {
 		c.R[i.ra] = 1
 	}
-	c.PC += 4
-}
-
-func opCas(c *CPU, i *inst) {
-	addr := c.R[i.rn]
-	old := c.Mem.ReadN(addr, int(i.sz))
-	cmp := c.R[i.rm]
-	if i.sz < 8 {
-		cmp &= 1<<(8*uint(i.sz)) - 1
-	}
-	if old == cmp {
-		c.Mem.WriteN(addr, int(i.sz), c.R[i.rd])
-	}
-	c.R[i.ra] = old
-	c.PC += 4
-}
-
-// LSE read-modify-write atomics (LDADD/LDCLR/LDEOR/LDSET/LDSMAX/LDSMIN/
-// LDUMAX/LDUMIN and SWP), including their ST* aliases (Rt == XZR).
-// featLSE reports whether the modeled CPU has FEAT_LSE. Unicorn — the engine
-// this interpreter is validated against — models a CPU without it, so the
-// large-system atomics are undefined instructions there. The implementations
-// below are kept ready for the day the reference CPU gains them.
-const featLSE = false
-
-func decodeAtomic(in *inst, raw uint32) {
-	if !featLSE || (raw>>26)&1 != 0 { // vector: unallocated here
-		return
-	}
-	size, o3, opc := raw>>30, (raw>>15)&1, (raw>>12)&7
-	in.sz = uint8(1 << size)
-	in.rn = xsp(raw >> 5)
-	in.rm = xr(raw >> 16) // Rs: the operand
-	in.rd = xw(raw)       // Rt: the old value
-	switch {
-	case o3 == 0:
-		in.sh = uint8(opc)
-		in.fn = opLdAtomic
-	case opc == 0:
-		in.fn = opSwp
-	}
-}
-
-func opSwp(c *CPU, i *inst) {
-	addr := c.R[i.rn]
-	old := c.Mem.ReadN(addr, int(i.sz))
-	c.Mem.WriteN(addr, int(i.sz), c.R[i.rm])
-	c.R[i.rd] = old
-	c.PC += 4
-}
-
-func opLdAtomic(c *CPU, i *inst) {
-	addr := c.R[i.rn]
-	n := uint(i.sz) * 8
-	old := c.Mem.ReadN(addr, int(i.sz))
-	s := c.R[i.rm]
-	var v uint64
-	switch i.sh {
-	case 0:
-		v = old + s
-	case 1:
-		v = old &^ s
-	case 2:
-		v = old ^ s
-	case 3:
-		v = old | s
-	case 4: // LDSMAX
-		if int64(sext(old, n)) < int64(sext(s, n)) {
-			v = s
-		} else {
-			v = old
-		}
-	case 5: // LDSMIN
-		if int64(sext(old, n)) > int64(sext(s, n)) {
-			v = s
-		} else {
-			v = old
-		}
-	case 6: // LDUMAX
-		if old < s&mask(n) {
-			v = s
-		} else {
-			v = old
-		}
-	default: // LDUMIN
-		if old > s&mask(n) {
-			v = s
-		} else {
-			v = old
-		}
-	}
-	c.Mem.WriteN(addr, int(i.sz), v)
-	c.R[i.rd] = old
 	c.PC += 4
 }
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/sisi0318/gonidbg/internal/arm32"
+	"github.com/sisi0318/gonidbg/internal/arm64"
 	"github.com/sisi0318/gonidbg/internal/emu"
 )
 
@@ -464,7 +465,16 @@ func (d *Debugger) printDisasm(curPC uint64, f []string) {
 // a function to keep a record, so some may be missing.
 func (d *Debugger) frames(pc uint64) (returns []uint64) {
 	e := d.e
+	// A return address is signed from the start of a function to its end, if the
+	// processor has signatures.
+	unsigned := func(p uint64) uint64 {
+		if e.abi.ptr == 8 {
+			return arm64.StripPAC(p)
+		}
+		return p
+	}
 	lr, _ := e.be.RegRead(emu.RegLR)
+	lr = unsigned(lr)
 	fpReg := emu.RegFP
 	if e.abi.ptr == 4 {
 		fpReg = framePointer32(e.codeState().Thumb)
@@ -486,6 +496,7 @@ func (d *Debugger) frames(pc uint64) (returns []uint64) {
 	for depth := 0; depth < 30 && fp != 0 && fp&(e.abi.ptr-1) == 0; depth++ {
 		next, err1 := e.ReadPointer(fp)
 		ret, err2 := e.ReadPointer(fp + e.abi.ptr)
+		ret = unsigned(ret)
 		if err1 != nil || err2 != nil || e.ModuleAt(ret) == nil {
 			break
 		}

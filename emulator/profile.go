@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/sisi0318/gonidbg/assets"
+	"github.com/sisi0318/gonidbg/internal/arm64"
 	"github.com/sisi0318/gonidbg/internal/emu"
 )
 
@@ -200,6 +201,21 @@ func (d *Device) cpuinfo(available string) string {
 	return b.String()
 }
 
+// features is what the processor of the device has, of what there are instructions for.
+// Those that not all its cores have, no core has: Linux tells programs the same.
+func (d *Device) features() arm64.Features {
+	f, said := arm64.AllFeatures, false
+	for line := range strings.Lines(d.Files["/proc/cpuinfo"]) {
+		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == "Features" {
+			f, said = f&arm64.ParseFeatures(v), true
+		}
+	}
+	if !said {
+		return arm64.BaseFeatures
+	}
+	return f | arm64.BaseFeatures
+}
+
 // frequency is that of the counter of time, in Hz: BogoMIPS is made from it.
 func (d *Device) frequency() uint64 {
 	for line := range strings.Lines(d.Files["/proc/cpuinfo"]) {
@@ -231,6 +247,7 @@ func (d *Device) midr() (uint64, bool) {
 
 // setupProfile puts the device of the configuration in the place of the usual one.
 func (e *Emulator) setupProfile() error {
+	e.hwcap, e.hwcap2 = e.abi.hwcap, e.abi.hwcap2
 	d := e.cfg.Device
 	if d == nil {
 		return nil
@@ -260,6 +277,12 @@ func (e *Emulator) setupProfile() error {
 	if v, ok := d.midr(); ok {
 		if be, ok := e.be.(emu.ProcessorNamer); ok {
 			be.SetProcessor(v, d.frequency())
+			if e.abi.ptr == 8 {
+				f := d.features()
+				be.SetFeatures(f)
+				e.hwcap, e.hwcap2 = f.HWCap()
+				e.fs.CPUFeatures = f.String()
+			}
 		}
 	}
 	return nil
