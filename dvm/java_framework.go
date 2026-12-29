@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/asn1"
 	"encoding/hex"
+	"math/big"
 	"path"
 	"strconv"
 	"strings"
@@ -92,7 +93,8 @@ var intConstants = map[string]int32{
 	"android/content/pm/ApplicationInfo->FLAG_DEBUGGABLE": 2, "android/content/Context->MODE_PRIVATE": 0,
 	"android/util/Base64->DEFAULT": 0, "android/util/Base64->NO_PADDING": b64NoPadding, "android/util/Base64->NO_WRAP": b64NoWrap,
 	"android/util/Base64->CRLF": b64CRLF, "android/util/Base64->URL_SAFE": b64URL,
-	"javax/crypto/Cipher->ENCRYPT_MODE": 1, "javax/crypto/Cipher->DECRYPT_MODE": 2,
+	"javax/crypto/Cipher->ENCRYPT_MODE": 1, "javax/crypto/Cipher->DECRYPT_MODE": 2, "javax/crypto/Cipher->WRAP_MODE": 3, "javax/crypto/Cipher->UNWRAP_MODE": 4,
+	"javax/crypto/Cipher->PUBLIC_KEY": 1, "javax/crypto/Cipher->PRIVATE_KEY": 2, "javax/crypto/Cipher->SECRET_KEY": 3,
 	"java/lang/Integer->MAX_VALUE": 1<<31 - 1, "java/lang/Integer->MIN_VALUE": -1 << 31,
 }
 
@@ -166,6 +168,26 @@ func (vm *VM) JavaField(obj *Object, sig string) (any, bool) {
 		cs := strings.ReplaceAll(name, "_", "-")
 		if _, ok := encodeCharset(cs, ""); ok {
 			return vm.object("java/nio/charset/Charset", Charset(cs)), true
+		}
+	case "java/math/BigInteger":
+		if v, ok := map[string]int64{"ZERO": 0, "ONE": 1, "TEN": 10}[name]; ok {
+			return vm.bigInteger(big.NewInt(v)), true
+		}
+	case "java/security/spec/MGF1ParameterSpec":
+		if h, ok := strings.CutPrefix(name, "SHA"); ok && newHash(name) != nil {
+			return vm.object(class, mgfSpec("SHA-"+h)), true
+		}
+	case "javax/crypto/spec/PSource$PSpecified", "javax/crypto/spec/OAEPParameterSpec":
+		switch {
+		case name != "DEFAULT":
+		case class == "javax/crypto/spec/OAEPParameterSpec":
+			return vm.object(class, &paddingSpec{digest: "SHA-1", mgf: "SHA-1"}), true
+		default:
+			return vm.object(class, pSource{}), true
+		}
+	case "java/security/spec/RSAKeyGenParameterSpec":
+		if v, ok := map[string]int64{"F0": 3, "F4": 65537}[name]; ok {
+			return vm.bigInteger(big.NewInt(v)), true
 		}
 	case "java/io/File":
 		switch name {

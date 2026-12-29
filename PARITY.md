@@ -15,7 +15,8 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | JNI | done | Every function of `JNINativeInterface`; missing classes and members follow the DEX |
 | Java library without a handler | done | `java.lang`, collections in Java's order, digests, AES/DES, Base64, streams, `Context`, `PackageManager` |
 | Unanswered Java calls | done | `StrictJNI` stops as unidbg does; `JNIUnanswered` lists them |
-| RSA and other `Cipher`s, `Signature` | no | Left to the handler |
+| RSA, `Signature`, keys | done | PKCS #1, OAEP, no padding; signatures of RSA (PKCS #1, PSS) and ECDSA on NIST's curves; `KeyFactory`, `KeyPairGenerator`, `BigInteger`, `SecureRandom`, the key of a certificate |
+| Other `Cipher`s, DSA, `KeyAgreement`, keys in hardware | no | Left to the handler |
 | APK | done | Manifest, v1/v2/v3 certificates, assets |
 | `libandroid`, `libjnigraphics` | done | Assets and bitmaps |
 | `libmediandk` | no | |
@@ -37,7 +38,9 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
   arbitrary-precision model written from the assembly text.
 - **32-bit code:** with a translator of ARM code, LLVM, a PC running the same source,
   and Go, for what Android's own libraries compute; see [ARM32.md](ARM32.md).
-- **Java library:** with a real JVM, `dvm/testdata/Ref.java`.
+- **Java library:** with a real JVM, `dvm/testdata/Ref.java`. Keys, RSA, signatures and
+  `BigInteger`: `RefCrypto.java`, and Go's own. Where Android 6 is not as a PC (plain
+  `"RSA"` has no padding, OAEP's mask, which exception comes when), with its source.
 - **APK certificates:** with `apksigner`'s.
 - **libc:** with what an Android 11 system prints, `emulator/testdata/libc.txt`.
 - **The order symbols are searched in:** with the source of Android 6's linker,

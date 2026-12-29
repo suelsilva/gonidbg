@@ -1,8 +1,10 @@
 package dvm
 
 import (
+	"bytes"
 	"fmt"
 	"math"
+	"math/big"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -188,6 +190,8 @@ func kindsOf(o *Object) []string {
 		return []string{"Box", "Object"}
 	case *Class:
 		return []string{"Class", "Object"}
+	case *big.Int:
+		return []string{"BigInteger", "Object"}
 	case *List:
 		return []string{"List", "Collection", "Object"}
 	case *Map:
@@ -319,6 +323,13 @@ func javaEquals(a, b *Object) bool {
 	switch x := a.Value.(type) {
 	case string, int32, int64, int16, int8, uint16, bool, *Class, File, UUID:
 		return x == b.Value
+	case *big.Int:
+		y, ok := b.Value.(*big.Int)
+		return ok && x.Cmp(y) == 0
+	case *RSAKey, *ECKey:
+		format, v, ok := encodeKey(x)
+		format2, w, ok2 := encodeKey(b.Value)
+		return ok && ok2 && format == format2 && bytes.Equal(v, w)
 	case float32: // equals compares bits: NaN equals itself, and 0 is not -0
 		y, ok := b.Value.(float32)
 		return ok && math.Float32bits(x) == math.Float32bits(y)
@@ -388,6 +399,15 @@ func (vm *VM) hash(o *Object) int32 {
 		return int32(math.Float32bits(v))
 	case float64:
 		return hashLong(int64(math.Float64bits(v)))
+	case *big.Int:
+		return bigHash(v)
+	case *RSAKey, *ECKey: // equal ones have the same; a device's is another
+		h := int32(1)
+		_, b, _ := encodeKey(v)
+		for _, x := range b {
+			h = 31*h + int32(int8(x))
+		}
+		return h
 	case File:
 		return HashString(string(v)) ^ 1234321
 	case UUID:
@@ -454,6 +474,8 @@ func (vm *VM) text(o *Object) string {
 			return v.Name
 		}
 		return "class " + strings.ReplaceAll(v.Name, "/", ".")
+	case *big.Int:
+		return v.String()
 	case File:
 		return string(v)
 	case UUID:
