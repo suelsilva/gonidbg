@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -93,7 +94,8 @@ func testDeviceAnswers(t *testing.T, boot func(*testing.T, func(*Config)) *Emula
 	} {
 		t.Run(tc.fn, func(t *testing.T) {
 			e := boot(t, nil)
-			for range 2 { // and it leaves nothing behind
+			e.kctx.SetSigMask(0) // an application of Android 14 has some blocked
+			for range 2 {        // and it leaves nothing behind
 				if got := callInt(t, e, tc.fn, tc.args...); got != tc.want {
 					t.Fatalf("%s%v = %d, want %d", tc.fn, tc.args, got, tc.want)
 				}
@@ -209,7 +211,7 @@ func TestAuxv(t *testing.T) { onBothABIs(t, testAuxv) }
 
 func testAuxv(t *testing.T, boot func(*testing.T, func(*Config)) *Emulator) {
 	e := boot(t, func(c *Config) { c.Auxv = map[uint64]uint64{atHWCap2: 0x42} })
-	for k, want := range map[uint64]int32{atHWCap: int32(e.abi.hwcap), atHWCap2: 0x42, atPageSize: 4096, atUID: 10000} {
+	for k, want := range map[uint64]int32{atHWCap: int32(e.abi.hwcap), atHWCap2: 0x42, atPageSize: 4096, atUID: either[int32](10000, 0)} {
 		if got := callInt(t, e, "aux", k); got != want {
 			t.Errorf("getauxval(%d) = %#x, want %#x", k, got, want)
 		}
@@ -250,7 +252,7 @@ func testPropertiesFollowBuildProp(t *testing.T, boot func(*testing.T, func(*Con
 	// With nothing configured at all: this used to be the empty case.
 	e := boot(t, nil)
 	buf := e.WriteScratch(make([]byte, 128))
-	if n := callInt(t, e, "prop", e.WriteCStringAlloc("ro.product.model"), buf); n != 8 {
+	if n := callInt(t, e, "prop", e.WriteCStringAlloc("ro.product.model"), buf); n != either[int32](8, 13) {
 		v, _ := e.ReadCStr(buf)
 		t.Errorf("ro.product.model = %q without configuration", v)
 	}
@@ -258,12 +260,12 @@ func testPropertiesFollowBuildProp(t *testing.T, boot func(*testing.T, func(*Con
 		t.Errorf("a serial number is given: %q", v)
 	}
 	e = boot(t, func(c *Config) { c.Properties = map[string]string{"ro.test.mine": "yes", "ro.product.model": "Mine"} })
-	if b, _ := e.fs.Read("/system/build.prop"); !strings.Contains(string(b), "\nro.product.model=Mine\n") || !strings.Contains(string(b), "\nro.build.version.sdk=23\n") {
+	if b, _ := e.fs.Read("/system/build.prop"); !strings.Contains(string(b), "\nro.product.model=Mine\n") || !strings.Contains(string(b), fmt.Sprintf("\nro.build.version.sdk=%d\n", defaultAPI)) {
 		t.Errorf("build.prop does not agree with the properties:\n%s", b)
 	}
 	out := e.WriteScratch(make([]byte, 128))
 	for _, tc := range []struct{ key, want string }{
-		{"ro.build.version.sdk", "23"}, {"ro.test.mine", "yes"}, {"ro.test.none", ""},
+		{"ro.build.version.sdk", fmt.Sprint(defaultAPI)}, {"ro.test.mine", "yes"}, {"ro.test.none", ""},
 	} {
 		k := e.WriteCStringAlloc(tc.key)
 		for _, fn := range []string{"prop", "prop_find"} {

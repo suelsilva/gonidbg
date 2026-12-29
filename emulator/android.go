@@ -11,6 +11,7 @@ import (
 type android struct {
 	api     int
 	dir     string                  // of its files, under AssetRoot/android
+	assets  string                  // instead of AssetRoot, for the tests of a version that is not in the repository
 	threads map[uint64]threadLayout // by the size of a pointer
 	// globals is for the versions whose libc starts itself, with what the linker left
 	// for it (start.go). Android 6's is not run: what it would do is done in Go.
@@ -19,9 +20,10 @@ type android struct {
 
 // globalsLayout has the offsets in bionic's libc_shared_globals. They are of the very
 // libc that is bundled, taken from its code (getauxval, __libc_preinit_impl,
-// __libc_init_common).
+// __libc_init_common), and heapTagging by what malloc does with it.
 type globalsLayout struct {
 	auxv, tlsGeneration, progname, environ uint64
+	heapTagging                            uint64 // which marks malloc leaves in addresses; 0, no such thing
 }
 
 // threadLayout has the offsets in a thread's block, which starts with bionic's
@@ -40,7 +42,7 @@ type threadLayout struct {
 	tls      uint64 // bionic_tls: keys, and the buffers of strerror and others
 }
 
-const defaultAPI = 23
+var defaultAPI = 23 // the tests change it
 
 var androids = []*android{
 	{api: 23, dir: "sdk23", threads: map[uint64]threadLayout{
@@ -53,7 +55,7 @@ var androids = []*android{
 		8: {tid: 0x10, attr: 0x18, attrSize: 56, result: 0x70, slots: 0x800, stackTop: 0x90, tlsPtr: 0x2f8, dtv: 0x700, tls: 0xb000},
 		4: {tid: 0x08, attr: 0x10, attrSize: 24, result: 0x38, slots: 0x800, stackTop: 0x4c, tlsPtr: 0x294, dtv: 0x700, tls: 0xb000},
 	}, globals: map[uint64]globalsLayout{
-		8: {auxv: 0x418, tlsGeneration: 0x478, progname: 0x630, environ: 0x638},
+		8: {auxv: 0x418, tlsGeneration: 0x478, progname: 0x630, environ: 0x638, heapTagging: 0x668},
 		4: {auxv: 0x414, tlsGeneration: 0x434, progname: 0x51c, environ: 0x520},
 	}},
 }
@@ -73,7 +75,12 @@ func chooseAndroid(api int) (*android, error) {
 }
 
 // root is the directory of the version's files, on the host.
-func (a *android) root(assets string) string { return filepath.Join(assets, "android", a.dir) }
+func (a *android) root(assets string) string {
+	if a.assets != "" {
+		assets = a.assets
+	}
+	return filepath.Join(assets, "android", a.dir)
+}
 
 // in reports whether assets holds what the emulator boots from, for this version and
 // kind of code (it is enough to look for libc).

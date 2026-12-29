@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/sisi0318/gonidbg/internal/kernel"
 )
 
 // abi is what the emulator has to know about the kind of code it runs: arm64-v8a,
@@ -163,4 +164,26 @@ func (a *abi) intArgs(args []uint64) guestArgs {
 
 func (a *abi) wrongMachine(name string, m elf.Machine) error {
 	return fmt.Errorf("load %s: built for %v, in a process that runs %s", name, m, a.name)
+}
+
+// untag takes away the mark that an allocator leaves in the top byte of an address of
+// data, which a 64-bit processor does not look at. Whoever only reads or writes there
+// need not: the engine does it.
+func (a *abi) untag(addr uint64) uint64 {
+	if a.ptr == 8 && addr>>55&1 == 0 {
+		return addr & (1<<56 - 1)
+	}
+	return addr
+}
+
+// untagArgs does that to the addresses that a system call compares or looks up, as the
+// kernel does.
+func (a *abi) untagArgs(num uint64, args *[6]uint64) {
+	switch num {
+	case kernel.SYS_futex:
+		args[0], args[4] = a.untag(args[0]), a.untag(args[4])
+	case kernel.SYS_munmap, kernel.SYS_mremap, kernel.SYS_mprotect, kernel.SYS_msync, kernel.SYS_mlock, kernel.SYS_munlock,
+		kernel.SYS_mincore, kernel.SYS_madvise, kernel.SYS_mlock2:
+		args[0] = a.untag(args[0])
+	}
 }

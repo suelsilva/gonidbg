@@ -50,8 +50,8 @@ T int strings() {
     char* const k[] = {(char*)"mode", (char*)"size", 0};
     CHECK(5, getsubopt(&o, k, &v) == 1 && !strcmp(v, "9") && getsubopt(&o, k, &v) == -1 && !*o);
     CHECK(6, conv("UTF-16LE", "UTF-8", "a\xc3\xa9\xf0\x9f\x98\x80", 7, "a\0\xe9\0\x3d\xd8\0\xde", 8));
-    CHECK(7, conv("UTF-8", "UTF-16", "\xfe\xff\0a\x20\xac", 6, "a\xe2\x82\xac", 4));
-    CHECK(8, conv("latin1", "utf8", "\xc3\xa9", 2, "\xe9", 1) && !conv("ascii", "utf8", "\xc3\xa9", 2, "", 0) && errno == EILSEQ);
+    CHECK(7, conv("UTF-8", "UTF-16be", "\0a\x20\xac", 4, "a\xe2\x82\xac", 4) && !conv("UTF-8", "UTF-16", "", 0, "", 0) && errno == EINVAL);
+    CHECK(8, !conv("latin1", "utf8", "a", 1, "a", 1) && errno == EINVAL && !conv("ascii", "utf8", "\xc3\xa9", 2, "", 0) && errno == EILSEQ);
     CHECK(9, conv("ascii//TRANSLIT", "utf8", "x\xc3\xa9", 3, "x?", 2));
     hcreate(10);
     ENTRY e = {(char*)"k", (void*)5};
@@ -66,7 +66,7 @@ T int strings() {
 T int system_calls() {
     char a[16] = "", b[16] = "", n[32] = "";
     CHECK(1, getrandom(a, 16, 0) == 16 && getentropy(b, 16) == 0 && memcmp(a, b, 16));
-    CHECK(2, android_get_device_api_level() == 23);
+    CHECK(2, (android_get_device_api_level() == 23 || android_get_device_api_level() == 34));
     int f = memfd_create("m", 0);
     struct iovec v[2] = {{(void*)"ab", 2}, {(void*)"cde", 3}};
     CHECK(3, pwritev(f, v, 2, 1) == 5);
@@ -76,7 +76,7 @@ T int system_calls() {
     CHECK(14, sync_file_range(f, 0, 6, SYNC_FILE_RANGE_WRITE) == 0 && sync_file_range(99, 0, 6, 0) == -1 && errno == EBADF);
     CHECK(5, statx(AT_FDCWD, "/system/build.prop", 0, STATX_SIZE, &x) == 0 && x.stx_size > 100);
     struct ifaddrs* i;
-    CHECK(6, getifaddrs(&i) == 0 && !strcmp(i->ifa_name, "lo") && !i->ifa_next);
+    CHECK(6, getifaddrs(&i) == 0 && !strcmp(i->ifa_name, "lo") && i->ifa_next && !i->ifa_next->ifa_next);
     freeifaddrs(i);
     glob_t g;
     CHECK(7, glob("/system/build.*", 0, 0, &g) == 0 && g.gl_pathc == 1 && !strcmp(g.gl_pathv[0], "/system/build.prop"));
@@ -87,7 +87,7 @@ T int system_calls() {
     CHECK(10, pthread_setname_np(pthread_self(), "worker") == 0 && pthread_getname_np(pthread_self(), n, 32) == 0 && !strcmp(n, "worker"));
     const prop_info* p = __system_property_find("ro.build.version.sdk");
     __system_property_read_callback(p, [](void* c, const char* n, const char* v, uint32_t) { strcpy((char*)c, v); }, n);
-    CHECK(11, !strcmp(n, "23"));
+    CHECK(11, atoi(n) == android_get_device_api_level());
     double _Complex c = cpow(__builtin_complex(0.0, 1.0), __builtin_complex(2.0, 0.0));
     CHECK(12, fabs(__real__ c + 1) < 1e-12 && fabs(__imag__ c) < 1e-12);
     static int logged;

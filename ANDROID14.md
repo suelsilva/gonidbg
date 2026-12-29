@@ -1,6 +1,6 @@
 # Plan: a newer Android (14, API level 34)
 
-Status: **stages 1 to 3 and 5 to 7 of 8 are done, and most of 4.** Same rules as the rest of the fork: Go only,
+Status: **the 8 stages are done.** Same rules as the rest of the fork: Go only,
 `interp` engine, no cgo, no JVM, no other module. Both versions are kept, side by side.
 Android 6 stays the default until this one passes the same tests.
 
@@ -60,12 +60,12 @@ exists of 14.
    guard of the stack. The offsets in those structures were read from the code of the
    libc that is used. The allocator, `snprintf`, `strerror`, C++ exceptions,
    thread-local variables, libcrypto and libssl work.
-4. **Memory: most of it done**, since the start needs it. A mapping without access is
+4. **Memory: done.** A mapping without access is
    only an entry in a table until some of it gets access. The interpreter ignores the
    top byte of the address of data, as every 64-bit ARM process sees it: the allocator
-   keeps a mark there. Left: the marks that `malloc` itself returns to applications
-   (`0xb4` in the top byte), which the system turns on for those built for Android 11
-   and later.
+   keeps a mark there. `malloc` returns addresses with `0xb4` in that byte to
+   applications built for Android 11 and later (`Config.TargetSDK`, or the APK's), as
+   the system does, and what compares addresses in Go takes them with it and without.
 5. **Threads and signals: done**, on both versions. `emulator/testdata/threads.cc` has
    30 probes of threads, locks, signals and system calls, with what they print on
    Android 12's emulator image, where libc and kernel are real. Before, 6 of the first 25
@@ -122,11 +122,27 @@ exists of 14.
    where only the maximum of +0 and -0 was other: it goes by PC rules there, and this by
    the manual's); Go (AES, SHA, rounding, the real libcrypto, libz, libm and a TLS 1.3
    connection of Android 14); and random C++ programs, against a PC.
-8. **Audit.** The tests of the repository on Android 14 too: they already run, and what
-   fails is what the stages above have left, and checks that say "23". Android 14's
-   `iconv` answers one of them otherwise than `libcompat.so` does, which is then wrong.
-   The random programs, the real libraries and the sabotage that the 32 bits
-   went through, on both versions, in both ABIs; memory and start-up time.
+8. **Audit: done.** All the tests of `emulator` run on either version
+   (`GONIDBG_TEST_API=34`, with `GONIDBG_ANDROID14`), and pass. What it found:
+   - `libcompat.so`, which gives Android 6 the functions of newer versions, was compared
+     with Android 14's own libc (`emulator/testdata/newer.cc`, 371 lines in each ABI).
+     About 45 answers were wrong, some of them badly: `in6addr_any` was not exported,
+     the C11 mutexes had the wrong constants, `iconv` took encodings that Android does
+     not have, the signals above 32 did not exist in 32 bits, positions beyond 4 GiB
+     were cut there, `glob` had neither braces nor escapes.
+   - Of what the NDK offers, by its own lists: libc, libm, libdl, liblog and libz are
+     complete on 14, with `libcompat.so` for what the published libc is too old for,
+     except what only Android 15 has. On 6, libz's newer functions,
+     `backtrace_symbols` and `posix_spawn` (which fails, as `fork` does) were added.
+     Missing: the complex functions of `long double`, the lists of all users and groups,
+     sanitizers' hooks.
+   - Android 14's `getifaddrs` failed without a netlink socket. There is one now, for the
+     loopback interface, compared with Linux's.
+   - `open` of a directory that does not exist gave `ENOTDIR`.
+
+What is left for the version to enter: its libraries in the repository, with their
+licences in `NOTICE`; `liblog` of its own; `libandroid` beyond assets, on both versions
+(looper, sensors and configuration answer 0).
 
 ## Open questions
 

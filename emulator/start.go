@@ -39,7 +39,7 @@ func registerStartFns(e *Emulator) {
 		tp, _ := b.RegRead(emu.RegTPIDR_EL0)
 		_ = b.RegWrite(emu.RegX0, (tp+module+offset)&e.abi.allOnes())
 	}
-	e.hostByName["dlvsym"] = hostDlvsym
+
 	// Checks of calls through pointers, by a table that the linker makes. Nothing is
 	// found wrong.
 	e.hostByName["__cfi_slowpath"] = hostRet0
@@ -60,6 +60,12 @@ func (e *Emulator) startLibc(progname, environ uint64) error {
 	e.putPtr(e.sharedGlobals+at.progname, progname)
 	e.putPtr(e.sharedGlobals+at.environ, environ)
 
+	if target := e.vm.App().TargetSDK; at.heapTagging != 0 && (target == 0 || target >= 30) {
+		// What malloc returns to these applications has 0xb4 in the top byte, which
+		// the processor ignores and free checks.
+		const topByte = 1
+		_ = e.be.MemWrite(e.sharedGlobals+at.heapTagging, []byte{topByte, 0, 0, 0})
+	}
 	e.putPtr(mainThread+e.thread.stackTop, stackBase+stackSize)
 	guard := make([]byte, 8)
 	e.kctx.Random(guard)

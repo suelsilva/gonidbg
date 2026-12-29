@@ -292,4 +292,8 @@ func init() {
 	} {
 		Names[n], table[n] = x.name, x.fn
 	}
+	// Android's kernels are built without System V's messages, semaphores and shared memory.
+	for i, name := range []string{"msgget", "msgctl", "msgrcv", "msgsnd", "semget", "semctl", "semtimedop", "semop", "shmget", "shmctl", "shmat", "shmdt"} {
+		Names[uint64(186+i)], table[uint64(186+i)] = name, fails(ENOSYS)
+	}
 }

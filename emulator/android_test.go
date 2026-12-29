@@ -7,7 +7,31 @@ import (
 	"testing"
 )
 
+// TestMain runs the tests on Android 14 if GONIDBG_TEST_API is 34, all but those that
+// name another version.
+func TestMain(m *testing.M) {
+	if os.Getenv("GONIDBG_TEST_API") == "34" {
+		a, _ := chooseAndroid(34)
+		if a.assets = os.Getenv("GONIDBG_ANDROID14"); a.assets == "" {
+			panic("GONIDBG_TEST_API needs GONIDBG_ANDROID14")
+		}
+		defaultAPI = 34
+	}
+	os.Exit(m.Run())
+}
+
+// either is what to expect of the version that the tests run on.
+func either[T any](six, fourteen T) T {
+	if defaultAPI == 34 {
+		return fourteen
+	}
+	return six
+}
+
 func TestChoosingTheVersion(t *testing.T) {
+	if defaultAPI != 23 {
+		t.Skip("it is about the usual one")
+	}
 	for _, api := range []int{0, 23} {
 		e, err := New(Config{API: api, AssetRoot: "../assets"})
 		if err != nil {

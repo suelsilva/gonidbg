@@ -192,7 +192,7 @@ func TestAnswersOfNestedCalls(t *testing.T) {
 	const name = "android/content/Context->getPackageName()" + jstr
 	inner := func() {
 		z.final, z.throw = false, false
-		if r, err := e.CallNativeStatic("t/App", "build", "()I"); err != nil || r != 23 {
+		if r, err := e.CallNativeStatic("t/App", "build", "()I"); err != nil || r != uint64(defaultAPI) {
 			t.Errorf("inner call = %d, %v; want what the library says", r, err)
 		}
 	}

@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/system_properties.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/file.h>
@@ -34,6 +35,7 @@
 
 #define T extern "C" __attribute__((visibility("default")))
 #define CHECK(n, x) do { if (!(x)) return -(n); } while (0)
+static bool newer() { char v[92] = ""; __system_property_get("ro.build.version.sdk", v); return atoi(v) >= 34; }
 static long ms(int clock = CLOCK_MONOTONIC) { struct timespec t; clock_gettime(clock, &t); return t.tv_sec * 1000 + t.tv_nsec / 1000000; }
 static pthread_t run(void* (*f)(void*), void* a) { pthread_t t; pthread_create(&t, 0, f, a); return t; }
 static long join(pthread_t t) { void* r = 0; pthread_join(t, &r); return (long)r; }
@@ -283,10 +285,10 @@ T int files() {
 T int directories() {
     char d[64];
     CHECK(1, getcwd(d, 64) && !strcmp(d, "/"));
-    CHECK(2, chdir("/system") == 0 && getcwd(d, 64) && !strcmp(d, "/system") && access("build.prop", R_OK) == 0);
+    CHECK(2, chdir("/system") == 0 && getcwd(d, 64) && !strcmp(d, "/system") && access("build.prop", F_OK) == 0);
     CHECK(3, chdir("build.prop") == -1 && errno == ENOTDIR && chdir("nope") == -1 && errno == ENOENT);
-    int f = open("/", O_RDONLY | O_DIRECTORY);
-    CHECK(4, fchdir(f) == 0 && access("build.prop", R_OK) == -1);
+    int f = open("/proc", O_RDONLY | O_DIRECTORY);
+    CHECK(4, fchdir(f) == 0 && access("build.prop", F_OK) == -1);
     CHECK(5, umask(022) == 077 && umask(077) == 022);
     return close(f) ? -6 : 1;
 }
@@ -318,9 +320,9 @@ T int identity() {
     CHECK(6, setpriority(PRIO_PROCESS, 0, -5) == 0 && getpriority(PRIO_PROCESS, 0) == -5 && getrlimit(RLIMIT_NICE, &l) == 0 && l.rlim_cur == 40);
     int st;
     CHECK(7, wait(&st) == -1 && errno == ECHILD);
-    CHECK(8, getrlimit(RLIMIT_NOFILE, &l) == 0 && l.rlim_cur == 1024);
+    CHECK(8, getrlimit(RLIMIT_NOFILE, &l) == 0 && l.rlim_cur == (newer() ? 32768 : 1024));
     char* av[] = {(char*)"sh", 0};
-    return execv("/system/bin/sh", av) == -1 && errno == ENOENT ? 1 : -9;
+    return execv("/system/bin/sh", av) == -1 && errno == (newer() ? EACCES : ENOENT) ? 1 : -9;
 }
 static volatile int dtors;
 static pthread_key_t key;

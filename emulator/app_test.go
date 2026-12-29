@@ -152,7 +152,7 @@ func testBuiltInJavaLibrary(t *testing.T, e *Emulator) {
 	if got := bmp.Value.(*dvm.Bitmap).Image().RGBAAt(2, 1); got != (color.RGBA{245, 235, 225, 255}) {
 		t.Errorf("pixel = %v", got)
 	}
-	for fn, want := range map[string]uint64{"build": 23, "opens": 1} {
+	for fn, want := range map[string]uint64{"build": uint64(defaultAPI), "opens": 1} {
 		if r, err := e.CallNativeStatic("t/App", fn, "()I"); err != nil || r != want {
 			t.Errorf("%s = %d, %v; want %d", fn, r, err, want)
 		}
@@ -199,7 +199,7 @@ func TestWhoAnswersJava(t *testing.T) {
 	if _, err := run(e); !errors.As(err, &u) || u.Signature != secureGet {
 		t.Errorf("strict: %v", err)
 	}
-	if r, err := e.CallNativeStatic("t/App", "build", "()I"); err != nil || r != 23 {
+	if r, err := e.CallNativeStatic("t/App", "build", "()I"); err != nil || r != uint64(defaultAPI) {
 		t.Errorf("after the strict error: %d, %v", r, err)
 	}
 	// The handler, which also goes before the library.

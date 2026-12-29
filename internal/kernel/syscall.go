@@ -221,6 +221,9 @@ type Context struct {
 	// View is the policy on files: an error number for what the application may not do.
 	// nil: it may do anything.
 	View func(p string, how Access) int64
+	// HidesLinks reports whether the interfaces themselves are kept from the program,
+	// and only their addresses told, as from applications for Android 11 and later.
+	HidesLinks func() bool
 	// Limits are the resource limits that are not the kernel's defaults, soft and hard.
 	Limits map[uint64][2]uint64
 	// Groups are the supplementary groups.
@@ -313,6 +316,7 @@ type openFile struct {
 	timer     timer  // fkTimer
 	sigmask   uint64 // fkSignal
 	peerPipe  int    // fkSocket: the queue it writes; pipeID is the one it reads
+	netlink   bool   // fkSocket: the kernel is the peer (netlink.go)
 	sockType  int
 	shutRd    bool
 	shutWr    bool
@@ -567,8 +571,8 @@ var table = map[uint64]Handler{
 	// Offline sandbox: deny socket creation with -EACCES (like an Android app
 	// without android.permission.INTERNET) rather than -ENOSYS, which anti-tamper
 	// checks treat as a giveaway of a fake kernel.
-	SYS_socket:      func(c *Context, _ [6]uint64) int64 { return -EACCES },
-	SYS_bind:        onSocket(EINVAL),
+	SYS_socket:      sysSocket,
+	SYS_bind:        sysBind,
 	SYS_listen:      onSocket(EOPNOTSUPP),
 	SYS_accept:      onSocket(EINVAL),
 	SYS_accept4:     onSocket(EINVAL),
@@ -1525,6 +1529,9 @@ func (c *Context) open(p string, flags uint32) int64 {
 		return int64(fd)
 	}
 	if flags&oDIRECTORY != 0 {
+		if _, _, _, exists := c.pathExists(p); !exists {
+			return -ENOENT
+		}
 		return -ENOTDIR
 	}
 

@@ -202,6 +202,8 @@ func TestDebuggerFrames(t *testing.T) {
 		e := bootWith(t, "interp", func(c *Config) { c.SOPath = lib })
 		var from uint64
 		mod := e.MainModule()
+		// The newer strlen is an IFUNC: the function has the name of one of several.
+		strlen := either("strlen", map[bool]string{true: "strlen_a15", false: "__strlen_aarch64"}[e.abi.ptr == 4])
 		out := debug(t, e, "strlen", "bt;fin;bt;c;c", func() error {
 			r, err := e.CallSymbol("uname_machine_len")
 			from = r
@@ -210,7 +212,7 @@ func TestDebuggerFrames(t *testing.T) {
 		if from == 0 {
 			t.Error("uname_machine_len = 0")
 		}
-		call := regexp.MustCompile(`(?s)strlen\+0x0  .*#0 .*strlen\+0x0\n#1  0x[0-9a-f]+  ` + regexp.QuoteMeta(mod.Name) + `!uname_machine_len\+0x([0-9a-f]+)\n.*\* break @ 0x[0-9a-f]+  ` + regexp.QuoteMeta(mod.Name) + `!uname_machine_len\+0x([0-9a-f]+) `).FindStringSubmatch(out)
+		call := regexp.MustCompile(`(?s)` + strlen + `\+0x0  .*#0 .*` + strlen + `\+0x0\n#1  0x[0-9a-f]+  ` + regexp.QuoteMeta(mod.Name) + `!uname_machine_len\+0x([0-9a-f]+)\n.*\* break @ 0x[0-9a-f]+  ` + regexp.QuoteMeta(mod.Name) + `!uname_machine_len\+0x([0-9a-f]+) `).FindStringSubmatch(out)
 		if call == nil {
 			t.Errorf("%s:\n%s", lib, out)
 			continue

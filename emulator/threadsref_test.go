@@ -22,7 +22,6 @@ var olderLibc = strings.NewReplacer(
 	"type 1 pi 1: 0 0 lock 0 try 0 again 0 other: 16110110 unlock by other 1 unlock 0 0 0 more 1 sum 1200 destroy busy 0",
 	"type 2 pi 1: 0 0 lock 0 try 35", "type 2 pi 1: 0 0 lock 0 try 16",
 	"past 110 bad 22", "past 110 bad 110", // a time that is none, to a condition variable
-	"fifo 1 prio 22", "fifo 1 prio 1",
 	"rt 41 64", "rt 35 64", "rt 42 64", "rt 35 64", // signals that libc keeps for itself
 	"9 19 33 34 35 36 37 38 39 40 not", "9 19 not", "9 19 33 34 35 36 37 38 39 40 41 not", "9 19 not",
 	"read -4 sem_wait -4", "read -4 sem_wait 0", // sem_wait goes on after a signal
@@ -39,7 +38,7 @@ func TestThreadsAgainstAndroid(t *testing.T) {
 		}
 		for _, api := range []int{23, 34} {
 			t.Run(fmt.Sprintf("%s/%d", kind.name, api), func(t *testing.T) {
-				cfg := Config{AssetRoot: "../assets"}
+				cfg := Config{API: 23, AssetRoot: "../assets"}
 				reference := string(raw)
 				switch {
 				case api == 34:

@@ -14,7 +14,7 @@ func TestOwnMemory(t *testing.T) {
 	for _, kind := range []*abi{arm64ABI, arm32ABI} {
 		for _, api := range []int{23, 34} {
 			t.Run(fmt.Sprintf("%s/%d", kind.name, api), func(t *testing.T) {
-				cfg := Config{AssetRoot: "../assets", ABI: kind.name}
+				cfg := Config{API: 23, AssetRoot: "../assets", ABI: kind.name}
 				if api == 34 {
 					cfg = android14(t, kind)
 				}

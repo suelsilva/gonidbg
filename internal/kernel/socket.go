@@ -2,7 +2,7 @@ package kernel
 
 import "encoding/binary"
 
-// Connected pairs of Unix sockets. There is no network (see SYS_socket).
+// Connected pairs of Unix sockets. There is no network (see sysSocket).
 //
 // Each end reads one byte queue of Context.pipes and writes the other's. In a
 // datagram or sequenced-packet pair every message is preceded there by its length.
@@ -48,7 +48,18 @@ func (c *Context) socket(fd uint64) (*openFile, int64) {
 
 func (f *openFile) framed() bool { return f.sockType != 1 }
 
+// peerName is the address of who sends: the kernel, or a Unix socket without one.
+func (f *openFile) peerName() []byte {
+	if f.netlink {
+		return []byte{afNetlink, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	}
+	return nil
+}
+
 func (c *Context) send(f *openFile, d []byte) int64 {
+	if f.netlink {
+		return c.request(f, d)
+	}
 	if f.shutWr || !c.socketOpen(f.peerPipe) {
 		return -EPIPE
 	}
@@ -137,8 +148,12 @@ func sysRecvfrom(c *Context, a [6]uint64) int64 {
 	if c.B.MemWrite(a[1], d) != nil {
 		return -EFAULT
 	}
-	if a[5] != 0 { // the peer has no name
-		_ = c.B.MemWrite(a[5], make([]byte, 4))
+	if a[5] != 0 {
+		from := f.peerName()
+		if a[4] != 0 {
+			_ = c.B.MemWrite(a[4], from)
+		}
+		_ = c.B.MemWrite(a[5], binary.LittleEndian.AppendUint32(nil, uint32(len(from))))
 	}
 	if a[3]&msgTrunc != 0 {
 		return int64(whole)
@@ -236,7 +251,11 @@ func sysRecvmsg(c *Context, a [6]uint64) int64 {
 	if f.framed() && whole > n {
 		flags = msgTrunc
 	}
-	_ = c.B.MemWrite(a[1]+c.word(), make([]byte, 4))
+	from := f.peerName()
+	if h, ok := c.words(a[1], 2); ok && h[0] != 0 && len(from) > 0 {
+		_ = c.B.MemWrite(h[0], from[:min(uint64(len(from)), h[1]&0xffffffff)])
+	}
+	_ = c.B.MemWrite(a[1]+c.word(), binary.LittleEndian.AppendUint32(nil, uint32(len(from))))
 	_ = c.putWords(a[1]+5*c.word(), 0)
 	_ = c.B.MemWrite(a[1]+6*c.word(), binary.LittleEndian.AppendUint32(nil, flags))
 	return int64(n)
@@ -257,16 +276,21 @@ func sysShutdown(c *Context, a [6]uint64) int64 {
 
 // sysSockName answers getsockname and getpeername: an unnamed Unix socket.
 func sysSockName(c *Context, a [6]uint64) int64 {
-	if _, err := c.socket(a[0]); err != 0 {
+	f, err := c.socket(a[0])
+	if err != 0 {
 		return err
 	}
 	b, e := c.B.MemRead(a[2], 4)
 	if e != nil {
 		return -EFAULT
 	}
-	name := []byte{1, 0} // AF_UNIX
+	name := []byte{afUnixFamily, 0}
+	if f.netlink { // the number the kernel gives is the process's
+		name = binary.LittleEndian.AppendUint32([]byte{afNetlink, 0, 0, 0}, uint32(c.Pid))
+		name = append(name, 0, 0, 0, 0)
+	}
 	n := min(int(binary.LittleEndian.Uint32(b)), len(name))
-	if c.B.MemWrite(a[1], name[:n]) != nil || c.B.MemWrite(a[2], []byte{2, 0, 0, 0}) != nil {
+	if c.B.MemWrite(a[1], name[:n]) != nil || c.B.MemWrite(a[2], []byte{byte(len(name)), 0, 0, 0}) != nil {
 		return -EFAULT
 	}
 	return 0
@@ -292,7 +316,10 @@ func sysGetsockopt(c *Context, a [6]uint64) int64 {
 	case soPeercred:
 		v = []uint32{uint32(c.Pid), AppUID, AppUID}
 	case soDomain:
-		v = []uint32{1}
+		v = []uint32{afUnixFamily}
+		if f.netlink {
+			v[0] = afNetlink
+		}
 	default:
 		return -ENOPROTOOPT
 	}

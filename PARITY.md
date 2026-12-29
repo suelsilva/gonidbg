@@ -11,7 +11,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Loading | done | `DT_NEEDED`, packed relocations, ELF TLS (the general-dynamic model is written but untested), libraries from the APK (`LoadAPKLibrary`) |
 | Names in several libraries | done | Searched in Android 6's order, by the linker and `dlsym` (`emulator/link.go`). Symbol versions are not compared |
 | C++ exceptions | done | |
-| Newer libc functions | done | `libcompat.so`, loaded when a library imports from it. Missing: System V IPC, `posix_spawn` |
+| Newer libc functions | done | `libcompat.so`, loaded when a library imports from it, and compared with Android 14's libc. Starting programs fails, as `fork` does |
 | JNI | done | Every function of `JNINativeInterface`; missing classes and members follow the DEX |
 | Java library without a handler | done | `java.lang`, collections in Java's order, digests, AES/DES, Base64, streams, `Context`, `PackageManager` |
 | Unanswered Java calls | done | `StrictJNI` stops as unidbg does; `JNIUnanswered` lists them |
@@ -21,7 +21,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | `libandroid`, `libjnigraphics` | done | Assets and bitmaps |
 | `libmediandk` | no | |
 | System calls | done | All that Android 14's libc makes but `clone`. An application is refused the privileged ones, and hard links |
-| Network sockets | no | `socket` fails with `EACCES`, as for an app without permission. Socket pairs work |
+| Network sockets | no | `socket` fails with `EACCES`, as for an app without permission. Socket pairs work, and netlink tells of the loopback interface |
 | `fork`, `clone` | no | Fail with `ENOSYS` |
 | Threads, signals, timers | done | `pthread_t` is libc's structure, so its functions work on it. Compared with a real Android, `emulator/testdata/threads.cc` |
 | Properties | done | From the property area, as in unidbg, minus the serial number. Android 14's are of a generic AOSP build |
@@ -29,7 +29,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | gdb and IDA servers | no | |
 | Stack unwinder | no | |
 | 32-bit libraries (`armeabi-v7a`) | done | `interp` engine, ARMv7 and ARMv8.0. See [ARM32.md](ARM32.md) |
-| Other Android versions | part | 14 (API level 34) is on its way, see [ANDROID14.md](ANDROID14.md). unidbg bundles 19, 23 and 36 |
+| Other Android versions | part | 14 (API level 34) runs everything that 6 does, with libraries to be given: see [ANDROID14.md](ANDROID14.md). unidbg bundles 19, 23 and 36 |
 | iOS | no | |
 
 ## What is compared with what
@@ -48,6 +48,8 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 - **What an application of Android 14 sees:** with what a real application is told on
   Android 12 and 16, by native code (`emulator/testdata/system.txt`) and by the Java
   library (`dvm/testdata/java_android.txt`, `java_framework.txt`).
+- **Functions newer than Android 6:** with Android 14's own libc,
+  `emulator/testdata/newer.txt`.
 - **The order symbols are searched in:** with the source of Android 6's linker,
   `emulator/testdata/order`.
 - **Everything else:** with what Linux and Android document, through the libraries

@@ -67,6 +67,10 @@ type Config struct {
 	// ProcessName is the emulated process name reported via /proc/self/* etc.
 	// Empty = the package of the APK in DexPath, if it is one.
 	ProcessName string
+
+	// TargetSDK is the version that the application is built for, on which some of what
+	// newer versions do depends. 0: what the APK says, or else the newest.
+	TargetSDK int
 	// Pid reported to the guest (getpid/gettid/...). 0 = a default (28859).
 	Pid int
 	// ABI is the kind of libraries to run: "arm64-v8a" or "armeabi-v7a", which only
@@ -374,6 +378,7 @@ func findModule(modules []*Module, name string) *Module {
 
 // ModuleAt returns the loaded module whose address span contains addr, or nil.
 func (e *Emulator) ModuleAt(addr uint64) *Module {
+	addr = e.abi.untag(addr)
 	for _, m := range e.modules {
 		if addr >= m.Base && addr < m.Base+m.Img.LoadSpan {
 			return m
@@ -579,6 +584,9 @@ func New(cfg Config) (_ *Emulator, err error) {
 		if cfg.Verbose {
 			fmt.Printf("[dex] %s -> %d classes\n", cfg.DexPath, nc)
 		}
+	}
+	if cfg.TargetSDK != 0 {
+		e.vm.App().TargetSDK = int32(cfg.TargetSDK)
 	}
 	if pkg := &e.vm.App().PackageName; cfg.ProcessName == "" && *pkg != "" { // an app's process has its name
 		e.fs.SetProcessName(*pkg)
@@ -983,6 +991,7 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 		return
 	}
 	num, args := e.kctx.Call()
+	e.abi.untagArgs(num, &args)
 	sched := isSchedSyscall(num)
 	if !e.canSuspend() { // (a thread that can be suspended is preempted instead, below)
 		count := &e.scCount

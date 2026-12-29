@@ -26,6 +26,7 @@ func testSystemCalls(t *testing.T, lib string) {
 			}
 			t.Run(fmt.Sprintf("%s/epoch=%d", fn, epoch), func(t *testing.T) {
 				e := bootWith(t, "interp", func(c *Config) { c.SOPath, c.Epoch = lib, epoch })
+				e.kctx.SetSigMask(0) // an application of Android 14 has some blocked
 				snap, err := e.Snapshot()
 				if err != nil {
 					t.Fatal(err)

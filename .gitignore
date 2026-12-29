@@ -58,3 +58,5 @@ doubao-sign
 !/dvm/testdata/java_framework.txt
 !/dvm/testdata/java_ref_crypto_android.txt
 !/internal/zoneinfo/zoneinfo.zip
+!/emulator/testdata/newer.txt
+!/emulator/testdata/newer-32.txt

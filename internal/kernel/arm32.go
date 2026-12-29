@@ -255,7 +255,10 @@ var arm32Handlers = map[uint64]Handler{
 		_ = c.B.FlushCache()
 		return 0
 	},
-	2:   fails(ENOSYS), // fork
+	2: fails(ENOSYS), // fork
+	// System V's semaphores, messages and shared memory.
+	298: fails(ENOSYS), 299: fails(ENOSYS), 300: fails(ENOSYS), 301: fails(ENOSYS), 302: fails(ENOSYS), 303: fails(ENOSYS), 304: fails(ENOSYS),
+	305: fails(ENOSYS), 306: fails(ENOSYS), 307: fails(ENOSYS), 308: fails(ENOSYS), 312: fails(ENOSYS),
 	190: fails(ENOSYS), // vfork
 	34: func(c *Context, a [6]uint64) int64 { // nice
 		return sysSetpriority(c, [6]uint64{0, 0, uint64(uint32(c.sched[c.tid()].nice) + uint32(a[0]))})

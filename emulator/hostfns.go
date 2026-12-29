@@ -37,6 +37,7 @@ func registerHostFns(e *Emulator) {
 	e.hostByName["dlclose"] = hostDlclose
 	e.hostByName["dlerror"] = hostDlerror
 	e.hostByName["dladdr"] = hostDladdr
+	e.hostByName["dlvsym"] = hostDlvsym
 
 	// Android liblog sink: __android_log_print / __android_log_vprint /
 	// __android_log_buf_print format varargs in real AArch64 bionic vsnprintf,

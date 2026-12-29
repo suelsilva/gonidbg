@@ -9,13 +9,15 @@
 //   aarch64-linux-android23-clang -shared -fPIC -O2 -fno-builtin -Wl,-soname,libcompat.so -s -o ../android/sdk23/lib64/libcompat.so compat.c
 //   armv7a-linux-androideabi23-clang with the same options and -o ../android/sdk23/lib/libcompat.so
 #define _GNU_SOURCE
+#define in6addr_any header_any  // the header of this API level has its own, static
+#define in6addr_loopback header_loopback
 #include <arpa/inet.h>
 #include <complex.h>
 #include <ctype.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <fnmatch.h>
 #include <grp.h>
 #include <limits.h>
 #include <link.h>
@@ -35,6 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/epoll.h>
+#include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/select.h>
 #include <sys/socket.h>
@@ -43,10 +46,14 @@
 #include <sys/system_properties.h>
 #include <sys/time.h>
 #include <sys/uio.h>
+#include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
 #include <wchar.h>
 #include <wctype.h>
+
+#undef in6addr_any
+#undef in6addr_loopback
 
 #define E __attribute__((visibility("default")))
 #define ALIAS(name) __asm__(#name)  // for names the headers already define inline
@@ -65,7 +72,7 @@ E void* reallocarray(void* p, size_t n, size_t s) {
     if (__builtin_mul_overflow(n, s, &t)) { errno = ENOMEM; return 0; }
     return realloc(p, t);
 }
-E int mallopt(int p, int v) { return 1; }
+E int mallopt(int p, int v) { return (p <= -100 && p >= -103) || p == -200 || p == -201 || p == -203 || p == -204; }  // those that Android 14's knows
 E char* strchrnul(const char* s, int c) { while (*s && *s != (char)c) s++; return (char*)s; }
 E void x_swab(const void* f, void* t, ssize_t n) ALIAS(swab);
 E void x_swab(const void* f, void* t, ssize_t n) {
@@ -78,11 +85,20 @@ E int x_ffsl(long v) ALIAS(ffsl);
 E int x_ffsl(long v) { return v ? __builtin_ctzl(v) + 1 : 0; }
 E int x_ffsll(long long v) ALIAS(ffsll);
 E int x_ffsll(long long v) { return v ? __builtin_ctzll(v) + 1 : 0; }
-E int mblen(const char* s, size_t n) { static mbstate_t st; if (!s) return 0; size_t r = mbrlen(s, n, &st); return r > (size_t)-3 ? -1 : (int)r; }
+E int mblen(const char* s, size_t n) { mbstate_t st; memset(&st, 0, sizeof st); return s ? (int)mbrlen(s, n, &st) : 0; }
 E const char* strerrorname_np(int e) {
-    static const char* const n[] = {"0", "EPERM", "ENOENT", "ESRCH", "EINTR", "EIO", "ENXIO", "E2BIG", "ENOEXEC", "EBADF", "ECHILD", "EAGAIN", "ENOMEM", "EACCES", "EFAULT",
-        "ENOTBLK", "EBUSY", "EEXIST", "EXDEV", "ENODEV", "ENOTDIR", "EISDIR", "EINVAL", "ENFILE", "EMFILE", "ENOTTY", "ETXTBSY", "EFBIG", "ENOSPC", "ESPIPE", "EROFS",
-        "EMLINK", "EPIPE", "EDOM", "ERANGE"};
+#define N(x) [x] = #x
+    static const char* const n[] = {
+        "0", N(EPERM), N(ENOENT), N(ESRCH), N(EINTR), N(EIO), N(ENXIO), N(E2BIG), N(ENOEXEC), N(EBADF), N(ECHILD), N(EAGAIN), N(ENOMEM), N(EACCES), N(EFAULT), N(ENOTBLK), N(EBUSY),
+        N(EEXIST), N(EXDEV), N(ENODEV), N(ENOTDIR), N(EISDIR), N(EINVAL), N(ENFILE), N(EMFILE), N(ENOTTY), N(ETXTBSY), N(EFBIG), N(ENOSPC), N(ESPIPE), N(EROFS), N(EMLINK), N(EPIPE), N(EDOM),
+        N(ERANGE), N(EDEADLK), N(ENAMETOOLONG), N(ENOLCK), N(ENOSYS), N(ENOTEMPTY), N(ELOOP), N(ENOMSG), N(EIDRM), N(ECHRNG), N(EL2NSYNC), N(EL3HLT), N(EL3RST), N(ELNRNG), N(EUNATCH), N(ENOCSI),
+        N(EL2HLT), N(EBADE), N(EBADR), N(EXFULL), N(ENOANO), N(EBADRQC), N(EBADSLT), N(EBFONT), N(ENOSTR), N(ENODATA), N(ETIME), N(ENOSR), N(ENONET), N(ENOPKG), N(EREMOTE), N(ENOLINK), N(EADV),
+        N(ESRMNT), N(ECOMM), N(EPROTO), N(EMULTIHOP), N(EDOTDOT), N(EBADMSG), N(EOVERFLOW), N(ENOTUNIQ), N(EBADFD), N(EREMCHG), N(ELIBACC), N(ELIBBAD), N(ELIBSCN), N(ELIBMAX), N(ELIBEXEC), N(EILSEQ),
+        N(ERESTART), N(ESTRPIPE), N(EUSERS), N(ENOTSOCK), N(EDESTADDRREQ), N(EMSGSIZE), N(EPROTOTYPE), N(ENOPROTOOPT), N(EPROTONOSUPPORT), N(ESOCKTNOSUPPORT), N(EOPNOTSUPP), N(EPFNOSUPPORT),
+        N(EAFNOSUPPORT), N(EADDRINUSE), N(EADDRNOTAVAIL), N(ENETDOWN), N(ENETUNREACH), N(ENETRESET), N(ECONNABORTED), N(ECONNRESET), N(ENOBUFS), N(EISCONN), N(ENOTCONN), N(ESHUTDOWN), N(ETOOMANYREFS),
+        N(ETIMEDOUT), N(ECONNREFUSED), N(EHOSTDOWN), N(EHOSTUNREACH), N(EALREADY), N(EINPROGRESS), N(ESTALE), N(EUCLEAN), N(ENOTNAM), N(ENAVAIL), N(EISNAM), N(EREMOTEIO), N(EDQUOT), N(ENOMEDIUM),
+        N(EMEDIUMTYPE), N(ECANCELED), N(ENOKEY), N(EKEYEXPIRED), N(EKEYREVOKED), N(EKEYREJECTED), N(EOWNERDEAD), N(ENOTRECOVERABLE), N(ERFKILL), N(EHWPOISON)};
+#undef N
     return e >= 0 && e < (int)(sizeof n / sizeof *n) ? n[e] : 0;
 }
 E double x_strtod_l(const char* s, char** e, locale_t l) ALIAS(strtod_l);
@@ -109,21 +125,27 @@ E size_t x_mbsrtowcs_l(wchar_t* d, const char** s, size_t n, mbstate_t* st, loca
 E size_t x_wcsrtombs_l(char* d, const wchar_t** s, size_t n, mbstate_t* st, locale_t l) ALIAS(wcsrtombs_l);
 E size_t x_wcsrtombs_l(char* d, const wchar_t** s, size_t n, mbstate_t* st, locale_t l) { return wcsrtombs(d, s, n, st); }
 typedef const void* trans;
-E trans wctrans(const char* n) { return !strcmp(n, "tolower") ? (trans)1 : !strcmp(n, "toupper") ? (trans)2 : (errno = EINVAL, (trans)0); }
+E trans wctrans(const char* n) { return !strcmp(n, "tolower") ? (trans)1 : !strcmp(n, "toupper") ? (trans)2 : (trans)0; }
 E trans wctrans_l(const char* n, locale_t l) { return wctrans(n); }
-E wint_t towctrans(wint_t c, trans t) { return t == (trans)1 ? towlower(c) : t == (trans)2 ? towupper(c) : c; }
+E wint_t towctrans(wint_t c, trans t) { return t == (trans)1 ? towlower(c) : t == (trans)2 ? towupper(c) : (errno = EINVAL, 0); }
 E wint_t towctrans_l(wint_t c, trans t, locale_t l) { return towctrans(c, t); }
-E char* nl_langinfo(int i) { return i == 1 ? "UTF-8" : i == 45 ? "." : ""; }  // CODESET, RADIXCHAR
+E char* nl_langinfo(int i) {  // in the order of <langinfo.h>, from CODESET
+    static const char* const n[] = {"UTF-8", "%F %T %z", "%F", "%T", "%I:%M:%S %p", "AM", "PM", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+        "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", [50] = ".", [52] = "^[yY]", [53] = "^[nN]"};
+    return (char*)(i >= 1 && i <= (int)(sizeof n / sizeof *n) && n[i - 1] ? n[i - 1] : "");
+}
 E char* nl_langinfo_l(int i, locale_t l) { return nl_langinfo(i); }
 E int getsubopt(char** opt, char* const* keys, char** val) {
-    char* s = *opt;
-    size_t n = strcspn(s, ",");
-    if (s[n]) s[n++] = 0;
-    *opt = s + n;
-    char* eq = strchr(s, '=');
-    if ((*val = eq ? eq + 1 : 0)) *eq = 0;
+    static const char gap[] = ", \t";
+    *val = 0;
+    char* s = *opt += strspn(*opt, gap);
+    if (!*s) return -1;
+    char* e = s + strcspn(s, ", \t=");
+    if (*e == '=') { *e++ = 0; if (e > s + 1) *val = e; e += strcspn(e, gap); }
+    if (*e) *e++ = 0, e += strspn(e, gap);
+    *opt = e;
     for (int i = 0; keys[i]; i++) if (!strcmp(keys[i], s)) return i;
-    *val = s;
     return -1;
 }
 
@@ -146,14 +168,36 @@ E off64_t ftello64(FILE* f) { return ftello(f); }
 E int fgetpos64(FILE* f, fpos_t* p) { return fgetpos(f, p); }
 E int fsetpos64(FILE* f, const fpos_t* p) { return fsetpos(f, p); }
 
+// The beginning of this version's FILE.
+struct stream {
+    unsigned char* at;
+    int left, room;
+#ifdef __LP64__
+    int flags;
+#else
+    short flags;
+#endif
+};
+enum { READING = 4, WRITING = 8, FAILED = 64 };
+E int x_freading(FILE* f) ALIAS(__freading);
+E int x_freading(FILE* f) { return (((struct stream*)f)->flags & READING) != 0; }
+E int x_fwriting(FILE* f) ALIAS(__fwriting);
+E int x_fwriting(FILE* f) { return (((struct stream*)f)->flags & WRITING) != 0; }
+E void x_fseterr(FILE* f) ALIAS(__fseterr);
+E void x_fseterr(FILE* f) { ((struct stream*)f)->flags |= FAILED; }
+E size_t x_freadahead(FILE* f) ALIAS(__freadahead);
+E size_t x_freadahead(FILE* f) { int n = ((struct stream*)f)->left; return n > 0 ? n : 0; }
+
 // ---- files ----
-E ssize_t preadv(int f, const struct iovec* v, int n, off_t o) { return syscall(__NR_preadv, f, v, (long)n, o, 0L); }
-E ssize_t pwritev(int f, const struct iovec* v, int n, off_t o) { return syscall(__NR_pwritev, f, v, (long)n, o, 0L); }
-E ssize_t preadv64(int f, const struct iovec* v, int n, off64_t o) { return preadv(f, v, n, o); }
-E ssize_t pwritev64(int f, const struct iovec* v, int n, off64_t o) { return pwritev(f, v, n, o); }
+// The kernel takes a position in two halves, in both kinds of code.
+#define HALVES(at) (unsigned long)(at), (unsigned long)((unsigned long long)(at) >> 32 >> (sizeof(long) * 8 - 32))
+E ssize_t preadv64(int f, const struct iovec* v, int n, off64_t o) { return syscall(__NR_preadv, f, v, (long)n, HALVES(o)); }
+E ssize_t pwritev64(int f, const struct iovec* v, int n, off64_t o) { return syscall(__NR_pwritev, f, v, (long)n, HALVES(o)); }
+E ssize_t preadv(int f, const struct iovec* v, int n, off_t o) { return preadv64(f, v, n, o); }
+E ssize_t pwritev(int f, const struct iovec* v, int n, off_t o) { return pwritev64(f, v, n, o); }
 E ssize_t __write_chk(int f, const void* p, size_t n, size_t cap) { if (n > cap) fortify("write"); return write(f, p, n); }
 E ssize_t __pwrite_chk(int f, const void* p, size_t n, off_t o, size_t cap) { if (n > cap) fortify("pwrite"); return pwrite(f, p, n, o); }
-E ssize_t __pwrite64_chk(int f, const void* p, size_t n, off64_t o, size_t cap) { return __pwrite_chk(f, p, n, o, cap); }
+E ssize_t __pwrite64_chk(int f, const void* p, size_t n, off64_t o, size_t cap) { if (n > cap) fortify("pwrite"); return pwrite64(f, p, n, o); }
 E ssize_t __sendto_chk(int f, const void* p, size_t n, size_t cap, int fl, const struct sockaddr* a, socklen_t l) { if (n > cap) fortify("sendto"); return sendto(f, p, n, fl, a, l); }
 E char* __getcwd_chk(char* p, size_t n, size_t cap) { if (n > cap) fortify("getcwd"); return getcwd(p, n); }
 E int renameat2(int a, const char* b, int c, const char* d, unsigned f) { return syscall(__NR_renameat2, a, b, c, d, f); }
@@ -183,7 +227,11 @@ E int futimes(int f, const struct timeval t[2]) {
     return futimens(f, t ? s : 0);
 }
 E int lutimes(const char* p, const struct timeval t[2]) { return futimesat(AT_FDCWD, p, t); }
-E int lockf(int f, int cmd, off_t n) { return fcntl(f, F_GETFD) < 0 ? -1 : 0; }
+E int lockf(int f, int cmd, off_t n) {  // nobody else has a lock
+    if (fcntl(f, F_GETFD) < 0) return -1;
+    if (cmd < F_ULOCK || cmd > F_TEST) { errno = EINVAL; return -1; }
+    return 0;
+}
 E int lockf64(int f, int cmd, off64_t n) { return lockf(f, cmd, n); }
 E int scandirat(int d, const char* p, struct dirent*** l, int (*flt)(const struct dirent*), int (*cmp)(const struct dirent**, const struct dirent**)) {
     int fd = openat(d, p, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -201,57 +249,250 @@ E int scandirat(int d, const char* p, struct dirent*** l, int (*flt)(const struc
     *l = v;
     return n;
 }
-typedef struct { size_t pathc, matchc, offs; int flags; char** pathv; void* pad[6]; } gl;
+E int scandirat64(int d, const char* p, struct dirent*** l, int (*flt)(const struct dirent*), int (*cmp)(const struct dirent**, const struct dirent**)) { return scandirat(d, p, l, flt, cmp); }
+E int tcgetwinsize(int f, struct winsize* w) { return ioctl(f, TIOCGWINSZ, w); }
+E int tcsetwinsize(int f, const struct winsize* w) { return ioctl(f, TIOCSWINSZ, w); }
+E char* ctermid(char* s) { return s ? strcpy(s, "/dev/tty") : "/dev/tty"; }
+typedef struct { size_t pathc, matchc, offs; int flags; char** pathv; int (*err)(const char*, int); void* pad[5]; } gl;
+enum { APPEND = 1, DOOFFS = 2, ERR = 4, MARK = 8, NOCHECK = 16, NOSORT = 32, BRACE = 128, MAGCHAR = 256, NOMAGIC = 512, NOESCAPE = 0x2000 };
 static int bystr(const void* a, const void* b) { return strcmp(*(char* const*)a, *(char* const*)b); }
-static void gadd(gl* g, const char* s) {
+static void gadd(gl* g, const char* s, const char* end) {
     g->pathv = realloc(g->pathv, (g->offs + g->pathc + 2) * sizeof(char*));
-    g->pathv[g->offs + g->pathc++] = strdup(s), g->pathv[g->offs + g->pathc] = 0;
+    char* p = malloc(strlen(s) + strlen(end) + 1);
+    g->pathv[g->offs + g->pathc++] = strcat(strcpy(p, s), end), g->pathv[g->offs + g->pathc] = 0;
 }
-static void gwalk(gl* g, char* base, size_t n, const char* p) {
+// gfound adds the path if it is there.
+static void gfound(gl* g, const char* p) {
+    struct stat s;
+    if (lstat(p, &s)) return;
+    size_t n = strlen(p);
+    int dir = g->flags & MARK && n && p[n - 1] != '/' && !stat(p, &s) && S_ISDIR(s.st_mode);
+    gadd(g, p, dir ? "/" : "");
+}
+// gmatch is without what fnmatch has besides: classes of characters.
+static int gmatch(const char* p, const char* s, int escapes) {
+    for (; *p; p++) {
+        if (*p == '*') {
+            while (p[1] == '*') p++;
+            for (;; s++) { if (gmatch(p + 1, s, escapes)) return 1; if (!*s) return 0; }
+        }
+        if (!*s) return 0;
+        const char* end = *p == '[' ? strchr(p + 2 + (p[1] == '!'), ']') : 0;
+        if (end) {
+            int not = p[1] == '!', in = 0;
+            for (p += 1 + not; p < end; p++) {
+                if (p[1] == '-' && p + 2 < end) { in |= *s >= *p && *s <= p[2]; p += 2; }
+                else in |= *s == *p;
+            }
+            if (in == not) return 0;
+        } else {
+            if (*p == '\\' && escapes && p[1]) p++;
+            else if (*p == '?') { s++; continue; }
+            if (*p != *s) return 0;
+        }
+        s++;
+    }
+    return !*s;
+}
+// magical reports whether one of the n bytes at p is a wildcard.
+static int magical(const char* p, size_t n, int escapes) {
+    for (size_t i = 0; i < n; i++) {
+        if (p[i] == '\\' && escapes) i++;
+        else if (p[i] == '*' || p[i] == '?' || (p[i] == '[' && memchr(p + i + 1, ']', n - i - 1))) return 1;
+    }
+    return 0;
+}
+// gwalk matches the rest p of a pattern below the n bytes of base. It returns 0, or -2 to give up.
+static int gwalk(gl* g, char* base, size_t n, const char* p) {
     while (*p == '/') base[n++] = *p++;
     base[n] = 0;
-    if (!*p) { struct stat s; if (!lstat(n ? base : ".", &s)) gadd(g, base); return; }
+    if (!*p) { if (n) gfound(g, base); return 0; }
     size_t k = strcspn(p, "/");
-    char part[256];
-    if (k > 255 || n + 256 >= PATH_MAX) return;
+    char part[256], plain[256];
+    if (k > 255 || n + 256 >= PATH_MAX) return 0;
     memcpy(part, p, k), part[k] = 0;
-    if (!strpbrk(part, "*?[")) {
-        memcpy(base + n, part, k + 1);
+    int escapes = !(g->flags & NOESCAPE);
+    size_t m = 0;
+    for (size_t i = 0; i < k; i++) {
+        if (part[i] == '\\' && escapes && i + 1 < k) i++;
+        plain[m++] = part[i];
+    }
+    plain[m] = 0;
+    if (!magical(part, k, escapes)) {
+        memcpy(base + n, plain, m + 1);
+        if (!p[k]) { gfound(g, base); return 0; }
         struct stat s;
-        if (!lstat(base, &s)) p[k] ? gwalk(g, base, n + k, p + k) : gadd(g, base);
-        return;
+        return lstat(base, &s) ? 0 : gwalk(g, base, n + m, p + k);
     }
     DIR* d = opendir(n ? base : ".");
-    for (struct dirent* e; d && (e = readdir(d));)
-        if (!fnmatch(part, e->d_name, FNM_PERIOD)) {
-            size_t m = strlen(e->d_name);
-            memcpy(base + n, e->d_name, m + 1);
-            p[k] ? gwalk(g, base, n + m, p + k) : gadd(g, base);
+    if (!d && (errno == ENOENT || errno == ENOTDIR)) return 0;
+    if (!d) return (g->err && g->err(n ? base : ".", errno)) || g->flags & ERR ? -2 : 0;
+    int r = 0;
+    for (struct dirent* e; !r && (e = readdir(d));)
+        if ((e->d_name[0] != '.' || part[0] == '.') && gmatch(part, e->d_name, escapes)) {
+            memcpy(base + n, e->d_name, (m = strlen(e->d_name)) + 1);
+            if (p[k]) r = gwalk(g, base, n + m, p + k); else gfound(g, base);
         }
-    if (d) closedir(d);
+    closedir(d);
+    return r;
+}
+static int gone(gl* g, const char* p) {  // one pattern, without braces
+    char base[PATH_MAX + 256];
+    size_t old = g->pathc;
+    if (magical(p, strlen(p), !(g->flags & NOESCAPE))) g->flags |= MAGCHAR;
+    int r = gwalk(g, base, 0, p);
+    if (r) return r;
+    if (g->pathc > old) { if (!(g->flags & NOSORT)) qsort(g->pathv + g->offs + old, g->pathc - old, sizeof(char*), bystr); }
+    else return -3;
+    return 0;
+}
+static int gbraces(gl* g, const char* p) {
+    const char* open = p;
+    for (; *open && *open != '{'; open++) if (*open == '\\' && open[1] && !(g->flags & NOESCAPE)) open++;
+    const char *end = 0, *q = open;
+    for (int depth = 0, set = 0; *q; q++) {
+        if (*q == '[') set = 1;
+        else if (*q == ']') set = 0;
+        else if (set) continue;
+        else if (*q == '{') depth++;
+        else if (*q == '}' && --depth == 0) { end = q; break; }
+    }
+    if (!*open || !end || !strcmp(p, "{}")) return gone(g, p);
+    int found = 0, r = 0, depth = 0;
+    for (const char *from = open + 1, *c = from; c <= end; c++) {
+        if (*c == '{') depth++;
+        if (*c == '}' && c != end) depth--;
+        if (c != end && (*c != ',' || depth)) continue;
+        char one[PATH_MAX];
+        if (snprintf(one, sizeof one, "%.*s%.*s%s", (int)(open - p), p, (int)(c - from), from, end + 1) < (int)sizeof one) {
+            r = gbraces(g, one);
+            if (r == -2) return r;
+            found |= r == 0;
+        }
+        from = c + 1;
+    }
+    return found ? 0 : -3;
 }
 E int glob(const char* p, int fl, int (*err)(const char*, int), gl* g) {
-    enum { APPEND = 1, DOOFFS = 2, MARK = 8, NOCHECK = 16, NOSORT = 32 };
-    char base[PATH_MAX + 256];
     if (!(fl & APPEND)) g->pathc = 0, g->pathv = 0;
     if (!(fl & DOOFFS)) g->offs = 0;
+    g->flags = fl & ~MAGCHAR, g->err = err;
     size_t old = g->pathc;
-    gwalk(g, base, 0, p);
-    if ((g->matchc = g->pathc - old) == 0) {
-        if (!(fl & NOCHECK)) return -3;
-        gadd(g, p);
-    } else if (!(fl & NOSORT)) qsort(g->pathv + g->offs + old, g->matchc, sizeof(char*), bystr);
-    for (size_t i = 0; i < g->offs; i++) g->pathv[i] = 0;
-    return 0;
+    int r = fl & BRACE ? gbraces(g, p) : gone(g, p);
+    g->matchc = g->pathc - old;
+    if (r == -3 && (fl & NOCHECK || (fl & NOMAGIC && !(g->flags & MAGCHAR)))) gadd(g, p, ""), r = 0;
+    if (g->pathv) for (size_t i = 0; i < g->offs; i++) g->pathv[i] = 0;
+    return r;
 }
 E void globfree(gl* g) { for (size_t i = 0; i < g->pathc; i++) free(g->pathv[g->offs + i]); free(g->pathv); g->pathv = 0, g->pathc = 0; }
 
 // ---- process and system ----
+static int copy_group(struct group* found, struct group* g, char* b, size_t n, struct group** out) {
+    *out = 0;
+    if (!found) return errno ? errno : ENOENT;
+    size_t k = strlen(found->gr_name) + 1, at = -(uintptr_t)b & (sizeof(char*) - 1);
+    if (n < at + 2 * sizeof(char*) + k) return ERANGE;
+    char** members = (char**)(b + at);
+    *g = *found;
+    g->gr_name = memcpy(members + 2, found->gr_name, k);
+    g->gr_mem = members, members[0] = g->gr_name, members[1] = 0;
+    *out = g;
+    return 0;
+}
+E int getgrgid_r(gid_t id, struct group* g, char* b, size_t n, struct group** out) { errno = 0; return copy_group(getgrgid(id), g, b, n, out); }
+E int getgrnam_r(const char* name, struct group* g, char* b, size_t n, struct group** out) { errno = 0; return copy_group(getgrnam(name), g, b, n, out); }
+E char** backtrace_symbols(void* const* at, size_t n) {
+    char** out = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        size_t used = n * sizeof(char*);
+        for (size_t i = 0; i < n; i++) {
+            Dl_info d;
+            char line[1024];
+            if (dladdr(at[i], &d) && d.dli_sname) snprintf(line, sizeof line, "%s(%s+%p) [%p]", d.dli_fname, d.dli_sname, (void*)((char*)at[i] - (char*)d.dli_saddr), at[i]);
+            else if (dladdr(at[i], &d)) snprintf(line, sizeof line, "%s(+%p) [%p]", d.dli_fname, (void*)((char*)at[i] - (char*)d.dli_fbase), at[i]);
+            else snprintf(line, sizeof line, "[%p]", at[i]);
+            if (pass) out[i] = strcpy((char*)out + used, line);
+            used += strlen(line) + 1;
+        }
+        if (!pass && !(out = malloc(used))) return 0;
+    }
+    return out;
+}
+E void backtrace_symbols_fd(void* const* at, size_t n, int f) {
+    char** v = backtrace_symbols(at, n);
+    for (size_t i = 0; v && i < n; i++) dprintf(f, "%s\n", v[i]);
+    free(v);
+}
+// Nothing collects them here.
+E void* android_crash_detail_register(const void* n, size_t ns, const void* d, size_t ds) { return malloc(1); }
+E void android_crash_detail_unregister(void* d) { free(d); }
+E void android_crash_detail_replace_name(void* d, const void* n, size_t ns) {}
+E void android_crash_detail_replace_data(void* d, const void* v, size_t n) {}
+
+// Starting a program fails, as fork does. What was asked is kept.
+struct spawn { short flags; pid_t group; struct sched_param param; int policy; uint64_t mask, def; };
+E int posix_spawnattr_init(struct spawn** a) { return (*a = calloc(1, sizeof **a)) ? 0 : ENOMEM; }
+E int posix_spawnattr_destroy(struct spawn** a) { free(*a); *a = 0; return 0; }
+#define ATTRIBUTE(name, type, field) \
+    E int posix_spawnattr_set##name(struct spawn** a, type v) { (*a)->field = v; return 0; } \
+    E int posix_spawnattr_get##name(struct spawn* const* a, type* v) { *v = (*a)->field; return 0; }
+E int posix_spawnattr_setflags(struct spawn** a, short v) { if (v & ~0xff) return EINVAL; (*a)->flags = v; return 0; }
+E int posix_spawnattr_getflags(struct spawn* const* a, short* v) { *v = (*a)->flags; return 0; }
+ATTRIBUTE(pgroup, pid_t, group)
+ATTRIBUTE(schedpolicy, int, policy)
+E int posix_spawnattr_setschedparam(struct spawn** a, const struct sched_param* v) { (*a)->param = *v; return 0; }
+E int posix_spawnattr_getschedparam(struct spawn* const* a, struct sched_param* v) { *v = (*a)->param; return 0; }
+#define SIGNALS(name, field) \
+    E int posix_spawnattr_set##name##64(struct spawn** a, const uint64_t* v) { (*a)->field = *v; return 0; } \
+    E int posix_spawnattr_get##name##64(struct spawn* const* a, uint64_t* v) { *v = (*a)->field; return 0; } \
+    E int posix_spawnattr_set##name(struct spawn** a, const sigset_t* v) { (*a)->field = 0; memcpy(&(*a)->field, v, sizeof *v); return 0; } \
+    E int posix_spawnattr_get##name(struct spawn* const* a, sigset_t* v) { memcpy(v, &(*a)->field, sizeof *v); return 0; }
+SIGNALS(sigmask, mask)
+SIGNALS(sigdefault, def)
+E int posix_spawn_file_actions_init(void** a) { return (*a = calloc(1, 1)) ? 0 : ENOMEM; }
+E int posix_spawn_file_actions_destroy(void** a) { free(*a); *a = 0; return 0; }
+E int posix_spawn_file_actions_addopen(void** a, int f, const char* p, int fl, mode_t m) { return f < 0 ? EBADF : 0; }
+E int posix_spawn_file_actions_addclose(void** a, int f) { return f < 0 ? EBADF : 0; }
+E int posix_spawn_file_actions_adddup2(void** a, int f, int to) { return f < 0 || to < 0 ? EBADF : 0; }
+E int posix_spawn_file_actions_addchdir_np(void** a, const char* p) { return 0; }
+E int posix_spawn_file_actions_addfchdir_np(void** a, int f) { return f < 0 ? EBADF : 0; }
+E int posix_spawn(pid_t* pid, const char* p, void* const* fa, struct spawn* const* a, char* const* argv, char* const* env) { int was = errno, e = fork() < 0 ? errno : ENOSYS; errno = was; return e; }
+E int posix_spawnp(pid_t* pid, const char* p, void* const* fa, struct spawn* const* a, char* const* argv, char* const* env) { return posix_spawn(pid, p, fa, a, argv, env); }
+
+// System V's messages, semaphores and shared memory: Android's kernels do not have them.
+#define NOTHERE(type, name, params) E type name params { errno = ENOSYS; return (type)-1; }
+NOTHERE(int, msgctl, (int i, int c, void* b))
+NOTHERE(int, msgget, (key_t k, int f))
+NOTHERE(ssize_t, msgrcv, (int i, void* p, size_t n, long t, int f))
+NOTHERE(int, msgsnd, (int i, const void* p, size_t n, int f))
+NOTHERE(int, semctl, (int i, int n, int c, ...))
+NOTHERE(int, semget, (key_t k, int n, int f))
+NOTHERE(int, semop, (int i, void* s, size_t n))
+NOTHERE(int, semtimedop, (int i, void* s, size_t n, const struct timespec* t))
+NOTHERE(void*, shmat, (int i, const void* p, int f))
+NOTHERE(int, shmctl, (int i, int c, void* b))
+NOTHERE(int, shmdt, (const void* p))
+NOTHERE(int, shmget, (key_t k, size_t n, int f))
+
+// Catalogs of messages, and the databases of networks and protocols: there are none.
+E void* catopen(const char* n, int f) { errno = ENOENT; return (void*)-1; }
+E char* catgets(void* c, int s, int m, const char* d) { errno = EBADF; return (char*)d; }
+E int catclose(void* c) { errno = EBADF; return -1; }
+#define EMPTY(name) E void* get##name(void) { return 0; } E void set##name(int stay) {} E void end##name(void) {}
+EMPTY(hostent)
+EMPTY(netent)
+EMPTY(protoent)
 E ssize_t getrandom(void* p, size_t n, unsigned f) { return syscall(NR(278, 384), p, n, f); }
 E int getentropy(void* p, size_t n) { if (n > 256) { errno = EIO; return -1; } return getrandom(p, n, 0) == (ssize_t)n ? 0 : -1; }
 E int getloadavg(double* v, int n) { for (int i = 0; i < n && i < 3; i++) v[i] = 0; return n < 3 ? n : 3; }
-E int getdomainname(char* p, size_t n) { if (n < 7) { errno = EINVAL; return -1; } strcpy(p, "(none)"); return 0; }
-E int getlogin_r(char* p, size_t n) { struct passwd* w = getpwuid(getuid()); if (!w) return ENOENT; return strlcpy(p, w->pw_name, n) >= n ? ERANGE : 0; }
+E int getdomainname(char* p, size_t n) {
+    struct utsname u;
+    if (uname(&u)) return -1;
+    if (strlen(u.domainname) + 1 > n) { errno = EINVAL; return -1; }
+    strcpy(p, u.domainname);
+    return 0;
+}
+E int getlogin_r(char* p, size_t n) { struct passwd* w = getpwuid(getuid()); if (!w) return ENOENT; if (strlen(w->pw_name) >= n) return ERANGE; strcpy(p, w->pw_name); return 0; }
 E int x_android_get_device_api_level(void) ALIAS(android_get_device_api_level);
 E int x_android_get_device_api_level(void) { char v[PROP_VALUE_MAX] = ""; __system_property_get("ro.build.version.sdk", v); int n = atoi(v); return n > 0 ? n : -1; }
 E void __system_property_read_callback(const prop_info* p, void (*f)(void*, const char*, const char*, uint32_t), void* c) {
@@ -266,28 +507,48 @@ E int backtrace(void** v, int n) { int k = 0; for (void** f = __builtin_frame_ad
 E int timespec_get(struct timespec* t, int b) { return b >= 1 && b <= 4 && !clock_gettime(b - 1, t) ? b : 0; }
 E int timespec_getres(struct timespec* t, int b) { return b >= 1 && b <= 4 && !clock_getres(b - 1, t) ? b : 0; }
 
-// ---- signals (sigset_t is already 64 bits wide on arm64) ----
-E int sigaction64(int s, const struct sigaction* a, struct sigaction* o) { return sigaction(s, a, o); }
-E int sigaddset64(sigset_t* s, int n) { return sigaddset(s, n); }
-E int sigdelset64(sigset_t* s, int n) { return sigdelset(s, n); }
-E int sigemptyset64(sigset_t* s) { return sigemptyset(s); }
-E int sigfillset64(sigset_t* s) { return sigfillset(s); }
-E int sigismember64(const sigset_t* s, int n) { return sigismember(s, n); }
-E int sigpending64(sigset_t* s) { return sigpending(s); }
-E int sigprocmask64(int h, const sigset_t* s, sigset_t* o) { return sigprocmask(h, s, o); }
-E int pthread_sigmask64(int h, const sigset_t* s, sigset_t* o) { return pthread_sigmask(h, s, o); }
-E int sigsuspend64(const sigset_t* s) { return sigsuspend(s); }
-E int sigwait64(const sigset_t* s, int* n) { return sigwait(s, n); }
-E int sigtimedwait64(const sigset_t* s, siginfo_t* i, const struct timespec* t) { return sigtimedwait(s, i, t); }
-E int sigwaitinfo64(const sigset_t* s, siginfo_t* i) { return sigwaitinfo(s, i); }
-static int change(int how, int n) { sigset_t s; sigemptyset(&s); return sigaddset(&s, n) ? -1 : sigprocmask(how, &s, 0); }
+// ---- signals. In 32 bits this version's sigset_t has only the first 32 of them. ----
+typedef uint64_t set64;
+E int sigemptyset64(set64* s) { if (!s) { errno = EINVAL; return -1; } *s = 0; return 0; }
+E int sigfillset64(set64* s) { if (!s) { errno = EINVAL; return -1; } *s = ~0ULL; return 0; }
+static int bit64(const set64* s, int n) { if (s && n >= 1 && n <= 64) return 1; errno = EINVAL; return 0; }
+E int sigaddset64(set64* s, int n) { if (!bit64(s, n)) return -1; *s |= 1ULL << (n - 1); return 0; }
+E int sigdelset64(set64* s, int n) { if (!bit64(s, n)) return -1; *s &= ~(1ULL << (n - 1)); return 0; }
+E int sigismember64(const set64* s, int n) { return bit64(s, n) ? *s >> (n - 1) & 1 : -1; }
+E int x_sigaction64(int s, const void* a, void* o) ALIAS(sigaction64);
+E int x_sigaction64(int s, const void* a, void* o) {
+#ifdef __arm__
+    return syscall(__NR_rt_sigaction, s, a, o, 8L);  // the structure is the kernel's
+#else
+    return sigaction(s, a, o);
+#endif
+}
+E int sigpending64(set64* s) { return syscall(__NR_rt_sigpending, s, 8L); }
+E int sigprocmask64(int h, const set64* s, set64* o) { return syscall(__NR_rt_sigprocmask, (long)h, s, o, 8L); }
+E int pthread_sigmask64(int h, const set64* s, set64* o) { int was = errno, e = sigprocmask64(h, s, o) ? errno : 0; errno = was; return e; }
+E int sigsuspend64(const set64* s) { return syscall(__NR_rt_sigsuspend, s, 8L); }
+E int sigtimedwait64(const set64* s, siginfo_t* i, const struct timespec* t) { return syscall(__NR_rt_sigtimedwait, s, i, t, 8L); }
+E int sigwaitinfo64(const set64* s, siginfo_t* i) { return sigtimedwait64(s, i, 0); }
+E int sigwait64(const set64* s, int* n) {
+    int r;
+    while ((r = sigwaitinfo64(s, 0)) < 0 && errno == EINTR) {}
+    if (r < 0) return errno;
+    *n = r;
+    return 0;
+}
+static int change(int how, int n) { set64 s = 0; return sigaddset64(&s, n) ? -1 : sigprocmask64(how, &s, 0); }
 E int sighold(int n) { return change(SIG_BLOCK, n); }
 E int sigrelse(int n) { return change(SIG_UNBLOCK, n); }
 E int sigignore(int n) { return signal(n, SIG_IGN) == SIG_ERR ? -1 : 0; }
-E int sigpause(int n) { sigset_t s; sigprocmask(0, 0, &s), sigdelset(&s, n); return sigsuspend(&s); }
-E int epoll_pwait64(int e, struct epoll_event* v, int n, int t, const sigset_t* s) { return epoll_pwait(e, v, n, t, s); }
-E int ppoll64(struct pollfd* f, nfds_t n, const struct timespec* t, const sigset_t* s) { return ppoll(f, n, t, s); }
-E int pselect64(int n, fd_set* r, fd_set* w, fd_set* e, const struct timespec* t, const sigset_t* s) { return pselect(n, r, w, e, t, s); }
+E int sigpause(int n) { set64 s; return sigprocmask64(0, 0, &s) || sigdelset64(&s, n) ? -1 : sigsuspend64(&s); }
+E int epoll_pwait64(int e, struct epoll_event* v, int n, int t, const set64* s) { return syscall(__NR_epoll_pwait, e, v, n, t, s, 8L); }
+E int ppoll64(struct pollfd* f, nfds_t n, const struct timespec* t, const set64* s) { struct timespec c; if (t) c = *t; return syscall(__NR_ppoll, f, n, t ? &c : 0, s, 8L); }
+E int pselect64(int n, fd_set* r, fd_set* w, fd_set* e, const struct timespec* t, const set64* s) {
+    struct timespec c;
+    if (t) c = *t;
+    struct { const set64* s; size_t n; } six = {s, 8};
+    return syscall(__NR_pselect6, n, r, w, e, t ? &c : 0, &six);
+}
 
 E int pthread_sigqueue(pthread_t t, int n, const union sigval v) {
     siginfo_t i;
@@ -295,8 +556,16 @@ E int pthread_sigqueue(pthread_t t, int n, const union sigval v) {
     i.si_signo = n, i.si_code = SI_QUEUE, i.si_pid = getpid(), i.si_uid = getuid(), i.si_value = v;
     return syscall(__NR_rt_tgsigqueueinfo, getpid(), pthread_gettid_np(t), n, &i) ? errno : 0;
 }
-E int signalfd64(int f, const sigset_t* s, int fl) { return syscall(__NR_signalfd4, f, s, 8L, fl); }
-E void (*sigset(int n, void (*h)(int)))(int) { return signal(n, h); }
+E int signalfd64(int f, const set64* s, int fl) { return syscall(__NR_signalfd4, f, s, 8L, fl); }
+E void (*sigset(int n, void (*h)(int)))(int) {
+    void (*const hold)(int) = (void (*)(int))2;  // SIG_HOLD
+    set64 s = 0, was;
+    struct sigaction old;
+    if (sigaddset64(&s, n) || sigaction(n, 0, &old)) return SIG_ERR;
+    if (h != hold && signal(n, h) == SIG_ERR) return SIG_ERR;
+    if (sigprocmask64(h == hold ? SIG_BLOCK : SIG_UNBLOCK, &s, &was)) return SIG_ERR;
+    return sigismember64(&was, n) ? hold : old.sa_handler;
+}
 
 // ---- threads ----
 static int until(clockid_t clock, const struct timespec* abs, struct timespec* real) {  // the same moment on CLOCK_REALTIME
@@ -314,6 +583,7 @@ E int pthread_mutex_timedlock_monotonic_np(pthread_mutex_t* m, const struct time
 E int pthread_cond_clockwait(pthread_cond_t* v, pthread_mutex_t* m, clockid_t c, const struct timespec* t) {
     struct timespec now, d;
     if (c != CLOCK_REALTIME && c != CLOCK_MONOTONIC) return EINVAL;
+    if (t->tv_nsec < 0 || t->tv_nsec >= 1000000000) return EINVAL;
     clock_gettime(c, &now);
     long long n = (t->tv_sec - now.tv_sec) * 1000000000LL + t->tv_nsec - now.tv_nsec;
     if (n < 0) n = 0;
@@ -326,11 +596,13 @@ E int pthread_cond_clockwait(pthread_cond_t* v, pthread_mutex_t* m, clockid_t c,
     return pthread_cond_timedwait(v, m, &now);
 }
 E int pthread_cond_timedwait_monotonic_np(pthread_cond_t* v, pthread_mutex_t* m, const struct timespec* t) { return pthread_cond_clockwait(v, m, CLOCK_MONOTONIC, t); }
-E int pthread_rwlock_clockrdlock(pthread_rwlock_t* l, clockid_t c, const struct timespec* t) { struct timespec r; int e = until(c, t, &r); return e ? e : pthread_rwlock_timedrdlock(l, &r); }
-E int pthread_rwlock_clockwrlock(pthread_rwlock_t* l, clockid_t c, const struct timespec* t) { struct timespec r; int e = until(c, t, &r); return e ? e : pthread_rwlock_timedwrlock(l, &r); }
+// What is free is taken before the time is looked at, but not before the clock is.
+static int noclock(clockid_t c) { return c != CLOCK_REALTIME && c != CLOCK_MONOTONIC; }
+E int pthread_rwlock_clockrdlock(pthread_rwlock_t* l, clockid_t c, const struct timespec* t) { struct timespec r; if (noclock(c)) return EINVAL; if (!pthread_rwlock_tryrdlock(l)) return 0; int e = until(c, t, &r); return e ? e : pthread_rwlock_timedrdlock(l, &r); }
+E int pthread_rwlock_clockwrlock(pthread_rwlock_t* l, clockid_t c, const struct timespec* t) { struct timespec r; if (noclock(c)) return EINVAL; if (!pthread_rwlock_trywrlock(l)) return 0; int e = until(c, t, &r); return e ? e : pthread_rwlock_timedwrlock(l, &r); }
 E int pthread_rwlock_timedrdlock_monotonic_np(pthread_rwlock_t* l, const struct timespec* t) { return pthread_rwlock_clockrdlock(l, CLOCK_MONOTONIC, t); }
 E int pthread_rwlock_timedwrlock_monotonic_np(pthread_rwlock_t* l, const struct timespec* t) { return pthread_rwlock_clockwrlock(l, CLOCK_MONOTONIC, t); }
-E int sem_clockwait(sem_t* s, clockid_t c, const struct timespec* t) { struct timespec r; int e = until(c, t, &r); if (e) { errno = e; return -1; } return sem_timedwait(s, &r); }
+E int sem_clockwait(sem_t* s, clockid_t c, const struct timespec* t) { struct timespec r; if (noclock(c)) return EINVAL; if (!sem_trywait(s)) return 0; int e = until(c, t, &r); if (e) { errno = e; return -1; } return sem_timedwait(s, &r); }
 E int sem_timedwait_monotonic_np(sem_t* s, const struct timespec* t) { return sem_clockwait(s, CLOCK_MONOTONIC, t); }
 E int pthread_getname_np(pthread_t t, char* p, size_t n) {
     if (n < 16) return ERANGE;
@@ -346,11 +618,12 @@ E int pthread_getname_np(pthread_t t, char* p, size_t n) {
     p[k] = 0;
     return 0;
 }
-E int pthread_setschedprio(pthread_t t, int p) { return p ? EPERM : 0; }
-E int pthread_attr_setinheritsched(pthread_attr_t* a, int v) { return v == 1 || v == 2 ? 0 : EINVAL; }
-E int pthread_attr_getinheritsched(const pthread_attr_t* a, int* v) { *v = 1; return 0; }
-E int pthread_mutexattr_setprotocol(pthread_mutexattr_t* a, int v) { return v == 0 || v == 1 ? 0 : EINVAL; }
-E int pthread_mutexattr_getprotocol(const pthread_mutexattr_t* a, int* v) { *v = 0; return 0; }
+E int pthread_setschedprio(pthread_t t, int p) { return p ? EINVAL : 0; }
+// Kept where this version's libc does not look: nothing comes of them.
+E int pthread_attr_setinheritsched(pthread_attr_t* a, int v) { if (v != 0 && v != 1) return EINVAL; *(uint32_t*)a = (*(uint32_t*)a & ~8u) | (v ? 0 : 8); return 0; }
+E int pthread_attr_getinheritsched(const pthread_attr_t* a, int* v) { *v = !(*(const uint32_t*)a & 8); return 0; }
+E int pthread_mutexattr_setprotocol(pthread_mutexattr_t* a, int v) { if (v != 0 && v != 1) return EINVAL; *a = (*a & ~0x20L) | v << 5; return 0; }
+E int pthread_mutexattr_getprotocol(const pthread_mutexattr_t* a, int* v) { *v = *a >> 5 & 1; return 0; }
 
 typedef struct { int v; int pad; } spin;  // pthread_spinlock_t is a long
 E int pthread_spin_init(spin* s, int sh) { s->v = 0; return 0; }
@@ -363,7 +636,7 @@ typedef struct { int* shared; unsigned need, have, round, pad; } barrier;  // pt
 static long futex(void* a, int op, int v) { return syscall(__NR_futex, a, op, v, 0, 0, 0); }
 E int pthread_barrierattr_init(int* a) { *a = 0; return 0; }
 E int pthread_barrierattr_destroy(int* a) { return 0; }
-E int pthread_barrierattr_setpshared(int* a, int v) { *a = v; return 0; }
+E int pthread_barrierattr_setpshared(int* a, int v) { *a = v == 1; return 0; }
 E int pthread_barrierattr_getpshared(const int* a, int* v) { *v = *a; return 0; }
 E int pthread_barrier_init(barrier* b, const int* a, unsigned n) { if (!n) return EINVAL; memset(b, 0, 32), b->need = n; return 0; }
 E int pthread_barrier_destroy(barrier* b) { return b->have ? EBUSY : 0; }
@@ -388,8 +661,11 @@ E int cnd_broadcast(pthread_cond_t* c) { return thrd(pthread_cond_broadcast(c));
 E int cnd_wait(pthread_cond_t* c, pthread_mutex_t* m) { return thrd(pthread_cond_wait(c, m)); }
 E int cnd_timedwait(pthread_cond_t* c, pthread_mutex_t* m, const struct timespec* t) { return thrd(pthread_cond_timedwait(c, m, t)); }
 E int mtx_init(pthread_mutex_t* m, int type) {
+    enum { PLAIN = 1, RECURSIVE = 2, TIMED = 4 };
+    int kind = type & ~RECURSIVE;
+    if (kind != PLAIN && kind != TIMED) return 2;
     pthread_mutexattr_t a;
-    pthread_mutexattr_init(&a), pthread_mutexattr_settype(&a, type & 1 ? PTHREAD_MUTEX_RECURSIVE : PTHREAD_MUTEX_NORMAL);
+    pthread_mutexattr_init(&a), pthread_mutexattr_settype(&a, type & RECURSIVE ? PTHREAD_MUTEX_RECURSIVE : PTHREAD_MUTEX_NORMAL);
     return thrd(pthread_mutex_init(m, &a));
 }
 E void mtx_destroy(pthread_mutex_t* m) { pthread_mutex_destroy(m); }
@@ -417,83 +693,96 @@ static uint64_t tags[1024];
 E uint64_t android_fdsan_create_owner_tag(int type, uint64_t v) { return v ? (uint64_t)type << 56 | (v & 0xffffffffffffff) : 0; }
 E uint64_t android_fdsan_get_owner_tag(int f) { return f >= 0 && f < 1024 ? tags[f] : 0; }
 E uint64_t android_fdsan_get_tag_value(uint64_t t) { return t << 8 >> 8; }
-E const char* android_fdsan_get_tag_type(uint64_t t) { return t >> 56 == 3 ? "unique_fd" : "native object of unknown type"; }
+E const char* android_fdsan_get_tag_type(uint64_t t) {
+    static const char* const n[] = {"native object of unknown type", "FILE*", "DIR*", "unique_fd", "sqlite", "FileInputStream", "FileOutputStream", "RandomAccessFile", "ParcelFileDescriptor",
+        "ART FdFile", "DatagramSocketImpl", "SocketImpl", "ZipArchive"};
+    unsigned k = t >> 56;
+    return k < sizeof n / sizeof *n ? n[k] : k == 255 && t >> 48 != 0xffff ? "Java object of unknown type" : n[0];
+}
 E void android_fdsan_exchange_owner_tag(int f, uint64_t was, uint64_t now) { if (f >= 0 && f < 1024) tags[f] = now; }
 E int android_fdsan_close_with_tag(int f, uint64_t t) { if (f >= 0 && f < 1024) tags[f] = 0; return close(f); }
 E int android_fdsan_get_error_level(void) { return 0; }
 E int android_fdsan_set_error_level(int v) { return 0; }
 
 // ---- network interfaces: only loopback, as there is no network ----
-extern const struct in6_addr E x_in6addr_any ALIAS(in6addr_any);
+extern const struct in6_addr x_in6addr_any ALIAS(in6addr_any);
 E const struct in6_addr x_in6addr_any = {{{0}}};
-extern const struct in6_addr E x_in6addr_loopback ALIAS(in6addr_loopback);
+extern const struct in6_addr x_in6addr_loopback ALIAS(in6addr_loopback);
 E const struct in6_addr x_in6addr_loopback = {{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}}};
 struct ifaddrs { struct ifaddrs* next; char* name; unsigned flags; struct sockaddr *addr, *mask, *broad; void* data; };
-struct lo { struct ifaddrs i; struct sockaddr_in a, m; };
-E int getifaddrs(struct ifaddrs** out) {
+struct lo { struct ifaddrs i; union { struct sockaddr_in v4; struct sockaddr_in6 v6; } a, m; };
+static struct lo* loopback(int family, struct ifaddrs* next) {
     struct lo* l = calloc(1, sizeof *l);
-    l->a.sin_family = l->m.sin_family = AF_INET, l->a.sin_addr.s_addr = htonl(0x7f000001), l->m.sin_addr.s_addr = htonl(0xff000000);
-    l->i.name = "lo", l->i.flags = 0x49;  // UP, LOOPBACK, RUNNING
+    l->i.next = next, l->i.name = "lo", l->i.flags = 0x49;  // UP, LOOPBACK, RUNNING
     l->i.addr = (struct sockaddr*)&l->a, l->i.mask = (struct sockaddr*)&l->m;
-    *out = &l->i;
-    return 0;
+    l->i.addr->sa_family = l->i.mask->sa_family = family;
+    if (family == AF_INET) l->a.v4.sin_addr.s_addr = htonl(0x7f000001), l->m.v4.sin_addr.s_addr = htonl(0xff000000);
+    else l->a.v6.sin6_addr.s6_addr[15] = 1, memset(&l->m.v6.sin6_addr, 0xff, 16);
+    return l;
 }
-E void freeifaddrs(struct ifaddrs* l) { free(l); }
+E int getifaddrs(struct ifaddrs** out) { *out = &loopback(AF_INET6, &loopback(AF_INET, 0)->i)->i; return 0; }
+E void freeifaddrs(struct ifaddrs* l) { while (l) { struct ifaddrs* next = l->next; free(l); l = next; } }
 struct nameindex { unsigned index; char* name; };
 E struct nameindex* if_nameindex(void) { struct nameindex* v = calloc(2, sizeof *v); v[0].index = 1, v[0].name = "lo"; return v; }
 E void if_freenameindex(struct nameindex* v) { free(v); }
 
-// ---- iconv between the Unicode encodings, ASCII and Latin-1 ----
-enum { U8, A7, L1, U16LE, U16BE, U32LE, U32BE, U16, U32 };
-static int charset(const char* s, int* flags) {
-    static const char* const n[] = {"utf8", "ascii", "iso88591", "utf16le", "utf16be", "utf32le", "utf32be", "utf16", "utf32", "wchart", "usascii", "latin1"};
-    static const char id[] = {U8, A7, L1, U16LE, U16BE, U32LE, U32BE, U16, U32, U32LE, A7, L1};
-    char k[32];
-    int j = 0;
-    for (; *s && *s != '/' && j < 31; s++) if (isalnum((unsigned char)*s)) k[j++] = tolower((unsigned char)*s);
-    k[j] = 0;
-    if (strstr(s, "IGNORE")) *flags |= 1;
-    if (strstr(s, "TRANSLIT")) *flags |= 2;
-    for (unsigned i = 0; i < sizeof id; i++) if (!strcmp(k, n[i])) return id[i];
+// ---- iconv between the Unicode encodings and ASCII, which is all that Android has ----
+enum { U8, A7, U16LE, U16BE, U32LE, U32BE };
+enum { STRICT, IGNORE, TRANSLIT };
+// Names are alike if only case and what is neither a letter nor a digit differ, and zeros
+// before a number; but nothing may come after the end.
+static int same_name(const char* s, const char* end, const char* name) {
+    for (; *name; s++) {
+        while (s < end && (!isalnum((unsigned char)*s) || (*s == '0' && s + 1 < end && isdigit((unsigned char)s[1])))) s++;
+        if (s == end || tolower((unsigned char)*s) != *name++) return 0;
+    }
+    return s == end;
+}
+static int charset(const char* s, int* mode) {
+    static const char* const n[] = {"utf8", "ascii", "usascii", "utf16le", "utf16be", "utf32le", "utf32be", "wchart"};
+    static const char id[] = {U8, A7, A7, U16LE, U16BE, U32LE, U32BE, U32LE};
+    const char* end = strstr(s, "//");
+    if (end) {
+        if (!mode) return -1;
+        if (!strcmp(end, "//IGNORE")) *mode = IGNORE;
+        else if (!strcmp(end, "//TRANSLIT")) *mode = TRANSLIT;
+        else return -1;
+    } else end = s + strlen(s);
+    for (unsigned i = 0; i < sizeof id; i++) if (same_name(s, end, n[i])) return id[i];
     return -1;
 }
-struct conv { int from, to, flags, begun, wrote; };
+struct conv { int from, to, mode; };
 E void* iconv_open(const char* to, const char* from) {
-    int fl = 0, dummy = 0, t = charset(to, &fl), f = charset(from, &dummy);
+    int mode = STRICT, f = charset(from, 0), t = charset(to, &mode);
     if (t < 0 || f < 0) { errno = EINVAL; return (void*)-1; }
-    struct conv* c = calloc(1, sizeof *c);
-    c->from = f, c->to = t, c->flags = fl;
+    struct conv* c = malloc(sizeof *c);
+    c->from = f, c->to = t, c->mode = mode;
     return c;
 }
-E int iconv_close(void* c) { free(c); return 0; }
-static int get(int cs, const unsigned char* p, size_t n, uint32_t* out) {  // bytes used, 0 incomplete, -1 invalid
-    uint32_t c, d;
+E int iconv_close(void* c) { if (c == (void*)-1) { errno = EBADF; return -1; } free(c); return 0; }
+static uint32_t in16(const unsigned char* p, int be) { return be ? p[0] << 8 | p[1] : p[1] << 8 | p[0]; }
+// get reads a character: how many bytes it takes; 0, not all of it is there; -1, it is none,
+// which the mode may let pass; -2, not even so.
+static int get(int cs, const unsigned char* p, size_t n, uint32_t* out) {
     switch (cs) {
     case A7: *out = *p; return *p < 128 ? 1 : -1;
-    case L1: *out = *p; return 1;
     case U16LE: case U16BE:
         if (n < 2) return 0;
-        c = cs == U16LE ? p[0] | p[1] << 8 : p[1] | p[0] << 8;
-        if (c >> 10 == 0x37) return -1;
-        if (c >> 10 == 0x36) {
-            if (n < 4) return 0;
-            d = cs == U16LE ? p[2] | p[3] << 8 : p[3] | p[2] << 8;
-            if (d >> 10 != 0x37) return -1;
-            *out = 0x10000 + ((c & 0x3ff) << 10) + (d & 0x3ff);
-            return 4;
-        }
-        *out = c;
-        return 2;
+        *out = in16(p, cs == U16BE);
+        if (*out >> 11 != 0x1b) return 2;
+        if (*out >= 0xdc00) return -2;
+        if (n < 4) return 0;
+        *out = 0x10000 + ((*out - 0xd800) << 10) + (in16(p + 2, cs == U16BE) - 0xdc00);  // whatever the second one is
+        return 4;
     case U32LE: case U32BE:
         if (n < 4) return 0;
-        c = cs == U32LE ? p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24 : p[3] | p[2] << 8 | p[1] << 16 | (uint32_t)p[0] << 24;
-        *out = c;
-        return c > 0x10ffff || c >> 11 == 0x1b ? -1 : 4;
+        *out = cs == U32LE ? in16(p, 0) | in16(p + 2, 0) << 16 : in16(p, 1) << 16 | in16(p + 2, 1);
+        return 4;
     }
     if (*p < 0x80) { *out = *p; return 1; }
-    int k = *p >= 0xf0 && *p < 0xf5 ? 4 : *p >= 0xe0 && *p < 0xf0 ? 3 : *p >= 0xc2 && *p < 0xe0 ? 2 : 0;
+    int k = *p >= 0xf0 && *p < 0xf8 ? 4 : *p >= 0xe0 && *p < 0xf0 ? 3 : *p >= 0xc0 && *p < 0xe0 ? 2 : 0;
     if (!k) return -1;
-    c = *p & (0x7f >> k);
+    uint32_t c = *p & (0x7f >> k);
     for (int i = 1; i < k; i++) { if ((size_t)i >= n) return 0; if (p[i] >> 6 != 2) return -1; c = c << 6 | (p[i] & 63); }
     *out = c;
     return c < (k == 3 ? 0x800u : k == 4 ? 0x10000u : 0x80u) || c > 0x10ffff || c >> 11 == 0x1b ? -1 : k;
@@ -501,11 +790,10 @@ static int get(int cs, const unsigned char* p, size_t n, uint32_t* out) {  // by
 static int put(int cs, uint32_t c, unsigned char* o) {  // bytes, -1 not representable
     switch (cs) {
     case A7: o[0] = c; return c < 128 ? 1 : -1;
-    case L1: o[0] = c; return c < 256 ? 1 : -1;
     case U16LE: case U16BE: {
         uint32_t u[2] = {c};
         int k = 1;
-        if (c > 0xffff) u[0] = 0xd800 | (c - 0x10000) >> 10, u[1] = 0xdc00 | (c & 0x3ff), k = 2;
+        if (c > 0xffff) c -= 0x10000, u[0] = (0xd800 | c >> 10) & 0xffff, u[1] = 0xdc00 | (c & 0x3ff), k = 2;
         for (int i = 0; i < k; i++) o[2 * i + (cs == U16BE)] = u[i], o[2 * i + (cs == U16LE)] = u[i] >> 8;
         return 2 * k;
     }
@@ -514,43 +802,33 @@ static int put(int cs, uint32_t c, unsigned char* o) {  // bytes, -1 not represe
     if (c < 0x80) { o[0] = c; return 1; }
     if (c < 0x800) { o[0] = 0xc0 | c >> 6, o[1] = 0x80 | (c & 63); return 2; }
     if (c < 0x10000) { o[0] = 0xe0 | c >> 12, o[1] = 0x80 | (c >> 6 & 63), o[2] = 0x80 | (c & 63); return 3; }
+    if (c > 0x1fffff) return -1;
     o[0] = 0xf0 | c >> 18, o[1] = 0x80 | (c >> 12 & 63), o[2] = 0x80 | (c >> 6 & 63), o[3] = 0x80 | (c & 63);
     return 4;
 }
 E size_t iconv(void* cv, char** in, size_t* inl, char** out, size_t* outl) {
     struct conv* c = cv;
-    size_t lossy = 0;
-    if (!in || !*in) { c->begun = c->wrote = 0; return 0; }
+    size_t replaced = 0;
+    int ignored = 0;
+    if (cv == (void*)-1) { errno = EBADF; return -1; }
+    if (!in) return 0;  // none of these has a state
     while (*inl) {
-        if (!c->begun) {  // a byte order mark decides between the two orders
-            unsigned char* p = (unsigned char*)*in;
-            c->begun = 1;
-            if (c->from == U16) {
-                int bom = *inl >= 2 ? p[0] << 8 | p[1] : 0;
-                c->from = bom == 0xfeff ? U16BE : U16LE;
-                if (bom == 0xfeff || bom == 0xfffe) { *in += 2, *inl -= 2; continue; }
-            } else if (c->from == U32) c->from = U32LE;
-        }
-        uint32_t u;
+        uint32_t u = 0;
         unsigned char o[8];
-        int n = get(c->from, (unsigned char*)*in, *inl, &u), k = 0, to = c->to == U16 ? U16LE : c->to == U32 ? U32LE : c->to;
+        int n = get(c->from, (unsigned char*)*in, *inl, &u), m = -1;
         if (n == 0) { errno = EINVAL; return -1; }
-        if (n < 0) {
-            if (c->flags & 1) { ++*in, --*inl, lossy++; continue; }
-            errno = EILSEQ;
-            return -1;
-        }
-        if (c->to != to && !c->wrote) k = put(to, 0xfeff, o);
-        int m = put(to, u, o + k);
+        if (n > 0) m = put(c->to, u, o);
         if (m < 0) {
-            if (c->flags & 1) { *in += n, *inl -= n, lossy++; continue; }
-            if (!(c->flags & 2)) { errno = EILSEQ; return -1; }
-            m = put(to, '?', o + k), lossy++;
+            if (n == -2 || c->mode == STRICT) { errno = EILSEQ; return -1; }
+            if (n < 0) n = 1;
+            if (c->mode == IGNORE) { *in += n, *inl -= n, ignored = 1; continue; }
+            m = put(c->to, '?', o), replaced++;
         }
-        if ((size_t)(k + m) > *outl) { errno = E2BIG; return -1; }
-        memcpy(*out, o, k + m), *out += k + m, *outl -= k + m, *in += n, *inl -= n, c->wrote = 1;
+        if ((size_t)m > *outl) { errno = E2BIG; return -1; }
+        memcpy(*out, o, m), *out += m, *outl -= m, *in += n, *inl -= n;
     }
-    return lossy;
+    if (ignored) { errno = EILSEQ; return -1; }
+    return replaced;
 }
 
 // ---- hash tables (hcreate and friends) ----
@@ -569,7 +847,7 @@ E int hsearch_r(entry x, int act, entry** r, struct table* t) {
         *r = e;
         return 1;
     }
-    *r = 0, errno = act ? ENOMEM : ESRCH;
+    errno = act ? ENOMEM : ESRCH;
     return 0;
 }
 E int hcreate(size_t n) { return hcreate_r(n, &shared); }
@@ -585,7 +863,6 @@ E __attribute__((naked)) void __aeabi_read_tp(void) {  // changes no register bu
 #endif
 
 // ---- libdl and liblog ----
-E void* dlvsym(void* h, const char* s, const char* v) { extern void* dlsym(void*, const char*); return dlsym(h, s); }
 E void __cfi_slowpath(uint64_t t, void* p) {}
 E void __cfi_slowpath_diag(uint64_t t, void* p, void* d) {}
 extern int __android_log_write(int, const char*, const char*);
@@ -606,12 +883,80 @@ static void (*aborter)(const char*) = __android_log_default_aborter;
 E void __android_log_set_aborter(void (*f)(const char*)) { aborter = f; }
 E void __android_log_call_aborter(const char* m) { aborter(m); }
 
+// ---- libz, whose functions are looked for when one is called ----
+#define Z(ret, name, params) ret (*z_##name) params = (ret (*) params)dlsym(dlopen("libz.so", RTLD_NOW), #name)
+E unsigned long adler32_z(unsigned long a, const unsigned char* b, size_t n) {
+    Z(unsigned long, adler32, (unsigned long, const unsigned char*, unsigned));
+    for (; n > 1u << 30; n -= 1u << 30, b += 1u << 30) a = z_adler32(a, b, 1u << 30);
+    return z_adler32(a, b, n);
+}
+E unsigned long crc32_z(unsigned long a, const unsigned char* b, size_t n) {
+    Z(unsigned long, crc32, (unsigned long, const unsigned char*, unsigned));
+    for (; n > 1u << 30; n -= 1u << 30, b += 1u << 30) a = z_crc32(a, b, 1u << 30);
+    return z_crc32(a, b, n);
+}
+struct zstream { const unsigned char* in; unsigned nin; unsigned long tin; unsigned char* out; unsigned nout; unsigned long tout; const char* msg; void* state; void *alloc, *free, *opaque; int type; unsigned long adler, reserved; };
+E int uncompress2(unsigned char* d, unsigned long* dn, const unsigned char* s, unsigned long* sn) {
+    Z(int, inflateInit_, (struct zstream*, const char*, int));
+    Z(int, inflate, (struct zstream*, int));
+    Z(int, inflateEnd, (struct zstream*));
+    enum { OK, END, NEED_DICT, BUF = -5, DATA = -3 };
+    struct zstream z;
+    unsigned char one[1];
+    unsigned long left = *dn, len = *sn;
+    memset(&z, 0, sizeof z);
+    if (left) *dn = 0; else left = 1, d = one;
+    z.in = s;
+    int e = z_inflateInit_(&z, "1.2.8", sizeof z);
+    if (e) return e;
+    z.out = d;
+    do {
+        if (!z.nout) z.nout = left > UINT_MAX ? UINT_MAX : left, left -= z.nout;
+        if (!z.nin) z.nin = len > UINT_MAX ? UINT_MAX : len, len -= z.nin;
+        e = z_inflate(&z, 0);
+    } while (e == OK);
+    *sn -= len + z.nin;
+    if (d != one) *dn = z.tout; else if (z.tout && e == BUF) left = 1;
+    z_inflateEnd(&z);
+    return e == END ? OK : e == NEED_DICT ? DATA : e == BUF && left + z.nout ? DATA : e;
+}
+E size_t gzfread(void* p, size_t s, size_t n, void* f) {
+    Z(int, gzread, (void*, void*, unsigned));
+    size_t t;
+    if (__builtin_mul_overflow(s, n, &t) || t > INT_MAX) return 0;
+    int k = t ? z_gzread(f, p, t) : 0;
+    return k > 0 ? k / s : 0;
+}
+E size_t gzfwrite(const void* p, size_t s, size_t n, void* f) {
+    Z(int, gzwrite, (void*, const void*, unsigned));
+    size_t t;
+    if (__builtin_mul_overflow(s, n, &t) || t > INT_MAX) return 0;
+    int k = t ? z_gzwrite(f, p, t) : 0;
+    return k > 0 ? k / s : 0;
+}
+
 // ---- libm: the complex functions ----
 extern double log(double), atan2(double, double), hypot(double, double);
+extern float logf(float), hypotf(float, float), atan2f(float, float);
 E double complex clog(double complex z) { return log(hypot(creal(z), cimag(z))) + I * atan2(cimag(z), creal(z)); }
-E float complex clogf(float complex z) { return clog(z); }
-E double complex cpow(double complex a, double complex b) { return a == 0 ? (b == 0 ? 1 : 0) : cexp(b * clog(a)); }
-E float complex cpowf(float complex a, float complex b) { return cpow(a, b); }
+E float complex clogf(float complex z) { return logf(hypotf(crealf(z), cimagf(z))) + I * atan2f(cimagf(z), crealf(z)); }
+extern double pow(double, double), exp(double), sin(double), cos(double);
+extern float powf(float, float), expf(float), sinf(float), cosf(float), logf(float), hypotf(float, float), atan2f(float, float);
+// In polar form, each in its own precision, as the library that got them does.
+E double complex cpow(double complex a, double complex b) {
+    double m = hypot(creal(a), cimag(a)), t = atan2(cimag(a), creal(a)), x = creal(b), y = cimag(b);
+    if (m == 0) return 0;
+    double r = pow(m, x), w = x * t;
+    if (y != 0) r *= exp(-y * t), w += y * log(m);
+    return __builtin_complex(r * cos(w), r * sin(w));
+}
+E float complex cpowf(float complex a, float complex b) {
+    float m = hypotf(crealf(a), cimagf(a)), t = atan2f(cimagf(a), crealf(a)), x = crealf(b), y = cimagf(b);
+    if (m == 0) return 0;
+    float r = powf(m, x), w = x * t;
+    if (y != 0) r *= expf(-y * t), w += y * logf(m);
+    return r * cosf(w) + (r * sinf(w)) * I;
+}
 
 // ---- system calls that only got a function later
 
@@ -627,8 +972,6 @@ CALL(int, pidfd_getfd, (int pidfd, int fd, unsigned flags), __NR_pidfd_getfd, pi
 CALL(int, pidfd_send_signal, (int pidfd, int sig, siginfo_t* i, unsigned flags), __NR_pidfd_send_signal, pidfd, sig, i, flags)
 CALL(ssize_t, process_madvise, (int pidfd, const struct iovec* v, size_t n, int advice, unsigned flags), __NR_process_madvise, pidfd, v, n, advice, flags)
 CALL(ssize_t, copy_file_range, (int in, off64_t* at, int out, off64_t* to, size_t n, unsigned flags), __NR_copy_file_range, in, at, out, to, n, flags)
-// The kernel takes the position in two halves, in both kinds of code.
-#define HALVES(at) (unsigned long)(at), (unsigned long)((unsigned long long)(at) >> 32 >> (sizeof(long) * 8 - 32))
 CALL(ssize_t, preadv64v2, (int fd, const struct iovec* v, int n, off64_t at, int flags), __NR_preadv2, fd, v, n, HALVES(at), flags)
 CALL(ssize_t, pwritev64v2, (int fd, const struct iovec* v, int n, off64_t at, int flags), __NR_pwritev2, fd, v, n, HALVES(at), flags)
 ssize_t preadv2(int fd, const struct iovec* v, int n, off_t at, int flags) { return preadv64v2(fd, v, n, at, flags); }

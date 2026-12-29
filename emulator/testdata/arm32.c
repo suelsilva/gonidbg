@@ -348,7 +348,7 @@ E int old_calls() {
     struct tms tm;
     CHECK(37, times(&tm) > 0 && tm.tms_utime == 10 && tm.tms_stime == 2 && tm.tms_cstime == 0);
     struct rlimit rl;
-    CHECK(38, syscall(GETRLIMIT, RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur == 1024 && rl.rlim_max == 4096);
+    CHECK(38, syscall(GETRLIMIT, RLIMIT_NOFILE, &rl) == 0 && (rl.rlim_cur == 1024 && rl.rlim_max == 4096 || rl.rlim_cur == 32768 && rl.rlim_max == 32768));
     CHECK(39, getrlimit(RLIMIT_CPU, &rl) == 0 && rl.rlim_cur == RLIM_INFINITY);
     struct timespec res = {5, 5};
     CHECK(40, clock_getres(CLOCK_MONOTONIC, &res) == 0 && res.tv_sec == 0 && res.tv_nsec == 1);

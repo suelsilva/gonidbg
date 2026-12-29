@@ -325,3 +325,55 @@ func mustRead(t *testing.T, e *Emulator, addr, n uint64) []byte {
 	}
 	return b
 }
+
+// Applications for Android 11 and later get addresses with 0xb4 in the top byte from
+// malloc, in 64 bits. What compares addresses takes them with it and without.
+func TestMarkedAddresses(t *testing.T) {
+	const mark = uint64(0xb4) << 56
+	for _, target := range []int{0, 34, 29} {
+		cfg := android14(t, arm64ABI)
+		cfg.TargetSDK = target
+		e := orderEmulator(t, "", cfg)
+		call := func(name string, args ...uint64) uint64 {
+			t.Helper()
+			v, err := e.CallSymbol(name, args...)
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			return v
+		}
+		p := call("malloc", 3*4096)
+		if marked := p&(0xff<<56) == mark; marked != (target != 29) {
+			t.Errorf("for version %d, malloc gives %#x", target, p)
+		}
+		if target == 29 {
+			continue
+		}
+		plain := p &^ (0xff << 56)
+		if e.WriteCString(p, "text") != nil || e.ModuleAt(e.modules[0].Base+100|mark) != e.modules[0] {
+			t.Error("the host does not take it")
+		}
+		if s, _ := e.ReadCString(plain); s != "text" {
+			t.Errorf("read without the mark: %q", s)
+		}
+		for name, args := range map[string][]uint64{"mprotect": {4096, 3}, "madvise": {4096, 4}, "mlock": {4096}, "msync": {4096, 4}, "mincore": {4096, plain}} {
+			if r := call(name, append([]uint64{(p + 4095) &^ 4095}, args...)...); int32(r) != 0 {
+				t.Errorf("%s = %d", name, int32(r))
+			}
+		}
+		// A thread that waits by one address is woken by the other.
+		sem, thread := call("malloc", 16), e.Malloc(8)
+		call("sem_init", sem, 0, 0)
+		wait, _ := e.Sym("sem_wait")
+		if r := call("pthread_create", thread, 0, wait, sem); r != 0 {
+			t.Fatal("pthread_create", r)
+		}
+		call("usleep", 1000)
+		call("sem_post", sem&^(0xff<<56))
+		id, _ := e.ReadU64(thread)
+		if r := call("pthread_join", id, 0); r != 0 {
+			t.Error("pthread_join", r)
+		}
+		call("free", p)
+	}
+}

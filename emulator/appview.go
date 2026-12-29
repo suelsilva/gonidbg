@@ -201,6 +201,7 @@ func (e *Emulator) setupView() {
 	const own = kernel.AppUID - 10000
 	k.Groups = []uint32{9997, 20000 + own, 50000 + own} // everybody, the caches of its own, and what it shares with other users' copies
 	k.ParentPid = zygotePid
+	k.HidesLinks = func() bool { t := e.vm.App().TargetSDK; return t == 0 || t >= 30 }
 	k.Sandboxed = true
 }
 
