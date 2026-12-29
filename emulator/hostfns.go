@@ -3,6 +3,7 @@ package emulator
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sisi0318/gonidbg/internal/emu"
@@ -128,12 +129,11 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 		guestPath = "/system/" + e.abi.lib + "/" + base
 	}
 	if data, verr := e.fs.Read(guestPath); verr == nil {
-		m, lerr := e.LoadModuleBytes(data, base)
+		// A library that came from the system image is one, wherever its
+		// bytes were read from: /proc/self/maps and dladdr must show it
+		// under /system/lib64, not under the app's own lib directory.
+		m, lerr := e.loadBytes(data, base, isSystemLibPath(guestPath))
 		if lerr == nil {
-			// A library that came from the system image is one, wherever its
-			// bytes were read from: /proc/self/maps and dladdr must show it
-			// under /system/lib64, not under the app's own lib directory.
-			m.sysLib = isSystemLibPath(guestPath)
 			_ = e.RunInit(m)
 			e.dlErr = ""
 			_ = b.RegWrite(emu.RegX0, m.Base)
@@ -201,56 +201,7 @@ func hostDlsym(e *Emulator, b emu.Backend) {
 		}
 	}
 
-	// RTLD_NEXT (-1 on Android LP64, -2 on some libc headers): search modules
-	// loaded after the calling module first, then fall back to global table.
-	if handle == ^uint64(0) || handle == ^uint64(1) {
-		lr, _ := b.RegRead(emu.RegLR)
-		callerMod := e.ModuleAt(lr)
-		seenCaller := callerMod == nil
-		for _, m := range e.modules {
-			if !seenCaller {
-				if m == callerMod {
-					seenCaller = true
-				}
-				continue
-			}
-			if a, ok := m.Sym(sym); ok {
-				e.dlErr = ""
-				_ = b.RegWrite(emu.RegX0, a)
-				return
-			}
-		}
-	}
-
-	// Specific module handle returned by dlopen: check that module and its
-	// direct dependencies before falling back to global scope. Note that a
-	// host-overridden symbol (e.hostStubs) wins so ReplaceSymbol hooks still fire.
-	if a, ok := e.hostStubs[sym]; ok {
-		e.dlErr = ""
-		_ = b.RegWrite(emu.RegX0, a)
-		return
-	}
-	if handle != 0 && handle != dlGlobalHandle && handle != ^uint64(0) && handle != ^uint64(1) {
-		for _, m := range e.modules {
-			if m.Base == handle {
-				if a, ok := m.Sym(sym); ok {
-					e.dlErr = ""
-					_ = b.RegWrite(emu.RegX0, a)
-					return
-				}
-				for _, dep := range m.deps {
-					if a, ok := dep.Sym(sym); ok {
-						e.dlErr = ""
-						_ = b.RegWrite(emu.RegX0, a)
-						return
-					}
-				}
-				break
-			}
-		}
-	}
-
-	if a, ok := e.Sym(sym); ok {
+	if a, ok := e.dlsym(handle, sym); ok {
 		e.dlErr = ""
 		_ = b.RegWrite(emu.RegX0, a)
 		return
@@ -261,6 +212,45 @@ func hostDlsym(e *Emulator, b emu.Backend) {
 		fmt.Printf("[dlsym] (0x%x, %q) -> NULL\n", handle, sym)
 	}
 	_ = b.RegWrite(emu.RegX0, 0)
+}
+
+// dlsym searches where handle says and then, unlike a device, everywhere else.
+func (e *Emulator) dlsym(handle uint64, name string) (uint64, bool) {
+	switch handle {
+	case 0, dlGlobalHandle:
+	case ^uint64(0), ^uint64(1): // RTLD_NEXT (-1 on Android LP64, -2 on some libc headers)
+		lr, _ := e.be.RegRead(emu.RegLR)
+		caller := e.ModuleAt(lr)
+		if caller == nil {
+			break
+		}
+		// What comes after the caller, among the libraries it was loaded with and
+		// then among all. The caller is never the answer: it is usually a wrapper
+		// that would end up calling itself.
+		for _, modules := range [][]*Module{caller.scope, e.modules} {
+			if i := slices.Index(modules, caller); i >= 0 {
+				if a, ok := e.symIn(modules[i+1:], name); ok {
+					return a, true
+				}
+			}
+		}
+		others := slices.DeleteFunc(slices.Clone(e.modules), func(m *Module) bool { return m == caller })
+		if a, ok := e.symIn(others, name); ok {
+			return a, true
+		}
+		a, ok := e.hostStubs[name]
+		return a, ok
+	default: // what dlopen returned: that library and its dependencies
+		for _, m := range e.modules {
+			if m.Base == handle {
+				if a, ok := e.symIn(breadthFirst(m), name); ok {
+					return a, true
+				}
+				break
+			}
+		}
+	}
+	return e.Sym(name)
 }
 
 // hostDlerror implements POSIX dlerror(): returns a NUL-terminated error string

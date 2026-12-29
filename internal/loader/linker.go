@@ -11,10 +11,24 @@ import (
 
 // Resolver maps an imported symbol name to a guest address (e.g. a bionic
 // export or an SVC trampoline). ok=false means unresolved.
-// weak reports whether this is a weak undefined reference; a resolver must
-// return ok=false for those unless it has a genuine definition, so the linker
-// can bind them to 0 as the ABI requires.
-type Resolver func(name string, weak bool) (addr uint64, ok bool)
+type Resolver func(name string, ref Ref) (addr uint64, ok bool)
+
+// Ref is why the linker asks for a symbol.
+type Ref int
+
+const (
+	// Import: the library cannot do without it.
+	Import Ref = iota
+	// WeakImport: ok=false unless there is a genuine definition, so the linker can
+	// bind it to 0 as the ABI requires.
+	WeakImport
+	// Defined: the library has it, but one that is searched before may have it too
+	// and then takes its place. ok=false if none does.
+	Defined
+	// CopySource: the variable a COPY relocation takes its contents from, which is
+	// not the one of the library that asks.
+	CopySource
+)
 
 // DropLinkData frees what only Apply needs: the file contents, the relocations
 // and the symbol table they index. For a large library that is a good part of
@@ -188,7 +202,7 @@ func (l *linker) copyObject(r Reloc) error {
 		return nil
 	}
 	s := l.img.Syms[r.Sym]
-	src, ok := l.resolve(s.Name, s.Bind == elf.STB_WEAK)
+	src, ok := l.resolve(s.Name, CopySource)
 	if s.Size == 0 || !ok || src == 0 {
 		return nil
 	}
@@ -211,8 +225,8 @@ func (img *Image) tlsValue(r Reloc) (uint64, error) {
 	return s.Value + uint64(r.Addend), nil
 }
 
-// symValue resolves a relocation's symbol: defined symbols => base+value,
-// imported (undef) => via the resolver.
+// symValue resolves a relocation's symbol: defined symbols => base+value, unless
+// another library takes precedence; imported (undef) => via the resolver.
 func (img *Image) symValue(sym uint32, base uint64, resolve Resolver) (uint64, error) {
 	if int(sym) >= len(img.Syms) {
 		return 0, fmt.Errorf("reloc sym index %d out of range", sym)
@@ -222,11 +236,20 @@ func (img *Image) symValue(sym uint32, base uint64, resolve Resolver) (uint64, e
 		if s.Absolute {
 			return s.Value, nil // SHN_ABS: not relative to the load bias
 		}
+		if resolve != nil && !img.Symbolic && s.Name != "" && exportable(s.Bind, s.Type, false) {
+			if v, ok := resolve(s.Name, Defined); ok {
+				return v, nil
+			}
+		}
 		return base + s.Value, nil
 	}
 	weak := s.Bind == elf.STB_WEAK
 	if resolve != nil {
-		if v, ok := resolve(s.Name, weak); ok {
+		ref := Import
+		if weak {
+			ref = WeakImport
+		}
+		if v, ok := resolve(s.Name, ref); ok {
 			return v, nil
 		}
 	}

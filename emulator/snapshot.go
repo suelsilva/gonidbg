@@ -120,7 +120,6 @@ func (e *Emulator) restoreLink(ls *linkSnapshot) {
 	e.hostImpl = maps.Clone(ls.hostImpl)
 	e.replaced = maps.Clone(ls.replaced)
 	e.origBytes = maps.Clone(ls.origBytes)
-	clear(e.loading)
 	e.linkGen = ls.gen
 }
 
@@ -328,10 +327,7 @@ func (e *Emulator) Restore(snap *Snapshot) error {
 		// 0) Unmap libraries loaded after the snapshot: they are in neither the
 		//    arena table nor snap.regions, so nothing below would remove them.
 		for _, m := range e.modulesNotIn(&snap.link) {
-			for _, s := range m.Img.Segments {
-				lo := m.Base + pageDown(s.Vaddr)
-				_ = e.be.MemUnmap(lo, m.Base+pageUp(s.Vaddr+s.MemSz)-lo)
-			}
+			e.unmapModule(m)
 		}
 		// 1) Unmap arena regions mapped after the snapshot.
 		snapSet := make(map[uint64]uint64, len(snap.layout))

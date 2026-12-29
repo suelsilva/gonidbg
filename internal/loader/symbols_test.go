@@ -62,7 +62,7 @@ func TestWeakUndefResolvesToZero(t *testing.T) {
 		{Name: "normal", Value: 0x40, Bind: elf.STB_GLOBAL},
 	}}
 	const base = 0x12340000
-	noResolve := func(string, bool) (uint64, bool) { return 0, false }
+	noResolve := func(string, Ref) (uint64, bool) { return 0, false }
 
 	if v, err := img.symValue(1, base, noResolve); err != nil || v != 0 {
 		t.Errorf("weak undef: got (%#x, %v), want (0, nil)", v, err)
@@ -75,5 +75,45 @@ func TestWeakUndefResolvesToZero(t *testing.T) {
 	}
 	if v, err := img.symValue(4, base, noResolve); err != nil || v != base+0x40 {
 		t.Errorf("normal: got (%#x, %v), want (%#x, nil)", v, err, base+0x40)
+	}
+
+	// One of another library may come before the library's own, but not before one
+	// that is local, a constant, or in a library linked with -Bsymbolic.
+	img.Syms = append(img.Syms, Sym{Name: "local", Value: 0x80, Bind: elf.STB_LOCAL})
+	other := func(_ string, ref Ref) (uint64, bool) { return 0x7000, ref == Defined }
+	for sym, want := range map[uint32]uint64{3: 0x1234, 4: 0x7000, 5: base + 0x80} {
+		if v, err := img.symValue(sym, base, other); err != nil || v != want {
+			t.Errorf("%s: got (%#x, %v), want (%#x, nil)", img.Syms[sym].Name, v, err, want)
+		}
+	}
+	img.Symbolic = true
+	if v, err := img.symValue(4, base, other); err != nil || v != base+0x40 {
+		t.Errorf("normal, -Bsymbolic: got (%#x, %v), want (%#x, nil)", v, err, base+0x40)
+	}
+}
+
+func TestSymbolic(t *testing.T) {
+	for lib, want := range map[string]bool{"second": true, "first": false} {
+		img, err := Parse("../../emulator/testdata/order/arm64/lib" + lib + ".so")
+		if err != nil || img.Symbolic != want {
+			t.Errorf("%s: Symbolic = %v (%v), want %v", lib, img.Symbolic, err, want)
+		}
+	}
+}
+
+// A COPY relocation is in who defines the variable, for its first contents to come
+// from the library that has them.
+func TestCopyAsksForAnother(t *testing.T) {
+	be := newMemBE()
+	if err := be.MemWrite(0x9000, []byte("contents")); err != nil {
+		t.Fatal(err)
+	}
+	l := linker{img: &Image{Syms: []Sym{{}, {Name: "v", Size: 8, Bind: elf.STB_GLOBAL}}}, be: be, base: 0x1000,
+		resolve: func(_ string, ref Ref) (uint64, bool) { return 0x9000, ref == CopySource }}
+	if err := l.arm64(Reloc{Offset: 0x20, Type: uint32(elf.R_AARCH64_COPY), Sym: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := be.MemRead(0x1020, 8); err != nil || string(got) != "contents" {
+		t.Errorf("copied %q (%v)", got, err)
 	}
 }

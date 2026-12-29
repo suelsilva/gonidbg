@@ -71,6 +71,7 @@ type Image struct {
 	Init          uint64            // DT_INIT (0 if none)
 	Soname        string            // DT_SONAME (if present)
 	Needed        []string
+	Symbolic      bool   // linked with -Bsymbolic: its own symbols come first
 	LoadSpan      uint64 // total virtual span to reserve
 
 	// PT_TLS: the initial contents (image-relative) and size of the thread-local
@@ -129,6 +130,7 @@ func ParseBytes(path string, raw []byte) (*Image, error) {
 		return nil, err
 	}
 	img.Needed = dynInfo.strings(elf.DT_NEEDED)
+	img.Symbolic = len(dynInfo.values(elf.DT_SYMBOLIC)) > 0 || dynInfo.value(elf.DT_FLAGS)&uint64(elf.DF_SYMBOLIC) != 0
 	if sn := dynInfo.strings(elf.DT_SONAME); len(sn) > 0 {
 		img.Soname = sn[0]
 	}

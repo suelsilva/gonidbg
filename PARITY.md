@@ -9,6 +9,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | ARMv8.0 instructions | done | All of SIMD/FP checked against LLVM's disassembler: nothing missing, nothing extra |
 | ARMv8.1+ instructions | part | LSE atomics yes; FP16, dot product, RDM, FCMA no. `getauxval` does not announce them |
 | Loading | done | `DT_NEEDED`, packed relocations, ELF TLS (the general-dynamic model is written but untested), libraries from the APK (`LoadAPKLibrary`) |
+| Names in several libraries | done | Searched in Android 6's order, by the linker and `dlsym` (`emulator/link.go`). Symbol versions are not compared |
 | C++ exceptions | done | |
 | Newer libc functions | done | `libcompat.so`, loaded when a library imports from it. Missing: System V IPC, `posix_spawn` |
 | JNI | done | Every function of `JNINativeInterface`; missing classes and members follow the DEX |
@@ -39,5 +40,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 - **Java library:** with a real JVM, `dvm/testdata/Ref.java`.
 - **APK certificates:** with `apksigner`'s.
 - **libc:** with what an Android 11 system prints, `emulator/testdata/libc.txt`.
+- **The order symbols are searched in:** with the source of Android 6's linker,
+  `emulator/testdata/order`.
 - **Everything else:** with what Linux and Android document, through the libraries
   in `emulator/testdata`. Nothing has been compared with a physical device yet.

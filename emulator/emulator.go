@@ -161,6 +161,8 @@ type Module struct {
 	path   string
 	sysLib bool
 	deps   []*Module
+	hosted bool      // one of Android's, by its name: the functions done in Go stand for its own
+	scope  []*Module // where its imports are looked up, in order; not set for sysLib
 	init   initState
 	tls    uint64 // where its thread-local block is, above TPIDR_EL0
 }
@@ -227,7 +229,6 @@ type Emulator struct {
 	kctx   *kernel.Context
 
 	modules  []*Module
-	loading  map[string]bool   // cycle guard for recursive DT_NEEDED loads
 	main     *Module           // the Config.SOPath module, if any
 	syms     map[string]uint64 // global export table
 	nextBase uint64
@@ -338,9 +339,13 @@ func (e *Emulator) MainModule() *Module { return e.main }
 // FindModule locates an already-loaded module by name, basename, SONAME, or
 // Android sysroot filename alias (libc++.so <-> libcpp.so, libstdc++.so <-> libstdcpp.so).
 func (e *Emulator) FindModule(name string) *Module {
+	return findModule(e.modules, name)
+}
+
+func findModule(modules []*Module, name string) *Module {
 	base := filepath.Base(name)
 	alt := sysLibAlias(base)
-	for _, m := range e.modules {
+	for _, m := range modules {
 		if m.Name == name || m.Name == base || (alt != "" && m.Name == alt) {
 			return m
 		}
@@ -499,7 +504,6 @@ func New(cfg Config) (_ *Emulator, err error) {
 		mem:          memory.NewSpace(),
 		vm:           dvm.NewVM(),
 		fs:           vfs.New(cfg.AssetRoot, pid, cfg.ProcessName),
-		loading:      map[string]bool{},
 		syms:         map[string]uint64{},
 		nextBase:     moduleBase,
 		nextStub:     stubBase,
@@ -745,134 +749,6 @@ func (e *Emulator) LoadModule(path, name string) (*Module, error) {
 	return e.loadModuleInternal(path, name, false)
 }
 
-// LoadModuleBytes maps + links an in-memory ELF shared object and records its
-// exports (without running DT_INIT/init_array).
-func (e *Emulator) LoadModuleBytes(raw []byte, name string) (*Module, error) {
-	img, err := loader.ParseBytes(name, raw)
-	if err != nil {
-		return nil, fmt.Errorf("parse %s: %w", name, err)
-	}
-	return e.linkImage(img, "", name, false)
-}
-
-func (e *Emulator) loadModuleInternal(path, name string, sysLib bool) (*Module, error) {
-	cleanPath := filepath.Clean(path)
-	for _, existing := range e.modules {
-		if existing.path != "" && filepath.Clean(existing.path) == cleanPath {
-			return existing, nil
-		}
-	}
-	var img *loader.Image
-	var err error
-	if entry, inAPK := strings.CutPrefix(path, apkPath); inAPK {
-		var raw []byte
-		if raw, err = e.vm.ReadAPK(entry); err == nil {
-			img, err = loader.ParseBytes(name, raw)
-		}
-	} else {
-		img, err = loader.Parse(path)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("parse %s: %w", name, err)
-	}
-	return e.linkImage(img, path, name, sysLib)
-}
-
-func (e *Emulator) linkImage(img *loader.Image, path, name string, sysLib bool) (*Module, error) {
-	if img.Machine != e.abi.machine {
-		return nil, e.abi.wrongMachine(name, img.Machine)
-	}
-	e.loading[name] = true
-	if img.Soname != "" {
-		e.loading[img.Soname] = true
-	}
-	defer func() {
-		delete(e.loading, name)
-		if img.Soname != "" {
-			delete(e.loading, img.Soname)
-		}
-	}()
-
-	var deps []*Module
-	if !sysLib && !e.cfg.DisableAutoNeeded {
-		for _, needed := range img.Needed {
-			if dep := e.FindModule(needed); dep != nil {
-				deps = append(deps, dep)
-				continue
-			}
-			if e.loading[needed] {
-				continue
-			}
-			depPath, depSys := e.locateNeeded(needed, path)
-			if depPath == "" {
-				if e.cfg.Verbose {
-					fmt.Printf("[link] DT_NEEDED %s (for %s) not found on disk — unresolved imports will stub\n", needed, name)
-				}
-				continue
-			}
-			depMod, err := e.loadModuleInternal(depPath, needed, depSys)
-			if err != nil {
-				if e.cfg.Verbose {
-					fmt.Printf("[link] DT_NEEDED %s load failed (%v) — continuing\n", needed, err)
-				}
-				continue
-			}
-			deps = append(deps, depMod)
-		}
-	}
-
-	e.linkTouched()
-	base := e.nextBase
-	span := (img.LoadSpan + 0xfff) &^ 0xfff
-	e.nextBase = base + span + 0x100000 // 1 MiB guard gap between modules
-
-	tls, err := e.reserveTLS(img)
-	if err != nil {
-		return nil, fmt.Errorf("link %s: %w", name, err)
-	}
-	if err := img.Apply(e.be, base, tls, e.resolveSymbol); err != nil {
-		return nil, fmt.Errorf("link %s: %w", name, err)
-	}
-	for n, off := range img.Exports {
-		if fn, isHost := e.hostByName[n]; isHost {
-			stub := e.ensureHostStub(n, fn)
-			if off+8 <= img.LoadSpan {
-				addr := base + off
-				fnCopy := fn
-				e.hostImpl[addr] = func(em *Emulator, b emu.Backend) {
-					if rep, ok := em.replaced[stub]; ok {
-						rep(em, b)
-						return
-					}
-					fnCopy(em, b)
-				}
-				_ = e.be.MemWrite(e.abi.trap(addr))
-			}
-			continue
-		}
-		if _, exists := e.syms[n]; !exists {
-			e.syms[n] = base + off
-		}
-	}
-	_ = e.be.FlushCache()
-	img.DropLinkData()
-	m := &Module{abi: e.abi, Name: name, Base: base, Img: img, path: path, sysLib: sysLib, deps: deps, tls: tls.Offset}
-	e.modules = append(e.modules, m)
-	if img.TLSMemSz > 0 { // the threads there are get their copy now
-		e.initTLS(m, mainThread)
-		for _, f := range e.fibers {
-			if f.tls != 0 {
-				e.initTLS(m, f.tls)
-			}
-		}
-	}
-	if e.cfg.Verbose {
-		fmt.Printf("[load] %-20s base=0x%x span=0x%x exports=%d needed=%v\n",
-			name, base, span, len(img.Exports), img.Needed)
-	}
-	return m, nil
-}
-
 // sysLibAlias translates Android SONAMEs whose characters cannot be stored
 // cleanly on all filesystems / git checkouts onto our bundled sdk23 filenames.
 func sysLibAlias(name string) string {
@@ -913,32 +789,6 @@ func (e *Emulator) locateNeeded(needed, parentPath string) (hostPath string, sys
 		}
 	}
 	return "", false
-}
-
-// resolveSymbol satisfies loader.Resolver: host override, global export, else a svc stub.
-func (e *Emulator) resolveSymbol(name string, weak bool) (uint64, bool) {
-	if fn, ok := e.hostByName[name]; ok {
-		return e.ensureHostStub(name, fn), true
-	}
-	if a, ok := e.syms[name]; ok {
-		return a, true
-	}
-	if weak {
-		// Leave undefined weak symbols NULL so guest `if (&sym) sym();` probes
-		// take the fallback branch instead of hitting a no-op stub.
-		return 0, false
-	}
-	if !e.compatTried && !e.cfg.DisableAutoNeeded {
-		e.compatTried = true
-		path := filepath.Join(e.sysLibDir(), compatLib)
-		if m, err := e.loadModuleInternal(path, compatLib, true); err == nil {
-			m.init.done = true
-		}
-		if a, ok := e.syms[name]; ok {
-			return a, true
-		}
-	}
-	return e.makeStub(name), true
 }
 
 // makeStub emits `svc #0 ; ret` at a fresh stub address (traps to onInterrupt,
@@ -999,7 +849,9 @@ func (e *Emulator) JNIEnv() uint64 {
 	return e.jniEnv
 }
 
-// Sym returns a resolved global symbol address.
+// Sym returns the address of a symbol, wherever it is. If several libraries have
+// it, Android's come first, then the others as they were loaded, each before its
+// dependencies. Module.Sym asks one library.
 func (e *Emulator) Sym(name string) (uint64, bool) { a, ok := e.syms[name]; return a, ok }
 
 // insnAt reads the 4-byte instruction at addr.
