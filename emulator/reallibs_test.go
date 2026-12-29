@@ -104,7 +104,7 @@ func onRealLibs(t *testing.T, fn func(g guestLib)) {
 			fn(bootReal(t, a, Config{}))
 		})
 		t.Run(a.name+" on Android 14", func(t *testing.T) {
-			cfg := android14(t, a)
+			cfg := android14(a)
 			t.Parallel()
 			fn(bootReal(t, a, cfg))
 		})

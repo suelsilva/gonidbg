@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/sisi0318/gonidbg/internal/loader"
 	"math"
 	"os"
 	"path/filepath"
@@ -711,17 +712,23 @@ func TestThreadHandlesAndStackRelease(t *testing.T) {
 // embedded and unpacked on demand. (Release binaries are single files, and the
 // emulator used to fail on them with "load libc.so: ... no such file".)
 func TestEmbeddedAssets(t *testing.T) {
+	for _, version := range androids {
+		t.Run(version.dir, func(t *testing.T) { testEmbeddedAssets(t, version) })
+	}
+}
+
+func testEmbeddedAssets(t *testing.T, version *android) {
 	base := t.TempDir()
-	dir, err := unpackAssets(base)
+	dir, err := unpackAssets(base, version)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !embedded.in(dir, arm64ABI) || !embedded.in(dir, arm32ABI) {
+	if !version.in(dir, arm64ABI) || !version.in(dir, arm32ABI) {
 		t.Fatalf("%s does not hold the sysroot", dir)
 	}
-	// Every embedded file is identical to the one in the repository.
+	// Every file of the version is identical to the one in the repository.
 	n := 0
-	err = filepath.WalkDir("../assets/android", func(p string, d os.DirEntry, err error) error {
+	err = filepath.WalkDir("../assets/android/"+version.dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -737,21 +744,30 @@ func TestEmbeddedAssets(t *testing.T) {
 	if err != nil || n == 0 {
 		t.Fatalf("walked %d asset files: %v", n, err)
 	}
+	// Of the others there is only what serves all.
+	for _, other := range androids {
+		if libs, _ := filepath.Glob(filepath.Join(other.root(dir), "lib*", "*")); other != version && len(libs) != map[string]int{"sdk23": 2}[other.dir] {
+			t.Errorf("of %s too: %v", other.dir, libs)
+		}
+	}
 	// A second call reuses the directory instead of unpacking again.
-	if again, err := unpackAssets(base); err != nil || again != dir {
+	if again, err := unpackAssets(base, version); err != nil || again != dir {
 		t.Errorf("second unpack = %q, %v; want %q", again, err, dir)
 	}
 	if entries, _ := os.ReadDir(base); len(entries) != 1 {
 		t.Errorf("%d entries left in the cache directory, want 1", len(entries))
 	}
 
-	e, err := New(Config{SOPath: "../examples/native/native.so", AssetRoot: dir, Engine: "interp"})
+	e, err := New(Config{API: version.api, SOPath: "../examples/native/native.so", AssetRoot: dir, Engine: "interp"})
 	if err != nil {
 		t.Fatalf("boot from the unpacked assets: %v", err)
 	}
 	defer e.Close()
 	if r, err := e.CallSymbol("slen", e.WriteCStringAlloc("embedded")); err != nil || r != 8 {
 		t.Errorf("slen = %d, %v", r, err)
+	}
+	if _, ok := e.resolveAnywhere("strerrorname_np", loader.Import); !ok || e.FindModule(compatLib) == nil {
+		t.Error("libcompat.so was not found")
 	}
 }
 

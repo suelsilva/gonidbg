@@ -45,7 +45,7 @@ import (
 // Config controls how an Emulator boots.
 type Config struct {
 	// API is the API level of the Android whose libraries to run: 23 (Android 6), or 34
-	// (Android 14), which is not ready (ANDROID14.md). 0 = 23.
+	// (Android 14, see ANDROID14.md). 0 = 23.
 	API int
 	// AssetRoot is the directory containing android/sdk23/... (bionic libs +
 	// synthetic /proc, properties, tzdata). Empty = auto-locate via
@@ -501,7 +501,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		cfg.AssetRoot = Locate("assets")
 		if !version.in(cfg.AssetRoot, kind) {
 			// Nothing usable on disk: fall back to the copy inside the binary.
-			dir, err := embeddedAssetRoot()
+			dir, err := embeddedAssetRoot(version)
 			if err != nil {
 				return nil, fmt.Errorf("no assets/ directory with android/%s found, and unpacking the embedded one failed: %w", version.dir, err)
 			}

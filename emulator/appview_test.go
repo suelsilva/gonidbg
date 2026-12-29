@@ -16,7 +16,7 @@ func TestOwnMemory(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%d", kind.name, api), func(t *testing.T) {
 				cfg := Config{API: 23, AssetRoot: "../assets", ABI: kind.name}
 				if api == 34 {
-					cfg = android14(t, kind)
+					cfg = android14(kind)
 				}
 				e := orderEmulator(t, "", cfg)
 				read := func(at uint64) string { s, _ := e.ReadCString(at); return s }
@@ -91,7 +91,7 @@ func TestLookingEverywhere(t *testing.T) {
 			kind, other = arm32ABI, "testdata/system-arm32.so"
 		}
 		for _, target := range []int{34, 22} {
-			e := orderEmulator(t, dir+"root.so", android14(t, kind))
+			e := orderEmulator(t, dir+"root.so", android14(kind))
 			e.VM().App().TargetSDK = int32(target)
 			root := e.MainModule()
 			ask := func(name string) int32 {
@@ -138,7 +138,7 @@ func TestOpeningForAnApplication(t *testing.T) {
 		if strings.Contains(dir, "arm32") {
 			kind = arm32ABI
 		}
-		e := orderEmulator(t, dir+"root.so", android14(t, kind))
+		e := orderEmulator(t, dir+"root.so", android14(kind))
 		root, before := e.MainModule(), len(e.modules)
 		const lib = "libwithbroken.so"
 		if h, why := e.libraryOpen(root, lib, 2|4); h != 0 || why != `dlopen failed: library "`+lib+`" not found` || len(e.modules) != before {

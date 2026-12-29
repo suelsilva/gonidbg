@@ -183,7 +183,7 @@ func TestMarkedPointers(t *testing.T) {
 func TestAndroid14Starts(t *testing.T) {
 	for _, kind := range []*abi{arm64ABI, arm32ABI} {
 		t.Run(kind.name, func(t *testing.T) {
-			cfg := android14(t, kind)
+			cfg := android14(kind)
 			cfg.ProcessName, cfg.Env, cfg.RandSeed, cfg.MaxSyscalls = "com.example.app", map[string]string{"WHO": "me"}, 3, 3
 			e := orderEmulator(t, "", cfg) // the start makes more than three system calls
 			e.cfg.MaxSyscalls = 0
@@ -298,7 +298,7 @@ func TestAndroid14Starts(t *testing.T) {
 func TestLibrariesOnAndroid14(t *testing.T) {
 	for _, kind := range []*abi{arm64ABI, arm32ABI} {
 		t.Run(kind.name, func(t *testing.T) {
-			cfg := android14(t, kind)
+			cfg := android14(kind)
 			lib := func(name string) string {
 				return "testdata/" + name + map[bool]string{true: "-arm32"}[kind.ptr == 4] + ".so"
 			}
@@ -331,7 +331,7 @@ func mustRead(t *testing.T, e *Emulator, addr, n uint64) []byte {
 func TestMarkedAddresses(t *testing.T) {
 	const mark = uint64(0xb4) << 56
 	for _, target := range []int{0, 34, 29} {
-		cfg := android14(t, arm64ABI)
+		cfg := android14(arm64ABI)
 		cfg.TargetSDK = target
 		e := orderEmulator(t, "", cfg)
 		call := func(name string, args ...uint64) uint64 {

@@ -19,7 +19,7 @@ func TestNewerFunctionsAgainstAndroid(t *testing.T) {
 			t.Run(kind.name+map[int]string{23: "/6", 34: "/14"}[api], func(t *testing.T) {
 				cfg := Config{API: 23, AssetRoot: "../assets", ABI: kind.name}
 				if api == 34 {
-					cfg = android14(t, kind)
+					cfg = android14(kind)
 				}
 				cfg.SOPath, cfg.Engine, cfg.Epoch = "testdata/newer"+map[*abi]string{arm32ABI: "-arm32"}[kind]+".so", "interp", 1700000000
 				var all strings.Builder

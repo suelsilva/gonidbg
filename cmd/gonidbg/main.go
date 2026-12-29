@@ -34,6 +34,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sisi0318/gonidbg"
 	"github.com/sisi0318/gonidbg/emulator"
 )
 
@@ -63,8 +64,8 @@ func main() { os.Exit(run()) }
 
 func run() int {
 	engine := flag.String("engine", "", "CPU engine: interp | unicorn | dynarmic (default: auto / $GONIDBG_ENGINE)")
-	assets := flag.String("assets", "", "directory with android/sdk23 in it (auto-located if empty)")
-	api := flag.Int("api", 0, "API level of the Android libraries to run (default 23)")
+	assets := flag.String("assets", "", "directory with android/sdk23 or android/sdk34 in it (auto-located if empty)")
+	api := flag.Int("api", 0, "API level of the Android libraries to run: 23 (Android 6, the default) or 34 (Android 14)")
 	target := flag.Int("target", 0, "API level the application is built for (default: the APK's, or the newest)")
 	dexPath := flag.String("dex", "", "optional classes.dex or .apk/.zip for JNI metadata resolution")
 	procName := flag.String("proc", "", "emulated Android package/process name")
@@ -72,6 +73,7 @@ func run() int {
 	strace := flag.Bool("strace", false, "log serviced Linux syscalls with decoded paths and errno names")
 	jnitrace := flag.Bool("jnitrace", false, "log JNIEnv upcalls with Java signatures and decoded return previews")
 	logcat := flag.Bool("logcat", false, "print Android liblog (__android_log_print) messages")
+	licenses := flag.Bool("licenses", false, "print the licences of gonidbg and of the libraries in it, and exit")
 	infoOnly := flag.Bool("info", false, "boot library, list modules / RegisterNatives / JNI exports / stub hits, and exit")
 	disasmN := flag.Int("disasm", 0, "disassemble N instructions at target entry point before running")
 	noCall := flag.Bool("no-call", false, "skip invoking target function (use with -disasm)")
@@ -94,6 +96,14 @@ func run() int {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+
+	if *licenses {
+		if err := gonidbg.WriteLicenses(os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
 
 	args := flag.Args()
 	if len(args) < 1 || (!*infoOnly && len(args) < 2) {

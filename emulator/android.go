@@ -11,7 +11,6 @@ import (
 type android struct {
 	api     int
 	dir     string                  // of its files, under AssetRoot/android
-	assets  string                  // instead of AssetRoot, for the tests of a version that is not in the repository
 	threads map[uint64]threadLayout // by the size of a pointer
 	// globals is for the versions whose libc starts itself, with what the linker left
 	// for it (start.go). Android 6's is not run: what it would do is done in Go.
@@ -75,12 +74,7 @@ func chooseAndroid(api int) (*android, error) {
 }
 
 // root is the directory of the version's files, on the host.
-func (a *android) root(assets string) string {
-	if a.assets != "" {
-		assets = a.assets
-	}
-	return filepath.Join(assets, "android", a.dir)
-}
+func (a *android) root(assets string) string { return filepath.Join(assets, "android", a.dir) }
 
 // in reports whether assets holds what the emulator boots from, for this version and
 // kind of code (it is enough to look for libc).

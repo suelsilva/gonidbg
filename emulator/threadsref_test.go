@@ -42,7 +42,7 @@ func TestThreadsAgainstAndroid(t *testing.T) {
 				reference := string(raw)
 				switch {
 				case api == 34:
-					cfg = android14(t, kind)
+					cfg = android14(kind)
 					// The reference of 32 bits has a newer libc.
 					reference = strings.NewReplacer("rt 42 64", "rt 41 64", "39 40 41 not", "39 40 not").Replace(reference)
 				default:

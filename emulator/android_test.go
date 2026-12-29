@@ -11,10 +11,6 @@ import (
 // name another version.
 func TestMain(m *testing.M) {
 	if os.Getenv("GONIDBG_TEST_API") == "34" {
-		a, _ := chooseAndroid(34)
-		if a.assets = os.Getenv("GONIDBG_ANDROID14"); a.assets == "" {
-			panic("GONIDBG_TEST_API needs GONIDBG_ANDROID14")
-		}
 		defaultAPI = 34
 	}
 	os.Exit(m.Run())
@@ -90,22 +86,16 @@ func TestChoosingTheVersion(t *testing.T) {
 	}
 }
 
-// android14 is the configuration to run the libraries of Android 14, which are not in
-// the repository yet: $GONIDBG_ANDROID14 is a directory with android/sdk34 in it.
-func android14(t *testing.T, kind *abi) Config {
-	t.Helper()
-	root := os.Getenv("GONIDBG_ANDROID14")
-	if root == "" {
-		t.Skip("no libraries of Android 14: set GONIDBG_ANDROID14")
-	}
-	return Config{API: 34, AssetRoot: root, ABI: kind.name}
+// android14 is the configuration to run the libraries of Android 14.
+func android14(kind *abi) Config {
+	return Config{API: 34, AssetRoot: "../assets", ABI: kind.name}
 }
 
 // Its string functions are IFUNCs, in 64 bits nine and in 32 bits eleven of them.
 func TestStringsOfAndroid14(t *testing.T) {
 	for _, kind := range []*abi{arm64ABI, arm32ABI} {
 		t.Run(kind.name, func(t *testing.T) {
-			e := orderEmulator(t, "", android14(t, kind))
+			e := orderEmulator(t, "", android14(kind))
 			str := e.WriteCStringAlloc
 			ptr := func(v uint64) uint64 { return v & kind.allOnes() }
 			s := str("hello, world")

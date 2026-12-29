@@ -29,7 +29,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | gdb and IDA servers | no | |
 | Stack unwinder | no | |
 | 32-bit libraries (`armeabi-v7a`) | done | `interp` engine, ARMv7 and ARMv8.0. See [ARM32.md](ARM32.md) |
-| Other Android versions | part | 14 (API level 34) runs everything that 6 does, with libraries to be given: see [ANDROID14.md](ANDROID14.md). unidbg bundles 19, 23 and 36 |
+| Other Android versions | part | 14 (API level 34) runs everything that 6 does: see [ANDROID14.md](ANDROID14.md). unidbg bundles 19, 23 and 36 |
 | iOS | no | |
 
 ## What is compared with what

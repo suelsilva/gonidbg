@@ -60,3 +60,4 @@ doubao-sign
 !/internal/zoneinfo/zoneinfo.zip
 !/emulator/testdata/newer.txt
 !/emulator/testdata/newer-32.txt
+!/assets/licenses/*.txt

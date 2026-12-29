@@ -23,6 +23,27 @@ All trademarks and copyrights in those components belong to their respective
 owners.
 
 --------------------------------------------------------------------------------
+Bundled third-party binaries of Android 14 (under assets/android/sdk34/)
+--------------------------------------------------------------------------------
+
+Built and published by The Android Open Source Project, and redistributed unmodified.
+Where each file comes from, with its hash, is in assets/SOURCES.md. The full notices are
+in assets/licenses/, and in every binary: "gonidbg -licenses" prints them.
+
+  - libc.so / libm.so / libdl.so — bionic, Apache License 2.0, BSD, MIT and others of
+    that kind: assets/licenses/android14-runtime.txt.
+  - libcrypto.so / libssl.so — BoringSSL, under the OpenSSL, SSLeay, ISC, MIT and BSD
+    licenses: assets/licenses/android14-boringssl.txt.
+  - libcpp.so — LLVM's libc++, MIT and University of Illinois/NCSA licenses:
+    assets/licenses/android14-libcxx.txt.
+  - libz.so — zlib license: assets/licenses/android14-zlib.txt.
+  - liblog.so — Android 6's, Apache License 2.0: assets/licenses/android6-liblog.txt.
+
+This product includes software developed by the OpenSSL Project for use in the OpenSSL
+Toolkit (http://www.openssl.org/), and cryptographic software written by Eric Young
+(eay@cryptsoft.com).
+
+--------------------------------------------------------------------------------
 Interoperating projects (NOT distributed with this source)
 --------------------------------------------------------------------------------
 

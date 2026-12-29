@@ -421,7 +421,8 @@ gonidbg/
 │   ├── native/            内置自编译 AArch64 测试/演示库（C 源码 + 预编译 native.so）
 │   ├── run/               基础 API 完整演示程序
 │   └── douyin/            生产级复杂混淆 .so 签名复现参考架构（第三方 .so 需自备，不随库分发）
-└── assets/android/sdk23/  内置 AOSP Android 6.0 (API 23) 64 位 bionic sysroot（libc/libm/libdl/libz/libc++/libcrypto 等）
+└── assets/android/sdk23/  内置 AOSP Android 6.0 (API 23) bionic sysroot（libc/libm/libdl/libz/libc++/libcrypto 等），默认使用
+    assets/android/sdk34/  内置 AOSP Android 14 (API 34) 运行库，用 `Config.API: 34` 或 `-api 34` 选择（见 [ANDROID14.md](ANDROID14.md)）
 ```
 
 ---
@@ -455,7 +456,7 @@ GONIDBG_DIFF_N=100000 go test -tags unicorn -run TestDiffUnicorn ./internal/emu
 - **[unidbg](https://github.com/zhkl0228/unidbg)**（Apache-2.0）：开创了离线模拟 Android/iOS Native 库的架构范式，是本项目的设计灵感来源。
 - **[Unicorn Engine](https://github.com/unicorn-engine/unicorn)**（GPLv2）：可选的动态加载 CPU 后端，也是本项目纯 Go 解释器百万级指令差分校准的基准参照。
 - **[dynarmic](https://github.com/lioncash/dynarmic)**（0BSD）：可选的高性能静态链接 ARM64 JIT 后端。
-- **AOSP Bionic & Sysroot Libraries**（Apache-2.0 / BSD）：`assets/android/sdk23/` 下内置的 Android 原生运行时库，完整声明见 [NOTICE](NOTICE)。
+- **AOSP Bionic & Sysroot Libraries**（Apache-2.0 / BSD）：`assets/android/sdk23/` 与 `assets/android/sdk34/` 下内置的 Android 原生运行时库，完整声明见 [NOTICE](NOTICE)，来源见 [assets/SOURCES.md](assets/SOURCES.md)，也可用 `gonidbg -licenses` 打印。
 
 `gonidbg` 自身源码采用 **Apache-2.0** 许可证发布（见 [LICENSE](LICENSE)）。Unicorn 后端通过运行时 `dlopen` / `LoadLibrary` 隔离在动态库边界之外；纯 Go `interp` 后端与静态链接的 `dynarmic`（0BSD）后端均无任何传染性（Copyleft）许可限制。
 

@@ -19,7 +19,7 @@ func TestSystemAgainstAndroid(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, kind := range []*abi{arm64ABI, arm32ABI} {
-		cfg := android14(t, kind)
+		cfg := android14(kind)
 		cfg.SOPath, cfg.Engine, cfg.Epoch, cfg.ProcessName = "testdata/system"+map[*abi]string{arm32ABI: "-arm32"}[kind]+".so", "interp", 1700000000, "com.example.probe"
 		for i, want := range strings.Split("\n"+string(raw), "\n== ")[1:] {
 			name, _, _ := strings.Cut(want, "\n")

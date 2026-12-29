@@ -424,10 +424,10 @@ func (e *Emulator) resolveAnywhere(name string, ref loader.Ref) (uint64, bool) {
 // compatPath is where compatLib is: with the first version's libraries, whichever runs.
 // The one that runs may still not have all that a library asks for.
 func (e *Emulator) compatPath() string {
-	in := func(assets string) string { return filepath.Join(embedded.root(assets), e.abi.lib, compatLib) }
+	in := func(assets string) string { return filepath.Join(androids[0].root(assets), e.abi.lib, compatLib) }
 	path := in(e.cfg.AssetRoot)
 	if _, err := os.Stat(path); err != nil {
-		if assets, err := embeddedAssetRoot(); err == nil {
+		if assets, err := embeddedAssetRoot(e.android); err == nil {
 			path = in(assets)
 		}
 	}

@@ -426,7 +426,8 @@ gonidbg/
 │   ├── native/            Self-contained AArch64 test/demo shared library (C source + prebuilt native.so)
 │   ├── run/               End-to-end API walkthrough
 │   └── douyin/            Reference architecture for a commercial obfuscated .so (bring your own .so)
-└── assets/android/sdk23/  Bundled AOSP Android 6.0 (API 23) arm64 bionic sysroot (libc/libm/libdl/libz/libc++/libcrypto)
+└── assets/android/sdk23/  Bundled AOSP Android 6.0 (API 23) bionic sysroot (libc/libm/libdl/libz/libc++/libcrypto), the default
+    assets/android/sdk34/  Bundled AOSP Android 14 (API 34) libraries, with `Config.API: 34` or `-api 34` (see [ANDROID14.md](ANDROID14.md))
 ```
 
 ---
@@ -460,7 +461,7 @@ GONIDBG_DIFF_N=100000 go test -tags unicorn -run TestDiffUnicorn ./internal/emu
 - **[unidbg](https://github.com/zhkl0228/unidbg)** (Apache-2.0): pioneered offline Android/iOS native library emulation and inspired this project.
 - **[Unicorn Engine](https://github.com/unicorn-engine/unicorn)** (GPLv2): optional dynamically loaded CPU backend and differential verification reference.
 - **[dynarmic](https://github.com/lioncash/dynarmic)** (0BSD): optional statically linked ARM64 C++20 JIT backend.
-- **AOSP Bionic & Sysroot Libraries** (Apache-2.0 / BSD): bundled under `assets/android/sdk23/`; see [NOTICE](NOTICE).
+- **AOSP Bionic & Sysroot Libraries** (Apache-2.0 / BSD): bundled under `assets/android/sdk23/` and `assets/android/sdk34/`; see [NOTICE](NOTICE), and [assets/SOURCES.md](assets/SOURCES.md) for where they come from. `gonidbg -licenses` prints them all.
 
 `gonidbg`'s own source code is licensed under **Apache-2.0** (see [LICENSE](LICENSE)). The Unicorn backend is loaded dynamically at runtime (`dlopen`/`LoadLibrary`) to respect GPLv2 library boundaries, while both the pure-Go `interp` backend and the statically linked `dynarmic` (0BSD) backend carry zero copyleft obligations.
 

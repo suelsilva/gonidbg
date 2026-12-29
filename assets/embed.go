@@ -1,5 +1,6 @@
-// Package assets carries the bundled Android sysroot (AOSP API 23 bionic,
-// zoneinfo and the synthetic /proc and property files) inside the binary, so a
+// Package assets carries the bundled Android sysroots (AOSP API 23 bionic,
+// zoneinfo and the synthetic /proc and property files, and the libraries of API
+// 34, see SOURCES.md) inside the binary, so a
 // program built on gonidbg runs without an assets/ directory next to it.
 //
 // The emulator prefers an assets/ directory on disk when it finds one and only
@@ -14,3 +15,9 @@ import "embed"
 //
 //go:embed all:android
 var FS embed.FS
+
+// Licenses holds the notices of the bundled libraries, under "licenses". They have to
+// go wherever the libraries do, and these go inside of every binary.
+//
+//go:embed licenses
+var Licenses embed.FS

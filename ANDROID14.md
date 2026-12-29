@@ -1,12 +1,13 @@
 # Plan: a newer Android (14, API level 34)
 
-Status: **the 8 stages are done.** Same rules as the rest of the fork: Go only,
-`interp` engine, no cgo, no JVM, no other module. Both versions are kept, side by side.
-Android 6 stays the default until this one passes the same tests.
+Status: **the 8 stages are done, and the libraries are in the repository.** Same rules as
+the rest of the fork: Go only, `interp` engine, no cgo, no JVM, no other module. Both
+versions are kept, side by side. Android 6 stays the default; `Config.API: 34`, or
+`-api 34` in the command, runs Android 14.
 
-The libraries are not in the repository yet. The tests that need them look in
-`$GONIDBG_ANDROID14`, a directory with `android/sdk34/lib64` and `lib` in it, and are
-skipped without it.
+Where the libraries come from is in [assets/SOURCES.md](assets/SOURCES.md), with the hash
+of each. The tests run everything on both versions: `go test ./...`, and
+`GONIDBG_TEST_API=34 go test ./emulator`.
 
 ## Why
 
@@ -21,7 +22,7 @@ is the behaviour: another allocator, other thread structures, another
 |---|---|
 | Why 14? | It is the last version whose libraries are all published, built, in AOSP: bionic in `prebuilts/runtime`, the others in `prebuilts/vndk/v34`, which ended there. For 15 and 16 only bionic is, and it is the same file for both |
 | Which files? | From branch `android14-release`: `com.android.runtime-arm64.apex` (11.2 MB) and `-arm.apex` (5.2 MB), of which only libc, libm, libdl and `ld-android` are kept. From `vndk/v34`: libc++, libz, libcrypto and libssl for both, 4.5 MB |
-| Under which licence? | All of them allow redistribution: bionic Apache 2.0 and BSD, libc++ MIT or NCSA, zlib its own, BoringSSL those of OpenSSL and ISC. To be written in `NOTICE` when they enter |
+| Under which licence? | All of them allow redistribution: bionic Apache 2.0 and BSD, libc++ MIT or NCSA, zlib its own, BoringSSL those of OpenSSL and ISC. In `NOTICE` and `assets/licenses`, and in every binary (`gonidbg -licenses`) |
 | And liblog? | Published only as a stub to link with. Either built from its source with the NDK, or Android 6's, whose output is done in Go anyway |
 | The emulator images of the SDK? | No. Android 11 and 12 for PC do have ARM libraries, but their libc hands `malloc`, `exit` and others to the PC's (`native_bridge_malloc`): it is not the libc of a phone. The SDK's terms are another obstacle. They are good to try things on |
 | Newer libraries of an app on Android 6's libc? | They work: Android 12's libcrypto, libssl, libc++ and libz load and initialize today |
@@ -123,7 +124,7 @@ exists of 14.
    the manual's); Go (AES, SHA, rounding, the real libcrypto, libz, libm and a TLS 1.3
    connection of Android 14); and random C++ programs, against a PC.
 8. **Audit: done.** All the tests of `emulator` run on either version
-   (`GONIDBG_TEST_API=34`, with `GONIDBG_ANDROID14`), and pass. What it found:
+   (`GONIDBG_TEST_API=34`), and pass. What it found:
    - `libcompat.so`, which gives Android 6 the functions of newer versions, was compared
      with Android 14's own libc (`emulator/testdata/newer.cc`, 371 lines in each ABI).
      About 45 answers were wrong, some of them badly: `in6addr_any` was not exported,
@@ -140,8 +141,7 @@ exists of 14.
      loopback interface, compared with Linux's.
    - `open` of a directory that does not exist gave `ENOTDIR`.
 
-What is left for the version to enter: its libraries in the repository, with their
-licences in `NOTICE`; `liblog` of its own; `libandroid` beyond assets, on both versions
+What is left: a `liblog` of its own; `libandroid` beyond assets, on both versions
 (looper, sensors and configuration answer 0).
 
 ## Open questions
@@ -151,7 +151,8 @@ licences in `NOTICE`; `liblog` of its own; `libandroid` beyond assets, on both v
   to give.
 - **Cost**, measured: an emulator starts in 10 ms, to Android 6's 6, and takes 4 to 5 MB,
   to its 2.
-- **Size.** The binary carries the libraries: about 7 MB more, if both versions go.
+- **Size.** The binary carries the libraries: 7.4 MB more for this version and its
+  notices. A program that finds no `assets` directory unpacks only the version it runs.
 
 ## Risks
 
