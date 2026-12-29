@@ -12,6 +12,16 @@ type android struct {
 	api     int
 	dir     string                  // of its files, under AssetRoot/android
 	threads map[uint64]threadLayout // by the size of a pointer
+	// globals is for the versions whose libc starts itself, with what the linker left
+	// for it (start.go). Android 6's is not run: what it would do is done in Go.
+	globals map[uint64]globalsLayout
+}
+
+// globalsLayout has the offsets in bionic's libc_shared_globals. They are of the very
+// libc that is bundled, taken from its code (getauxval, __libc_preinit_impl,
+// __libc_init_common).
+type globalsLayout struct {
+	auxv, tlsGeneration, progname, environ uint64
 }
 
 // threadLayout has the offsets in a thread's block, which starts with bionic's
@@ -22,6 +32,12 @@ type threadLayout struct {
 	attrSize uint64
 	result   uint64 // return_value, stored by pthread_exit
 	slots    uint64 // the TLS slots, where the thread pointer points
+
+	// Since Android 10. dtv and tls are places in the block that are ours to choose.
+	stackTop uint64
+	tlsPtr   uint64 // the field that points to bionic_tls
+	dtv      uint64 // an empty table of dynamic thread-local variables
+	tls      uint64 // bionic_tls: keys, and the buffers of strerror and others
 }
 
 const defaultAPI = 23
@@ -34,8 +50,11 @@ var androids = []*android{
 	// Since Android 10 the slots are not part of the structure, and some are before
 	// the thread pointer. Where they go is up to us; here, past the structure.
 	{api: 34, dir: "sdk34", threads: map[uint64]threadLayout{
-		8: {tid: 0x10, attr: 0x18, attrSize: 56, result: 0x70, slots: 0x800},
-		4: {tid: 0x08, attr: 0x10, attrSize: 24, result: 0x38, slots: 0x800},
+		8: {tid: 0x10, attr: 0x18, attrSize: 56, result: 0x70, slots: 0x800, stackTop: 0x90, tlsPtr: 0x2f8, dtv: 0x700, tls: 0xb000},
+		4: {tid: 0x08, attr: 0x10, attrSize: 24, result: 0x38, slots: 0x800, stackTop: 0x4c, tlsPtr: 0x294, dtv: 0x700, tls: 0xb000},
+	}, globals: map[uint64]globalsLayout{
+		8: {auxv: 0x418, tlsGeneration: 0x478, progname: 0x630, environ: 0x638},
+		4: {auxv: 0x414, tlsGeneration: 0x434, progname: 0x51c, environ: 0x520},
 	}},
 }
 

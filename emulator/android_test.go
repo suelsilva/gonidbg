@@ -31,17 +31,25 @@ func TestChoosingTheVersion(t *testing.T) {
 		}
 	}
 
-	// With Android 6's libc in the place of the other's, everything but the version is
-	// known to work: what is seen is which files and which layout are used.
-	if err := os.CopyFS(filepath.Join(root, "android", "sdk34"), os.DirFS("../assets/android/sdk23")); err != nil {
+	// A version that is Android 6 in another directory, with another layout: what is
+	// seen is that those are the ones used.
+	other := *androids[0]
+	other.api, other.dir, other.threads = 99, "sdk99", map[uint64]threadLayout{}
+	for ptr, layout := range androids[0].threads {
+		layout.slots = 0x800
+		other.threads[ptr] = layout
+	}
+	androids = append(androids, &other)
+	defer func() { androids = androids[:len(androids)-1] }()
+	if err := os.CopyFS(filepath.Join(root, "android", "sdk99"), os.DirFS("../assets/android/sdk23")); err != nil {
 		t.Fatal(err)
 	}
 	for _, kind := range []*abi{arm64ABI, arm32ABI} {
-		e, err := New(Config{API: 34, AssetRoot: root, ABI: kind.name})
+		e, err := New(Config{API: 99, AssetRoot: root, ABI: kind.name})
 		if err != nil {
 			t.Fatalf("%s: %v", kind.name, err)
 		}
-		if dir := filepath.Join(root, "android", "sdk34", kind.lib); e.API() != 34 || filepath.Dir(e.modules[0].path) != dir {
+		if dir := filepath.Join(root, "android", "sdk99", kind.lib); e.API() != 99 || filepath.Dir(e.modules[0].path) != dir {
 			t.Errorf("%s: API %d, and libc is %s", kind.name, e.API(), e.modules[0].path)
 		}
 		if b, err := e.fs.Read("/system/" + kind.lib + "/libm.so"); err != nil || len(b) == 0 {

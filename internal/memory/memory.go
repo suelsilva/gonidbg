@@ -26,6 +26,16 @@ type Region struct {
 	Size uint64
 	Prot int
 	Desc string // e.g. "[stack]", "libc.so", "mmap"
+	// Unbacked: only the addresses are taken, and the engine has no pages there. It is
+	// how a large PROT_NONE mapping is kept, of which most is never used. Protect with
+	// any access ends it.
+	Unbacked bool
+}
+
+// sub is the part [lo, hi) of r.
+func (r Region) sub(lo, hi uint64) Region {
+	r.Addr, r.Size = lo, hi-lo
+	return r
 }
 
 func (r Region) End() uint64 { return r.Addr + r.Size }
@@ -96,7 +106,7 @@ func (s *Space) Map(addr, size uint64, prot int, desc string) error {
 		r := s.regions[idx]
 		return fmt.Errorf("memory: map 0x%x+0x%x overlaps %s@0x%x", addr, size, r.Desc, r.Addr)
 	}
-	s.insertAt(idx, Region{addr, size, prot, desc})
+	s.insertAt(idx, Region{Addr: addr, Size: size, Prot: prot, Desc: desc})
 	return nil
 }
 
@@ -116,7 +126,7 @@ func (s *Space) Mmap(size uint64, prot int, desc string) uint64 {
 		r := occ[i]
 		if r.Addr >= s.mmapTop {
 			if s.mmapTop > cursor && s.mmapTop-cursor >= size {
-				s.insertSorted(Region{cursor, size, prot, desc})
+				s.insertSorted(Region{Addr: cursor, Size: size, Prot: prot, Desc: desc})
 				return cursor
 			}
 			// Do not collide with any fixed region mapped at or above mmapTop.
@@ -126,7 +136,7 @@ func (s *Space) Mmap(size uint64, prot int, desc string) uint64 {
 				}
 				if cursor+size <= r.Addr {
 					s.mmapTop = cursor + size
-					s.insertSorted(Region{cursor, size, prot, desc})
+					s.insertSorted(Region{Addr: cursor, Size: size, Prot: prot, Desc: desc})
 					return cursor
 				}
 			}
@@ -134,7 +144,7 @@ func (s *Space) Mmap(size uint64, prot int, desc string) uint64 {
 			continue
 		}
 		if r.Addr > cursor && r.Addr-cursor >= size {
-			s.insertSorted(Region{cursor, size, prot, desc})
+			s.insertSorted(Region{Addr: cursor, Size: size, Prot: prot, Desc: desc})
 			return cursor
 		}
 		if r.End() > cursor {
@@ -143,7 +153,7 @@ func (s *Space) Mmap(size uint64, prot int, desc string) uint64 {
 	}
 
 	if s.mmapTop > cursor && s.mmapTop-cursor >= size {
-		s.insertSorted(Region{cursor, size, prot, desc})
+		s.insertSorted(Region{Addr: cursor, Size: size, Prot: prot, Desc: desc})
 		return cursor
 	}
 	if cursor < s.mmapTop {
@@ -154,7 +164,7 @@ func (s *Space) Mmap(size uint64, prot int, desc string) uint64 {
 		return 0
 	}
 	s.mmapTop = addr + size
-	s.insertSorted(Region{addr, size, prot, desc})
+	s.insertSorted(Region{Addr: addr, Size: size, Prot: prot, Desc: desc})
 	return addr
 }
 
@@ -175,10 +185,10 @@ func (s *Space) Munmap(addr, size uint64) {
 			continue
 		}
 		if r.Addr < addr {
-			out = append(out, Region{r.Addr, addr - r.Addr, r.Prot, r.Desc})
+			out = append(out, r.sub(r.Addr, addr))
 		}
 		if end < r.End() {
-			out = append(out, Region{end, r.End() - end, r.Prot, r.Desc})
+			out = append(out, r.sub(end, r.End()))
 		}
 	}
 	s.regions = out
@@ -203,13 +213,15 @@ func (s *Space) Protect(addr, size uint64, prot int) error {
 		}
 		hit = true
 		if r.Addr < addr {
-			out = append(out, Region{r.Addr, addr - r.Addr, r.Prot, r.Desc})
+			out = append(out, r.sub(r.Addr, addr))
 		}
 		lo := max(r.Addr, addr)
 		hi := min(r.End(), end)
-		out = append(out, Region{lo, hi - lo, prot, r.Desc})
+		part := r.sub(lo, hi)
+		part.Prot, part.Unbacked = prot, r.Unbacked && prot == 0
+		out = append(out, part)
 		if r.End() > end {
-			out = append(out, Region{end, r.End() - end, r.Prot, r.Desc})
+			out = append(out, r.sub(end, r.End()))
 		}
 	}
 	if !hit {
@@ -217,6 +229,14 @@ func (s *Space) Protect(addr, size uint64, prot int) error {
 	}
 	s.regions = out
 	return nil
+}
+
+// SetUnbacked marks the region at addr as Unbacked.
+func (s *Space) SetUnbacked(addr uint64) {
+	i := sort.Search(len(s.regions), func(i int) bool { return s.regions[i].Addr >= addr })
+	if i < len(s.regions) && s.regions[i].Addr == addr {
+		s.regions[i].Unbacked = true
+	}
 }
 
 // Find returns the region containing addr, if any.

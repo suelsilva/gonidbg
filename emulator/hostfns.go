@@ -48,6 +48,10 @@ func registerHostFns(e *Emulator) {
 		e.hostByName["dl_unwind_find_exidx"] = hostFindExidx
 	}
 
+	if e.android.startsItself() {
+		registerStartFns(e)
+	}
+
 	e.installNDK()
 	e.loadProperties()
 	e.hostByName["__system_property_get"] = hostSystemPropertyGet

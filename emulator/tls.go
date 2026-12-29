@@ -29,6 +29,12 @@ func (e *Emulator) initThread(block uint64, tid int) {
 	e.putPtr(slots+tlsSlotSelf*ptr, slots)
 	e.putPtr(slots+tlsSlotThread*ptr, block)
 	_ = e.WriteU32(block+e.thread.tid, uint32(tid))
+	if e.android.startsItself() {
+		_ = e.WriteU32(block+e.thread.tid+4, uint32(e.kctx.Pid)) // cached_pid
+		e.putPtr(slots+tlsSlotSelf*ptr, block+e.thread.dtv)
+		e.putPtr(slots-ptr, block+e.thread.tls) // TLS_SLOT_BIONIC_TLS is -1
+		e.putPtr(block+e.thread.tlsPtr, block+e.thread.tls)
+	}
 	if guard, ok := e.syms["__stack_chk_guard"]; ok {
 		v, _ := e.ReadPointer(guard)
 		e.putPtr(slots+tlsSlotStackGuard*ptr, v)
@@ -47,8 +53,12 @@ func (e *Emulator) reserveTLS(img *loader.Image) (loader.TLS, error) {
 		}
 	}
 	at = (at+slots+img.TLSAlign-1)&^(img.TLSAlign-1) - slots // blocks are page-aligned
-	if slots+at+img.TLSMemSz > fiberTLSSize {
-		return loader.TLS{}, fmt.Errorf("no room for %d bytes of thread-local storage: %d are left", img.TLSMemSz, fiberTLSSize-slots-at)
+	end := uint64(fiberTLSSize)
+	if e.thread.tls != 0 {
+		end = e.thread.tls
+	}
+	if slots+at+img.TLSMemSz > end {
+		return loader.TLS{}, fmt.Errorf("no room for %d bytes of thread-local storage: %d are left", img.TLSMemSz, int64(end-slots-at))
 	}
 	if e.tlsDesc == 0 {
 		// ldr x0, [x0, #8] ; ret

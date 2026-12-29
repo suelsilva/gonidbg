@@ -7,7 +7,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Area | State | Notes |
 |---|---|---|
 | ARMv8.0 instructions | done | All of SIMD/FP checked against LLVM's disassembler: nothing missing, nothing extra |
-| ARMv8.1+ instructions | part | LSE atomics yes; FP16, dot product, RDM, FCMA no. `getauxval` does not announce them |
+| ARMv8.1+ instructions | part | LSE atomics are written and turned off (`featLSE`); FP16, dot product, RDM, FCMA no. `getauxval` does not announce any |
 | Loading | done | `DT_NEEDED`, packed relocations, ELF TLS (the general-dynamic model is written but untested), libraries from the APK (`LoadAPKLibrary`) |
 | Names in several libraries | done | Searched in Android 6's order, by the linker and `dlsym` (`emulator/link.go`). Symbol versions are not compared |
 | C++ exceptions | done | |
@@ -29,7 +29,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | gdb and IDA servers | no | |
 | Stack unwinder | no | |
 | 32-bit libraries (`armeabi-v7a`) | done | `interp` engine. See [ARM32.md](ARM32.md) |
-| Other Android versions | no | unidbg also bundles API levels 19 and 36; here it is 23 |
+| Other Android versions | part | 14 (API level 34) is on its way, see [ANDROID14.md](ANDROID14.md). unidbg bundles 19, 23 and 36 |
 | iOS | no | |
 
 ## What is compared with what

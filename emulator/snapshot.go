@@ -168,7 +168,9 @@ func (e *Emulator) guestRanges() []memRange {
 		rs = append(rs, memRange{kernel.BrkBase, top - kernel.BrkBase, emu.ProtRead | emu.ProtWrite})
 	}
 	for _, r := range e.mem.Regions() {
-		rs = append(rs, memRange{r.Addr, r.Size, r.Prot})
+		if !r.Unbacked {
+			rs = append(rs, memRange{r.Addr, r.Size, r.Prot})
+		}
 	}
 	return rs
 }

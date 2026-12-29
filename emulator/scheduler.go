@@ -243,6 +243,9 @@ func (e *Emulator) newFiber(routine, arg, attr uint64) *fiber {
 	e.initThread(tls, tid)
 	copy(at[ptr:], e.abi.appendPointer(e.abi.appendPointer(nil, base), size)) // pthread_getattr_np reports these
 	_ = e.be.MemWrite(tls+layout.attr, at)
+	if layout.stackTop != 0 {
+		e.putPtr(tls+layout.stackTop, base+size)
+	}
 	e.kctx.InheritSigMask(tid)
 	for _, m := range e.modules {
 		e.initTLS(m, tls)

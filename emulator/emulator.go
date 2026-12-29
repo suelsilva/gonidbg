@@ -222,17 +222,18 @@ func (m *Module) guestPath(pkg string) string {
 
 // Emulator is one isolated guest process.
 type Emulator struct {
-	cfg      Config
-	abi      *abi
-	android  *android
-	thread   threadLayout // of android, for abi
-	ifuncErr error        // of the library being linked
-	engine   string       // resolved CPU engine name ("interp" / "unicorn" / "dynarmic")
-	be       emu.Backend
-	mem      *memory.Space
-	vm       *dvm.VM
-	fs       *vfs.VFS
-	kctx     *kernel.Context
+	cfg           Config
+	abi           *abi
+	android       *android
+	thread        threadLayout // of android, for abi
+	ifuncErr      error        // of the library being linked
+	sharedGlobals uint64       // libc_shared_globals, for a libc that starts itself
+	engine        string       // resolved CPU engine name ("interp" / "unicorn" / "dynarmic")
+	be            emu.Backend
+	mem           *memory.Space
+	vm            *dvm.VM
+	fs            *vfs.VFS
+	kctx          *kernel.Context
 
 	modules  []*Module
 	main     *Module           // the Config.SOPath module, if any
@@ -666,7 +667,8 @@ func (e *Emulator) boot() error {
 		}
 		// Core bionic libraries require kernel/linker preinit structures we
 		// replace on the host side, so mark their init_array as already handled.
-		m.init.done = true
+		// Those of later versions are given the structures: see startLibc.
+		m.init.done = !e.android.startsItself()
 	}
 	// Ensure every host-implemented symbol points to its canonical stub in e.syms
 	// so e.Sym("dlopen"), dlsym(RTLD_DEFAULT, "dlopen"), and e.ReplaceSymbol("dlopen", ...)
@@ -677,8 +679,13 @@ func (e *Emulator) boot() error {
 	e.sigReturn = e.makeStub("rt_sigreturn")
 	e.threadExit = e.afterStartRoutine(e.modules[0])
 
-	e.setupDevice()
+	progname, environ := e.setupDevice()
 	e.registerMainThread(e.modules[0])
+	if e.android.startsItself() {
+		if err := e.startLibc(progname, environ); err != nil {
+			return err
+		}
+	}
 	if e.cfg.SOPath == "" {
 		return nil
 	}

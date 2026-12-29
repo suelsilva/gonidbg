@@ -393,6 +393,7 @@ func (m *Memory) DropCode() {
 // HostRead copies guest memory into dst, ignoring protection (like
 // uc_mem_read). Every touched page must be mapped.
 func (m *Memory) HostRead(addr uint64, dst []byte) error {
+	addr = untag(addr)
 	if err := m.hostCheck("read", addr, uint64(len(dst))); err != nil {
 		return err
 	}
@@ -413,6 +414,7 @@ func (m *Memory) HostRead(addr uint64, dst []byte) error {
 // HostWrite copies src into guest memory, ignoring protection (like
 // uc_mem_write). Decoded instructions on the touched pages are dropped.
 func (m *Memory) HostWrite(addr uint64, src []byte) error {
+	addr = untag(addr)
 	if err := m.hostCheck("write", addr, uint64(len(src))); err != nil {
 		return err
 	}
@@ -590,6 +592,18 @@ func (m *Memory) hostCheck(op string, addr, n uint64) error {
 
 // ---- guest accesses --------------------------------------------------------
 
+// untag drops the top byte of an address, which the processor ignores in data
+// accesses (TBI, always on for Linux processes) and allocators keep their own marks
+// in. Bit 55 tells the kernel's half of the address space, where it stays. The fast
+// paths below do not look at it: a tagged address misses the TLB, and is untagged on
+// the slow path.
+func untag(addr uint64) uint64 {
+	if addr>>56 != 0 && addr>>55&1 == 0 {
+		return addr & (1<<56 - 1)
+	}
+	return addr
+}
+
 // Fault is a guest memory access the address space could not satisfy.
 type Fault struct {
 	Kind int // MemReadUnmapped, MemWriteProt, ...
@@ -617,6 +631,9 @@ func (m *Memory) guestPage(kind int, addr uint64, size int, value int64) *page {
 		need, unmapped, prot = ProtWrite, MemWriteUnmapped, MemWriteProt
 	case MemFetch:
 		need, unmapped, prot = ProtExec, MemFetchUnmapped, MemFetchProt
+	}
+	if kind != MemFetch {
+		addr = untag(addr)
 	}
 	for retry := 0; ; retry++ {
 		p := m.lookup(addr >> PageBits)
@@ -668,6 +685,9 @@ func callMemHooks(hs []*memHook, addr uint64, size int, value int64) {
 }
 
 func (m *Memory) readSlow(addr uint64, size int) uint64 {
+	if a := untag(addr); a != addr {
+		return m.ReadN(a, size)
+	}
 	off := addr & pageMask
 	if off <= PageSize-uint64(size) {
 		vpn := addr >> PageBits
@@ -715,6 +735,10 @@ func pageData(p *page) *[PageSize]byte {
 }
 
 func (m *Memory) writeSlow(addr uint64, size int, v uint64) {
+	if a := untag(addr); a != addr {
+		m.WriteN(a, size, v)
+		return
+	}
 	off := addr & pageMask
 	if off <= PageSize-uint64(size) {
 		vpn := addr >> PageBits

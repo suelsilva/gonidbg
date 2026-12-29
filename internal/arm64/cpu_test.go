@@ -3,6 +3,7 @@ package arm64
 import (
 	"encoding/binary"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -700,5 +701,51 @@ func TestCRC32AndCRC32C(t *testing.T) {
 	}
 	if got := uint32(c.X(3)) ^ 0xffffffff; got != 0xe3069283 {
 		t.Errorf("CRC32C(\"123456789\") = %#x, want 0xe3069283", got)
+	}
+}
+
+// The top byte of an address of data does not count, in every kind of access: one
+// register, two, a vector, several of them, exclusive, atomic, and across pages.
+func TestTopByteIsIgnored(t *testing.T) {
+	const mark = 0xb4 << 56
+	for name, c := range map[string]struct {
+		store, load uint32
+		regs        int
+	}{
+		"str/ldr x": {0xf9000001, 0xf9400002, 1}, // str x1, [x0] ; ldr x2, [x0]
+		"strb/ldrb": {0x39000001, 0x39400002, 1}, // the low byte
+		"stp/ldp":   {0xa9000c01, 0xa9401002, 2}, // stp x1, x3, [x0] ; ldp x2, x4, [x0]
+		"str/ldr q": {0x3d800001, 0x3dc00002, 0}, // str q1, [x0] ; ldr q2, [x0]
+		"st1/ld1":   {0x4c007001, 0x4c407002, 0}, // st1 {v1.16b}, [x0] ; ld1 {v2.16b}, [x0]
+		"stlr/ldar": {0xc89ffc01, 0xc8dffc02, 1}, // stlr x1, [x0] ; ldar x2, [x0]
+		"str/ldxr":  {0xf9000001, 0xc85f7c02, 1}, // str x1, [x0] ; ldxr x2, [x0]
+	} {
+		for _, at := range []uint64{tData + 0x100, tData + 0xff8 - 4} {
+			if at&7 != 0 && (strings.HasPrefix(name, "stlr") || strings.HasSuffix(name, "ldxr")) {
+				continue // these have to be aligned
+			}
+			cpu := newTest(t, c.store, c.load)
+			cpu.R[0], cpu.R[1], cpu.R[3] = at|mark, 0x1122334455667788, 0x99
+			cpu.V[1] = Vec{0x1122334455667788, 0x99aabbccddeeff00}
+			run(t, cpu, 2)
+			var got [16]byte
+			if err := cpu.Mem.HostRead(at, got[:]); err != nil {
+				t.Fatal(err)
+			}
+			if got[0] == 0 {
+				t.Errorf("%s at 0x%x: nothing was stored there", name, at)
+			}
+			switch {
+			case c.regs == 0 && cpu.V[2] != cpu.V[1]:
+				t.Errorf("%s at 0x%x: loaded %x", name, at, cpu.V[2])
+			case c.regs == 2 && (cpu.R[2] != 0x1122334455667788 || cpu.R[4] != 0x99):
+				t.Errorf("%s at 0x%x: loaded %x and %x", name, at, cpu.R[2], cpu.R[4])
+			case c.regs == 1 && cpu.R[2]&0xff != 0x88:
+				t.Errorf("%s at 0x%x: loaded %x", name, at, cpu.R[2])
+			}
+			if cpu.R[0] != at|mark {
+				t.Errorf("%s: the register lost its mark: %x", name, cpu.R[0])
+			}
+		}
 	}
 }

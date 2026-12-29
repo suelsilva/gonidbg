@@ -819,6 +819,11 @@ const (
 	// table entry per mapped guest page, so even PROT_NONE reservations cost
 	// host memory in proportion to their size.
 	maxMapLen = 4 << 30
+	// A reservation (PROT_NONE) costs nothing until it is used, so it may be larger:
+	// scudo, the allocator of Android 11 and later, makes one of 8.25 GiB.
+	maxReserveLen = 256 << 30
+	// minReserveLen is from where a reservation is only an entry in a table.
+	minReserveLen = 1 << 20
 	// maxOverlayFile bounds one file in the in-memory writable overlay.
 	maxOverlayFile = 64 << 20
 	// maxPipeBuf bounds what a pipe may hold unread.
@@ -833,12 +838,13 @@ func sysMmap(c *Context, a [6]uint64) int64 {
 	if rawLen == 0 {
 		return -EINVAL
 	}
-	if rawLen > maxMapLen {
+	prot := int(a[2]) & emu.ProtAll
+	flags := a[3]
+	reserve := c.Mem != nil && prot == emu.ProtNone && flags&mapAnon != 0 && rawLen >= minReserveLen
+	if rawLen > maxMapLen && (!reserve || rawLen > maxReserveLen) {
 		return -ENOMEM
 	}
 	length := pageUp(rawLen)
-	prot := int(a[2]) & emu.ProtAll
-	flags := a[3]
 	fd := int32(a[4])
 	offset := a[5]
 
@@ -878,6 +884,10 @@ func sysMmap(c *Context, a [6]uint64) int64 {
 		}
 	} else {
 		addr = 0x40000000
+	}
+	if reserve {
+		c.Mem.SetUnbacked(addr)
+		return int64(addr)
 	}
 	if err := c.B.MemMap(addr, length, prot|emu.ProtRead); err != nil {
 		// Keep the allocator table in step with the engine: a region left
@@ -2302,7 +2312,7 @@ func sysGetrandom(c *Context, a [6]uint64) int64 {
 }
 
 func sysMunmap(c *Context, a [6]uint64) int64 {
-	if a[1] == 0 || a[0]&0xfff != 0 || a[1] > maxMapLen {
+	if a[1] == 0 || a[0]&0xfff != 0 || a[1] > maxReserveLen {
 		return -EINVAL
 	}
 	c.unmapRange(a[0], pageUp(a[1]))
@@ -2329,7 +2339,7 @@ func (c *Context) unmapRange(addr, size uint64) {
 	tracked := false
 	for ; i < len(regs) && regs[i].Addr < end; i++ {
 		lo, hi := max(regs[i].Addr, addr), min(regs[i].End(), end)
-		_ = c.B.MemUnmap(lo, hi-lo)
+		_ = c.B.MemUnmap(lo, hi-lo) // nothing to do if it is Unbacked
 		tracked = true
 	}
 	if !tracked {
@@ -2344,12 +2354,56 @@ func sysMprotect(c *Context, a [6]uint64) int64 {
 		c.CodeTouched = true
 	}
 	if c.Mem != nil {
+		if done, r := c.protectReserved(a[0]&^0xfff, pageUp(a[1]), int(a[2])); done {
+			return r
+		}
 		_ = c.Mem.Protect(a[0], a[1], int(a[2]))
 	}
 	if err := c.B.MemProtect(a[0]&^0xfff, pageUp(a[1]), int(a[2])); err != nil {
 		return -EPERM
 	}
 	return 0
+}
+
+// protectReserved is mprotect of a range that has reserved addresses in it: with any
+// access, they get their pages now. done is false if there are none.
+func (c *Context) protectReserved(addr, size uint64, prot int) (done bool, ret int64) {
+	end := addr + size
+	regs := c.Mem.Regions()
+	i := sort.Search(len(regs), func(i int) bool { return regs[i].End() > addr })
+	last := i
+	for ; last < len(regs) && regs[last].Addr < end; last++ {
+		done = done || regs[last].Unbacked
+	}
+	if !done {
+		return false, 0
+	}
+	at := addr
+	for _, r := range regs[i:last] {
+		lo, hi := max(r.Addr, addr), min(r.End(), end)
+		if lo != at {
+			return true, -ENOMEM // a hole
+		}
+		at = hi
+		var err error
+		switch {
+		case !r.Unbacked:
+			err = c.B.MemProtect(lo, hi-lo, prot)
+		case prot != emu.ProtNone:
+			if hi-lo > maxMapLen {
+				return true, -ENOMEM
+			}
+			err = c.B.MemMap(lo, hi-lo, prot)
+		}
+		if err != nil {
+			return true, -ENOMEM
+		}
+	}
+	if at != end {
+		return true, -ENOMEM
+	}
+	_ = c.Mem.Protect(addr, size, prot)
+	return true, 0
 }
 
 func pageUp(x uint64) uint64 { return (x + 0xfff) &^ 0xfff }
@@ -2389,7 +2443,7 @@ func sysMadvise(c *Context, a [6]uint64) int64 {
 	for ; i < len(regs) && regs[i].Addr < end; i++ {
 		// A file-backed private mapping would revert to the file's contents,
 		// which the Space does not keep; leave those pages as they are.
-		if regs[i].Desc == descFileMap {
+		if regs[i].Desc == descFileMap || regs[i].Unbacked {
 			continue
 		}
 		c.zeroRange(max(regs[i].Addr, addr), min(regs[i].End(), end))

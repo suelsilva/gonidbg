@@ -44,8 +44,9 @@ func defaultEnv() map[string]string {
 	}
 }
 
-// setupDevice fills in what the guest reads from memory at start-up.
-func (e *Emulator) setupDevice() {
+// setupDevice fills in what the guest reads from memory at start-up. It returns where
+// the name of the program and the environment are.
+func (e *Emulator) setupDevice() (progname, environ uint64) {
 	e.auxv = map[uint64]uint64{
 		4: e.abi.phent, atPageSize: 0x1000, atUID: 10000, atEUID: 10000, atGID: 10000, atEGID: 10000, atHWCap: e.abi.hwcap,
 		atClkTck: 100, atSecure: 0, atHWCap2: 0, atRandom: e.atRandom, atPlatform: e.WriteCStringAlloc(e.abi.platform),
@@ -72,16 +73,18 @@ func (e *Emulator) setupDevice() {
 		vars = append(vars, k+"="+env[k])
 	}
 	e.fs.SetGen("/proc/self/environ", func() []byte { return []byte(strings.Join(vars, "\x00") + "\x00") })
+	var ptrs []byte
+	for _, v := range vars {
+		ptrs = e.abi.appendPointer(ptrs, e.WriteCStringAlloc(v))
+	}
+	progname, environ = e.WriteCStringAlloc(e.fs.ProcessName()), e.WriteScratch(append(ptrs, make([]byte, e.abi.ptr)...))
 	if at, ok := e.syms["__progname"]; ok {
-		e.putPtr(at, e.WriteCStringAlloc(e.fs.ProcessName()))
+		e.putPtr(at, progname)
 	}
 	if at, ok := e.syms["environ"]; ok {
-		var ptrs []byte
-		for _, v := range vars {
-			ptrs = e.abi.appendPointer(ptrs, e.WriteCStringAlloc(v))
-		}
-		e.putPtr(at, e.WriteScratch(append(ptrs, make([]byte, e.abi.ptr)...)))
+		e.putPtr(at, environ)
 	}
+	return progname, environ
 }
 
 // uptimeLine is /proc/uptime: seconds up, and idle over all the cores, as on a
@@ -96,7 +99,9 @@ func (e *Emulator) registerMainThread(libc *Module) {
 	for _, s := range libc.Img.AddrSyms {
 		if s.Name == "_ZL13g_thread_list" {
 			e.threadList = libc.Base + s.Offset
-			e.listThread(mainThread)
+			if !e.android.startsItself() {
+				e.listThread(mainThread)
+			}
 			return
 		}
 	}

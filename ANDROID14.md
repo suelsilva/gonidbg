@@ -1,6 +1,6 @@
 # Plan: a newer Android (14, API level 34)
 
-Status: **stages 1 and 2 of 8 are done.** Same rules as the rest of the fork: Go only,
+Status: **stages 1 to 3 of 8 are done, and most of 4.** Same rules as the rest of the fork: Go only,
 `interp` engine, no cgo, no JVM, no other module. Both versions are kept, side by side.
 Android 6 stays the default until this one passes the same tests.
 
@@ -54,13 +54,18 @@ exists of 14.
    Every library of a load is mapped before any is relocated, since choosing a function
    runs the library's code. Android 14's libc starts in both ABIs, and its string
    functions are right.
-3. **Start of the process.** The linker's half in Go: the shared globals, the slots
-   below the thread pointer, the block of data of each thread, the order of
-   `__libc_preinit`. Done when `snprintf`, `strerror`, `localtime` and C++ exceptions
-   work.
-4. **Memory.** Reservations of gigabytes that cost nothing until they are used, as the
-   allocator (scudo) makes them. In 32 bits it asks for less. Snapshots and `Restore`
-   have to stay as fast as they are.
+3. **Start of the process: done.** `emulator/start.go`. Android 14's libc runs its own
+   constructors, `__libc_preinit` and the others, with what the linker leaves for it:
+   the shared globals, the slot below the thread pointer, the data of each thread, the
+   guard of the stack. The offsets in those structures were read from the code of the
+   libc that is used. The allocator, `snprintf`, `strerror`, C++ exceptions,
+   thread-local variables, libcrypto and libssl work; in 32 bits, all but libc++.
+4. **Memory: most of it done**, since the start needs it. A mapping without access is
+   only an entry in a table until some of it gets access. The interpreter ignores the
+   top byte of the address of data, as every 64-bit ARM process sees it: the allocator
+   keeps a mark there. Left: the marks that `malloc` itself returns to applications
+   (`0xb4` in the top byte), which the system turns on for those built for Android 11
+   and later.
 5. **Threads and signals.** `pthread_create` and the rest on the new structures; the
    calls to the kernel that are missing.
 6. **What an application sees.** Properties, `Build`, `/apex` paths in
@@ -71,7 +76,10 @@ exists of 14.
    them and Android 6's were not. libc++ does not start without loads and stores with
    acquire and release, and libm rounds with `VRINT`. libcrypto and libz use AES, SHA
    and CRC32 if the processor says it has them.
-8. **Audit.** The random programs, the real libraries and the sabotage that the 32 bits
+8. **Audit.** The tests of the repository on Android 14 too: they already run, and what
+   fails is what the stages above have left, and checks that say "23". Android 14's
+   `iconv` answers one of them otherwise than `libcompat.so` does, which is then wrong.
+   The random programs, the real libraries and the sabotage that the 32 bits
    went through, on both versions, in both ABIs; memory and start-up time.
 
 ## Open questions
@@ -79,6 +87,8 @@ exists of 14.
 - **Which device?** Android 6's properties are a Nexus 5X's, from unidbg. For 14 there
   is nothing to copy; the neutral choice is a generic AOSP build that says so. The
   values of a real device are the user's to give.
+- **Cost**, measured: an emulator starts in 10 ms, to Android 6's 6, and takes 4 to 5 MB,
+  to its 2.
 - **Size.** The binary carries the libraries: about 7 MB more, if both versions go.
 
 ## Risks
