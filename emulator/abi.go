@@ -23,25 +23,13 @@ type abi struct {
 	regArgs int    // arguments of a call that go in registers
 	slot    uint64 // bytes of each of the others, on the stack
 	stub    [8]byte
-
-	thread threadLayout
-}
-
-// threadLayout has the offsets in bionic's pthread_internal_t (sdk23).
-type threadLayout struct {
-	tid      uint64
-	attr     uint64 // pthread_attr_t
-	attrSize uint64
-	result   uint64 // return_value, stored by pthread_exit
-	slots    uint64 // the TLS slots, where the thread pointer points
 }
 
 var arm64ABI = &abi{
 	name: "arm64-v8a", machine: elf.EM_AARCH64, ptr: 8, lib: "lib64", appLib: "arm64",
 	platform: "aarch64", hwcap: defaultHWCap, phent: 56,
 	regArgs: 8, slot: 8,
-	stub:   [8]byte{0x01, 0x00, 0x00, 0xd4, 0xc0, 0x03, 0x5f, 0xd6}, // svc #0 ; ret
-	thread: threadLayout{tid: 0x10, attr: 0x18, attrSize: 56, result: 0x70, slots: 0xb0},
+	stub: [8]byte{0x01, 0x00, 0x00, 0xd4, 0xc0, 0x03, 0x5f, 0xd6}, // svc #0 ; ret
 }
 
 // allOnes is (void*)-1.

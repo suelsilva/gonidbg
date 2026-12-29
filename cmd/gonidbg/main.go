@@ -63,7 +63,8 @@ func main() { os.Exit(run()) }
 
 func run() int {
 	engine := flag.String("engine", "", "CPU engine: interp | unicorn | dynarmic (default: auto / $GONIDBG_ENGINE)")
-	assets := flag.String("assets", "", "android sdk23 asset root (auto-located if empty)")
+	assets := flag.String("assets", "", "directory with android/sdk23 in it (auto-located if empty)")
+	api := flag.Int("api", 0, "API level of the Android libraries to run (default 23)")
 	dexPath := flag.String("dex", "", "optional classes.dex or .apk/.zip for JNI metadata resolution")
 	procName := flag.String("proc", "", "emulated Android package/process name")
 	verbose := flag.Bool("v", false, "verbose syscall / JNI / linker logging")
@@ -103,6 +104,7 @@ func run() int {
 	cfg := emulator.Config{
 		SOPath:      soPath,
 		AssetRoot:   *assets,
+		API:         *api,
 		DexPath:     *dexPath,
 		ProcessName: *procName,
 		Engine:      *engine,

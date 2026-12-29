@@ -340,7 +340,7 @@ func TestPipe2ReadWriteEOFAndEPIPE(t *testing.T) {
 
 func TestFileBackedMmapGetdentsAndProcFdReadlink(t *testing.T) {
 	be := newMemBE()
-	fs := vfs.New("../../assets", 1234, "com.test.app")
+	fs := vfs.New("../../assets/android/sdk23", 1234, "com.test.app")
 	fs.PutFile("/data/local/tmp/blob.bin", []byte("MMAP-FILE-BACKED-CONTENT"))
 	c := &Context{
 		B:   be,

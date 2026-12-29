@@ -1,7 +1,7 @@
 // Package vfs is the guest-visible filesystem. Bionic libc (which we emulate)
 // opens real paths during startup — /system/lib64/libc.so, /proc/self/maps,
 // /dev/__properties__, /system/build.prop, etc. The VFS resolves those guest
-// paths to either an extracted sdk23 asset (see assets/) or synthetic
+// paths to either an extracted asset (see assets/) or synthetic
 // content. This mirrors unidbg's AndroidResolver + the IOResolver chain.
 package vfs
 
@@ -28,12 +28,12 @@ type VFS struct {
 	// processor, it depends on the kind of process that asks.
 	CPUFeatures string
 
-	assetRoot string                            // host dir holding android/sdk23/...
-	synth     map[string]func() ([]byte, error) // guest path -> generator
-	custom    map[string][]byte                 // host-injected static files (AddFile)
-	shared    bool                              // custom is also held by a Files value; copy before writing
-	pid       int
-	procName  string // emulated process name (/proc/self/cmdline, status)
+	root     string                            // host dir with the files of a version of Android
+	synth    map[string]func() ([]byte, error) // guest path -> generator
+	custom   map[string][]byte                 // host-injected static files (AddFile)
+	shared   bool                              // custom is also held by a Files value; copy before writing
+	pid      int
+	procName string // emulated process name (/proc/self/cmdline, status)
 	// fallback is consulted before built-in mappings. (content, true, err)
 	// supplies/denies a path; (nil, false, nil) falls through. Set by the
 	// emulator from Config.FileResolver.
@@ -73,19 +73,19 @@ func (v *VFS) Files() Files {
 // SetFiles rewinds the injected files to f.
 func (v *VFS) SetFiles(f Files) { v.custom, v.shared = f.m, true }
 
-// New roots the VFS at the extracted asset directory (the parent of
-// "android/sdk23"). sdk level 23, ARM64 => lib64. procName is the emulated
+// New roots the VFS at the directory with the files of one version of Android
+// (assets/android/sdk23). ARM64 => lib64. procName is the emulated
 // process name reported via /proc/self/*; empty falls back to a default.
-func New(assetRoot string, pid int, procName string) *VFS {
+func New(root string, pid int, procName string) *VFS {
 	if procName == "" {
 		procName = "com.gonidbg.app"
 	}
 	v := &VFS{
-		assetRoot: assetRoot,
-		pid:       pid,
-		procName:  procName,
-		synth:     map[string]func() ([]byte, error){},
-		custom:    map[string][]byte{},
+		root:     root,
+		pid:      pid,
+		procName: procName,
+		synth:    map[string]func() ([]byte, error){},
+		custom:   map[string][]byte{},
 
 		CPUFeatures: "fp asimd evtstrm aes pmull sha1 sha2 crc32",
 	}
@@ -134,7 +134,7 @@ func assetBase(guest string) string {
 // guest path -> host asset path. Returns "" if no static mapping.
 func (v *VFS) hostPath(guest string) string {
 	guest = path.Clean(guest)
-	sdk := filepath.Join(v.assetRoot, "android", "sdk23")
+	sdk := v.root
 	switch {
 	case strings.HasPrefix(guest, "/system/lib64/"),
 		strings.HasPrefix(guest, "/vendor/lib64/"),
@@ -291,7 +291,7 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 			add(f, false)
 		}
 	case "/system/lib", "/system/lib64":
-		sdkLib := filepath.Join(v.assetRoot, "android", "sdk23", path.Base(norm))
+		sdkLib := filepath.Join(v.root, path.Base(norm))
 		if ents, err := os.ReadDir(sdkLib); err == nil {
 			for _, e := range ents {
 				add(e.Name(), e.IsDir())

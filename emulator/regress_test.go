@@ -716,7 +716,7 @@ func TestEmbeddedAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !arm64ABI.hasSysroot(dir) || !arm32ABI.hasSysroot(dir) {
+	if !embedded.in(dir, arm64ABI) || !embedded.in(dir, arm32ABI) {
 		t.Fatalf("%s does not hold the sysroot", dir)
 	}
 	// Every embedded file is identical to the one in the repository.

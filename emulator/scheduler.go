@@ -226,7 +226,7 @@ func (e *Emulator) newFiber(routine, arg, attr uint64) *fiber {
 	e.nextFiberID++
 	// pthread_attr_t: flags, stack_base, stack_size, guard_size, ... The first is
 	// an int, in the space of a pointer.
-	layout, ptr := &e.abi.thread, e.abi.ptr
+	layout, ptr := &e.thread, e.abi.ptr
 	at := make([]byte, layout.attrSize)
 	if attr != 0 {
 		if b, err := e.be.MemRead(attr, layout.attrSize); err == nil {
@@ -530,7 +530,7 @@ func (e *Emulator) loadFiber(f *fiber) (pc uint64, err error) {
 		if err := e.be.RegWrite(emu.RegSP, f.sp); err != nil {
 			return 0, err
 		}
-		_ = e.be.RegWrite(emu.RegTPIDR_EL0, f.tls+e.abi.thread.slots)
+		_ = e.be.RegWrite(emu.RegTPIDR_EL0, f.tls+e.thread.slots)
 		_ = e.be.RegWrite(emu.RegX0, f.arg)
 		// Returning from the start routine is calling pthread_exit, which runs the
 		// destructors of thread-local data.
@@ -589,7 +589,7 @@ func (e *Emulator) runFiberSlice(f *fiber) error {
 		return lost("fault", err)
 	}
 	if e.slice.yield == yieldExit {
-		f.ret, _ = e.ReadPointer(f.tls + e.abi.thread.result)
+		f.ret, _ = e.ReadPointer(f.tls + e.thread.result)
 		e.finishFiber(f)
 		return nil
 	}

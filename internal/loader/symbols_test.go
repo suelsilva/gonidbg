@@ -64,16 +64,16 @@ func TestWeakUndefResolvesToZero(t *testing.T) {
 	const base = 0x12340000
 	noResolve := func(string, Ref) (uint64, bool) { return 0, false }
 
-	if v, err := img.symValue(1, base, noResolve); err != nil || v != 0 {
+	if v, err := img.symValue(1, base, Linking{Resolve: noResolve}); err != nil || v != 0 {
 		t.Errorf("weak undef: got (%#x, %v), want (0, nil)", v, err)
 	}
-	if _, err := img.symValue(2, base, noResolve); err == nil {
+	if _, err := img.symValue(2, base, Linking{Resolve: noResolve}); err == nil {
 		t.Error("strong undef: expected an error, got nil")
 	}
-	if v, err := img.symValue(3, base, noResolve); err != nil || v != 0x1234 {
+	if v, err := img.symValue(3, base, Linking{Resolve: noResolve}); err != nil || v != 0x1234 {
 		t.Errorf("SHN_ABS: got (%#x, %v), want (0x1234, nil) — the load bias must not be added", v, err)
 	}
-	if v, err := img.symValue(4, base, noResolve); err != nil || v != base+0x40 {
+	if v, err := img.symValue(4, base, Linking{Resolve: noResolve}); err != nil || v != base+0x40 {
 		t.Errorf("normal: got (%#x, %v), want (%#x, nil)", v, err, base+0x40)
 	}
 
@@ -82,12 +82,12 @@ func TestWeakUndefResolvesToZero(t *testing.T) {
 	img.Syms = append(img.Syms, Sym{Name: "local", Value: 0x80, Bind: elf.STB_LOCAL})
 	other := func(_ string, ref Ref) (uint64, bool) { return 0x7000, ref == Defined }
 	for sym, want := range map[uint32]uint64{3: 0x1234, 4: 0x7000, 5: base + 0x80} {
-		if v, err := img.symValue(sym, base, other); err != nil || v != want {
+		if v, err := img.symValue(sym, base, Linking{Resolve: other}); err != nil || v != want {
 			t.Errorf("%s: got (%#x, %v), want (%#x, nil)", img.Syms[sym].Name, v, err, want)
 		}
 	}
 	img.Symbolic = true
-	if v, err := img.symValue(4, base, other); err != nil || v != base+0x40 {
+	if v, err := img.symValue(4, base, Linking{Resolve: other}); err != nil || v != base+0x40 {
 		t.Errorf("normal, -Bsymbolic: got (%#x, %v), want (%#x, nil)", v, err, base+0x40)
 	}
 }
@@ -109,7 +109,7 @@ func TestCopyAsksForAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := linker{img: &Image{Syms: []Sym{{}, {Name: "v", Size: 8, Bind: elf.STB_GLOBAL}}}, be: be, base: 0x1000,
-		resolve: func(_ string, ref Ref) (uint64, bool) { return 0x9000, ref == CopySource }}
+		Linking: Linking{Resolve: func(_ string, ref Ref) (uint64, bool) { return 0x9000, ref == CopySource }}}
 	if err := l.arm64(Reloc{Offset: 0x20, Type: uint32(elf.R_AARCH64_COPY), Sym: 1}); err != nil {
 		t.Fatal(err)
 	}

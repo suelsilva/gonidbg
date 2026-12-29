@@ -6,7 +6,7 @@ import (
 	"github.com/sisi0318/gonidbg/internal/loader"
 )
 
-// A thread's block, as bionic lays it out (sdk23; the offsets are those of 64 bits,
+// A thread's block, as bionic lays it out (Android 6; the offsets are those of 64 bits,
 // see threadLayout):
 //
 //	+0x000  pthread_internal_t, whose address is the pthread_t
@@ -25,10 +25,10 @@ const (
 
 // initThread sets up what libc expects to find in a new block.
 func (e *Emulator) initThread(block uint64, tid int) {
-	slots, ptr := block+e.abi.thread.slots, e.abi.ptr
+	slots, ptr := block+e.thread.slots, e.abi.ptr
 	e.putPtr(slots+tlsSlotSelf*ptr, slots)
 	e.putPtr(slots+tlsSlotThread*ptr, block)
-	_ = e.WriteU32(block+e.abi.thread.tid, uint32(tid))
+	_ = e.WriteU32(block+e.thread.tid, uint32(tid))
 	if guard, ok := e.syms["__stack_chk_guard"]; ok {
 		v, _ := e.ReadPointer(guard)
 		e.putPtr(slots+tlsSlotStackGuard*ptr, v)
@@ -40,7 +40,7 @@ func (e *Emulator) reserveTLS(img *loader.Image) (loader.TLS, error) {
 	if img.TLSMemSz == 0 {
 		return loader.TLS{}, nil
 	}
-	at, slots := uint64(staticTLSStart), e.abi.thread.slots
+	at, slots := uint64(staticTLSStart), e.thread.slots
 	for _, m := range e.modules {
 		if m.Img.TLSMemSz > 0 {
 			at = max(at, m.tls+m.Img.TLSMemSz)
@@ -71,5 +71,5 @@ func (e *Emulator) initTLS(m *Module, block uint64) {
 	if init, err := e.be.MemRead(m.Base+m.Img.TLSAddr, m.Img.TLSFileSz); err == nil {
 		copy(vars, init)
 	}
-	_ = e.be.MemWrite(block+e.abi.thread.slots+m.tls, vars)
+	_ = e.be.MemWrite(block+e.thread.slots+m.tls, vars)
 }

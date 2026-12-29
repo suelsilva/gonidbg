@@ -239,3 +239,55 @@ func TestRestoreForgetsTheOrder(t *testing.T) {
 		}
 	})
 }
+
+// The functions that a library chooses when it is loaded, by what the processor has.
+func TestIFuncs(t *testing.T) {
+	onBothKinds(t, func(t *testing.T, dir string) {
+		for hwcap, pick := range map[uint64]int32{0xff: 1, 1<<30 | 1: 2} {
+			e := orderEmulator(t, dir+"chosen.so", Config{Auxv: map[uint64]uint64{atHWCap: hwcap}})
+			chooser := e.FindModule("libchooser.so")
+			wantCalls(t, e, e.MainModule(), map[string]int32{"from_outside": pick * 11})
+			wantCalls(t, e, chooser, map[string]int32{"direct": pick, "by_table": pick*100 + 10, "inside": 10, "pick": pick, "mistakes": 0})
+			if n, err := e.CallSymbol("resolved"); err != nil || n < 2 {
+				t.Errorf("%d resolvers were called (%v)", n, err)
+			}
+			if got, err := e.CallSymbol("pick"); err != nil || int32(got) != pick {
+				t.Errorf("by name: %d (%v)", got, err)
+			}
+			if a, ok := e.dlsym(chooser.Base, "pick"); !ok {
+				t.Error("dlsym did not find it")
+			} else if got, err := e.CallFunc(a); err != nil || int32(got) != pick {
+				t.Errorf("by dlsym: %d (%v)", got, err)
+			}
+		}
+
+		e := orderEmulator(t, "", Config{ABI: map[bool]string{true: "armeabi-v7a", false: "arm64-v8a"}[strings.Contains(dir, "arm32")]})
+		if _, err := e.LoadLibrary(dir + "undecided.so"); err == nil || !strings.Contains(err.Error(), "pick") {
+			t.Errorf("a resolver that chooses nothing: %v", err)
+		}
+	})
+}
+
+// Asked for before its library is relocated, as happens when a dependency uses what
+// the library that needs it has, a function is chosen then.
+func TestIFuncBeforeItsLibrary(t *testing.T) {
+	e := orderEmulator(t, "", Config{})
+	m, err := e.parseModule("testdata/order/arm64/libchooser.so", "libchooser.so", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &linkGroup{}
+	if err := e.place(g, m, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Img.Map(e.be, m.Base); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := e.symOf(m, "pick")
+	if !ok || len(m.Img.IFuncs) != 0 || e.ifuncErr != nil {
+		t.Fatalf("0x%x, %v, still to be chosen: %v, %v", a, ok, m.Img.IFuncs, e.ifuncErr)
+	}
+	if got, err := e.CallFunc(a); err != nil || got != 1 {
+		t.Errorf("the function chosen gives %d (%v)", got, err)
+	}
+}

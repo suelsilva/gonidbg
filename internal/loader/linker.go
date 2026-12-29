@@ -30,7 +30,7 @@ const (
 	CopySource
 )
 
-// DropLinkData frees what only Apply needs: the file contents, the relocations
+// DropLinkData frees what only linking needs: the file contents, the relocations
 // and the symbol table they index. For a large library that is a good part of
 // what a booted emulator would otherwise hold on to, once per instance. Exports
 // and AddrSyms, which lookups use, stay.
@@ -46,10 +46,21 @@ type TLS struct {
 	DescResolver uint64
 }
 
-// Apply maps the image's PT_LOAD segments into the backend at `base` and
-// performs all dynamic relocations. After this the module's code/data is live
-// in guest memory; init_array still needs to be executed by the caller.
-func (img *Image) Apply(be emu.Backend, base uint64, tls TLS, resolve Resolver) error {
+// Linking is what Relocate needs from outside the image.
+type Linking struct {
+	TLS     TLS
+	Resolve Resolver
+	// Choose calls the resolver of an IFUNC, guest code that says which of several
+	// implementations fits the processor, and returns its answer.
+	Choose func(resolver uint64) (uint64, error)
+}
+
+// sttGNUIfunc marks a symbol whose value is the address of such a resolver.
+const sttGNUIfunc = elf.SymType(10)
+
+// Map puts the image's PT_LOAD segments into the backend at `base`, writable until
+// Relocate is done with them.
+func (img *Image) Map(be emu.Backend, base uint64) error {
 	raw := img.raw
 	if len(raw) == 0 {
 		var err error
@@ -59,8 +70,8 @@ func (img *Image) Apply(be emu.Backend, base uint64, tls TLS, resolve Resolver) 
 		}
 	}
 
-	// 1. Map segments writable, copy file contents (MemSz>FileSz => .bss zeroed
-	//    automatically since fresh guest pages read as 0).
+	// Copy file contents (MemSz>FileSz => .bss zeroed automatically since fresh
+	// guest pages read as 0).
 	for _, s := range img.Segments {
 		va := base + pageDown(s.Vaddr)
 		sz := pageUp(s.Vaddr+s.MemSz) - pageDown(s.Vaddr)
@@ -77,19 +88,47 @@ func (img *Image) Apply(be emu.Backend, base uint64, tls TLS, resolve Resolver) 
 		}
 	}
 
-	// 2. Relocations.
-	l := linker{img, be, base, tls, resolve}
+	return nil
+}
+
+// Relocate performs all dynamic relocations of an image that Map put at `base`.
+// After this the module's code/data is live in guest memory; init_array still needs
+// to be executed by the caller.
+func (img *Image) Relocate(be emu.Backend, base uint64, with Linking) error {
+	l := linker{img, be, base, with}
 	relocate := l.arm64
+	irelative := uint32(rAArch64Irelative)
 	if img.Machine == elf.EM_ARM {
 		relocate = l.arm32
+		irelative = rARMIrelative
 	}
 	for _, r := range img.Relocs {
+		if r.Type == irelative {
+			continue
+		}
 		if err := relocate(r); err != nil {
 			return err
 		}
 	}
+	// These run code of the image, which may need any of the others.
+	for _, r := range img.Relocs {
+		if r.Type != irelative {
+			continue
+		}
+		addr, err := with.Choose(base + uint64(r.Addend))
+		if err != nil {
+			return err
+		}
+		put := put64
+		if img.Machine == elf.EM_ARM {
+			put = func(be emu.Backend, at, v uint64) error { return put32(be, at, uint32(v)) }
+		}
+		if err := put(be, base+r.Offset, addr); err != nil {
+			return err
+		}
+	}
 
-	// 3. Re-protect segments to their declared permissions.
+	// Re-protect segments to their declared permissions.
 	for _, s := range img.Segments {
 		va := base + pageDown(s.Vaddr)
 		sz := pageUp(s.Vaddr+s.MemSz) - pageDown(s.Vaddr)
@@ -100,13 +139,19 @@ func (img *Image) Apply(be emu.Backend, base uint64, tls TLS, resolve Resolver) 
 	return nil
 }
 
-// linker is an Apply in progress.
+// The relocations whose addend is the address of an IFUNC's resolver, for one that has
+// no symbol.
+const (
+	rAArch64Irelative = 1032
+	rARMIrelative     = 160
+)
+
+// linker is a Relocate in progress.
 type linker struct {
-	img     *Image
-	be      emu.Backend
-	base    uint64
-	tls     TLS
-	resolve Resolver
+	img  *Image
+	be   emu.Backend
+	base uint64
+	Linking
 }
 
 func (l *linker) arm64(r Reloc) error {
@@ -118,7 +163,7 @@ func (l *linker) arm64(r Reloc) error {
 		return put64(l.be, target, l.base+addend)
 	case elf.R_AARCH64_GLOB_DAT, elf.R_AARCH64_JUMP_SLOT, elf.R_AARCH64_ABS64,
 		elf.R_AARCH64_ABS32, elf.R_AARCH64_PREL32, elf.R_AARCH64_PREL64:
-		val, err := l.img.symValue(r.Sym, l.base, l.resolve)
+		val, err := l.img.symValue(r.Sym, l.base, l.Linking)
 		if err != nil {
 			return err
 		}
@@ -138,10 +183,10 @@ func (l *linker) arm64(r Reloc) error {
 			return err
 		}
 		if typ != elf.R_AARCH64_TLS_DTPREL64 {
-			off += l.tls.Offset
+			off += l.TLS.Offset
 		}
 		if typ == elf.R_AARCH64_TLSDESC {
-			if err := put64(l.be, target, l.tls.DescResolver); err != nil {
+			if err := put64(l.be, target, l.TLS.DescResolver); err != nil {
 				return err
 			}
 			target += 8
@@ -149,7 +194,7 @@ func (l *linker) arm64(r Reloc) error {
 		return put64(l.be, target, off)
 	case elf.R_AARCH64_TLS_DTPMOD64:
 		// The module number that __tls_get_addr gets back: here, the offset.
-		return put64(l.be, target, l.tls.Offset)
+		return put64(l.be, target, l.TLS.Offset)
 	default:
 		return fmt.Errorf("unhandled reloc type %s at 0x%x", typ, r.Offset)
 	}
@@ -166,7 +211,7 @@ func (l *linker) arm32(r Reloc) error {
 	case elf.R_ARM_RELATIVE:
 		return put32(l.be, target, uint32(l.base+addend))
 	case elf.R_ARM_GLOB_DAT, elf.R_ARM_JUMP_SLOT, elf.R_ARM_ABS32, elf.R_ARM_REL32:
-		val, err := l.img.symValue(r.Sym, l.base, l.resolve)
+		val, err := l.img.symValue(r.Sym, l.base, l.Linking)
 		if err != nil {
 			return err
 		}
@@ -185,11 +230,11 @@ func (l *linker) arm32(r Reloc) error {
 			return err
 		}
 		if typ == elf.R_ARM_TLS_TPOFF32 {
-			off += l.tls.Offset
+			off += l.TLS.Offset
 		}
 		return put32(l.be, target, uint32(off))
 	case elf.R_ARM_TLS_DTPMOD32:
-		return put32(l.be, target, uint32(l.tls.Offset))
+		return put32(l.be, target, uint32(l.TLS.Offset))
 	default:
 		return fmt.Errorf("unhandled reloc type %s at 0x%x", typ, r.Offset)
 	}
@@ -198,11 +243,11 @@ func (l *linker) arm32(r Reloc) error {
 // copyObject services a COPY relocation: the initial contents of a variable that
 // is defined elsewhere.
 func (l *linker) copyObject(r Reloc) error {
-	if int(r.Sym) >= len(l.img.Syms) || l.resolve == nil {
+	if int(r.Sym) >= len(l.img.Syms) || l.Resolve == nil {
 		return nil
 	}
 	s := l.img.Syms[r.Sym]
-	src, ok := l.resolve(s.Name, CopySource)
+	src, ok := l.Resolve(s.Name, CopySource)
 	if s.Size == 0 || !ok || src == 0 {
 		return nil
 	}
@@ -227,7 +272,8 @@ func (img *Image) tlsValue(r Reloc) (uint64, error) {
 
 // symValue resolves a relocation's symbol: defined symbols => base+value, unless
 // another library takes precedence; imported (undef) => via the resolver.
-func (img *Image) symValue(sym uint32, base uint64, resolve Resolver) (uint64, error) {
+func (img *Image) symValue(sym uint32, base uint64, with Linking) (uint64, error) {
+	resolve := with.Resolve
 	if int(sym) >= len(img.Syms) {
 		return 0, fmt.Errorf("reloc sym index %d out of range", sym)
 	}
@@ -240,6 +286,9 @@ func (img *Image) symValue(sym uint32, base uint64, resolve Resolver) (uint64, e
 			if v, ok := resolve(s.Name, Defined); ok {
 				return v, nil
 			}
+		}
+		if s.Type == sttGNUIfunc {
+			return with.Choose(base + s.Value)
 		}
 		return base + s.Value, nil
 	}

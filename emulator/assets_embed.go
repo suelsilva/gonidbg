@@ -12,12 +12,8 @@ import (
 	"github.com/sisi0318/gonidbg/assets"
 )
 
-// hasSysroot reports whether dir holds the Android sysroot the emulator boots
-// from (it is enough to look for libc).
-func (a *abi) hasSysroot(dir string) bool {
-	st, err := os.Stat(filepath.Join(dir, "android", "sdk23", a.lib, "libc.so"))
-	return err == nil && !st.IsDir()
-}
+// embedded is the version that a copy unpacked from the binary is recognized by.
+var embedded = androids[0]
 
 var embeddedRoot struct {
 	once sync.Once
@@ -63,7 +59,7 @@ func unpackAssets(base string) (string, error) {
 		return "", err
 	}
 	final := filepath.Join(base, "assets-"+hex.EncodeToString(sum.Sum(nil))[:16])
-	if arm64ABI.hasSysroot(final) {
+	if embedded.in(final, arm64ABI) {
 		return final, nil
 	}
 	if err := os.MkdirAll(base, 0o755); err != nil {
@@ -93,7 +89,7 @@ func unpackAssets(base string) (string, error) {
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		// Another process unpacked the same contents first; use its copy.
-		if arm64ABI.hasSysroot(final) {
+		if embedded.in(final, arm64ABI) {
 			return final, nil
 		}
 		return "", err

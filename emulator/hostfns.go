@@ -141,7 +141,7 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 		}
 	}
 
-	// 2) Try locating next to main .so or in sdk23 sysroot on the host.
+	// 2) Try locating next to main .so or among Android's libraries on the host.
 	parentPath := ""
 	if e.main != nil {
 		parentPath = e.main.path

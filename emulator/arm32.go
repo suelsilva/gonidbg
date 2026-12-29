@@ -17,8 +17,7 @@ var arm32ABI = &abi{
 	name: "armeabi-v7a", machine: elf.EM_ARM, ptr: 4, lib: "lib", appLib: "arm",
 	platform: "v8l", hwcap: arm32HWCap, phent: 32,
 	regArgs: 4, slot: 4,
-	stub:   [8]byte{0x00, 0x00, 0x00, 0xef, 0x1e, 0xff, 0x2f, 0xe1}, // svc #0 ; bx lr
-	thread: threadLayout{tid: 0x08, attr: 0x10, attrSize: 24, result: 0x38, slots: 0x48},
+	stub: [8]byte{0x00, 0x00, 0x00, 0xef, 0x1e, 0xff, 0x2f, 0xe1}, // svc #0 ; bx lr
 }
 
 // arm32CPUFeatures is what a 64-bit kernel tells a 32-bit process.

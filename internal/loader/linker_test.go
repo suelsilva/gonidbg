@@ -94,7 +94,10 @@ func TestLinkerAppliesRealSo(t *testing.T) {
 		stub += 0x10
 		return stub, true
 	}
-	if err := img.Apply(be, base, TLS{}, resolve); err != nil {
+	if err := img.Map(be, base); err != nil {
+		t.Fatal(err)
+	}
+	if err := img.Relocate(be, base, Linking{Resolve: resolve}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -65,6 +65,7 @@ type Image struct {
 	AddrSyms      []AddrSym
 	Imports       []string
 	Exports       map[string]uint64 // name -> image-relative addr
+	IFuncs        map[string]bool   // those of Exports that are the address of a resolver (Linking.Choose)
 	InitArray     []uint64          // RAW .init_array contents (often all 0 on AArch64 — RELA addends hold the real pointers; read post-relocation from memory instead)
 	InitArrayAddr uint64            // image-relative vaddr of .init_array
 	InitArrayLen  int               // number of entries
@@ -81,7 +82,7 @@ type Image struct {
 	// PT_ARM_EXIDX: the index of the exception tables, image-relative. 32 bits only.
 	ExidxAddr, ExidxSize uint64
 
-	raw []byte // cached file image to avoid re-reading on Apply
+	raw []byte // cached file image to avoid re-reading on Map
 }
 
 // exportable reports whether a defined dynamic symbol belongs in Exports, i.e.
@@ -180,6 +181,12 @@ func ParseBytes(path string, raw []byte) (*Image, error) {
 				img.Imports = append(img.Imports, s.Name)
 			case exportable(bind, typ, abs):
 				img.Exports[s.Name] = s.Value
+				if typ == sttGNUIfunc {
+					if img.IFuncs == nil {
+						img.IFuncs = map[string]bool{}
+					}
+					img.IFuncs[s.Name] = true
+				}
 				img.AddrSyms = append(img.AddrSyms, addrSym(f, s))
 			}
 		}

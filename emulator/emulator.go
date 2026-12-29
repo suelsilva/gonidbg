@@ -44,6 +44,9 @@ import (
 
 // Config controls how an Emulator boots.
 type Config struct {
+	// API is the API level of the Android whose libraries to run: 23 (Android 6), or 34
+	// (Android 14), which is not ready (ANDROID14.md). 0 = 23.
+	API int
 	// AssetRoot is the directory containing android/sdk23/... (bionic libs +
 	// synthetic /proc, properties, tzdata). Empty = auto-locate via
 	// Locate("assets"); if no such directory is found, the copy embedded in the
@@ -86,7 +89,7 @@ type Config struct {
 	// IOResolver.
 	FileResolver func(path string) ([]byte, bool, error)
 	// DisableAutoNeeded disables automatic resolution and loading of DT_NEEDED
-	// shared libraries from the target .so's directory and sdk23 sysroot.
+	// shared libraries from the target .so's directory and the bundled Android.
 	DisableAutoNeeded bool
 	// Logcat, if non-nil, receives formatted messages emitted by the guest via
 	// Android's liblog (__android_log_print / __android_log_vprint / __android_log_write).
@@ -219,14 +222,17 @@ func (m *Module) guestPath(pkg string) string {
 
 // Emulator is one isolated guest process.
 type Emulator struct {
-	cfg    Config
-	abi    *abi
-	engine string // resolved CPU engine name ("interp" / "unicorn" / "dynarmic")
-	be     emu.Backend
-	mem    *memory.Space
-	vm     *dvm.VM
-	fs     *vfs.VFS
-	kctx   *kernel.Context
+	cfg      Config
+	abi      *abi
+	android  *android
+	thread   threadLayout // of android, for abi
+	ifuncErr error        // of the library being linked
+	engine   string       // resolved CPU engine name ("interp" / "unicorn" / "dynarmic")
+	be       emu.Backend
+	mem      *memory.Space
+	vm       *dvm.VM
+	fs       *vfs.VFS
+	kctx     *kernel.Context
 
 	modules  []*Module
 	main     *Module           // the Config.SOPath module, if any
@@ -472,16 +478,23 @@ func New(cfg Config) (_ *Emulator, err error) {
 	if err != nil {
 		return nil, err
 	}
+	version, err := chooseAndroid(cfg.API)
+	if err != nil {
+		return nil, err
+	}
 	if cfg.AssetRoot == "" {
 		cfg.AssetRoot = Locate("assets")
-		if !kind.hasSysroot(cfg.AssetRoot) {
+		if !version.in(cfg.AssetRoot, kind) {
 			// Nothing usable on disk: fall back to the copy inside the binary.
 			dir, err := embeddedAssetRoot()
 			if err != nil {
-				return nil, fmt.Errorf("no assets/ directory with android/sdk23 found, and unpacking the embedded one failed: %w", err)
+				return nil, fmt.Errorf("no assets/ directory with android/%s found, and unpacking the embedded one failed: %w", version.dir, err)
 			}
 			cfg.AssetRoot = dir
 		}
+	}
+	if !version.in(cfg.AssetRoot, kind) {
+		return nil, fmt.Errorf("no %s libraries of API level %d: there is no %s", kind.name, version.api, filepath.Join(version.root(cfg.AssetRoot), kind.lib, "libc.so"))
 	}
 	engine, be, err := kind.newBackend(cfg.Engine)
 	if err != nil {
@@ -498,12 +511,14 @@ func New(cfg Config) (_ *Emulator, err error) {
 	}
 	e := &Emulator{
 		cfg:          cfg,
+		android:      version,
+		thread:       version.threads[kind.ptr],
 		abi:          kind,
 		engine:       engine,
 		be:           be,
 		mem:          memory.NewSpace(),
 		vm:           dvm.NewVM(),
-		fs:           vfs.New(cfg.AssetRoot, pid, cfg.ProcessName),
+		fs:           vfs.New(version.root(cfg.AssetRoot), pid, cfg.ProcessName),
 		syms:         map[string]uint64{},
 		nextBase:     moduleBase,
 		nextStub:     stubBase,
@@ -610,7 +625,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 	_ = be.RegWrite(emu.RegSP, stackBase+stackSize-0x200)
 
 	e.initThread(mainThread, pid)
-	_ = be.RegWrite(emu.RegTPIDR_EL0, mainThread+e.abi.thread.slots)
+	_ = be.RegWrite(emu.RegTPIDR_EL0, mainThread+e.thread.slots)
 
 	// Route SVC: distinguish import-stub calls (by PC) from real syscalls.
 	if _, err := be.HookInterrupt(e.onInterrupt); err != nil {
@@ -677,7 +692,7 @@ func (e *Emulator) boot() error {
 
 // sysLibDir is where the system libraries of this kind are, on the host.
 func (e *Emulator) sysLibDir() string {
-	return filepath.Join(e.cfg.AssetRoot, "android", "sdk23", e.abi.lib)
+	return filepath.Join(e.android.root(e.cfg.AssetRoot), e.abi.lib)
 }
 
 // linkTouched records a change to the state linkSnapshot captures.
@@ -750,7 +765,7 @@ func (e *Emulator) LoadModule(path, name string) (*Module, error) {
 }
 
 // sysLibAlias translates Android SONAMEs whose characters cannot be stored
-// cleanly on all filesystems / git checkouts onto our bundled sdk23 filenames.
+// cleanly on all filesystems / git checkouts onto our bundled filenames.
 func sysLibAlias(name string) string {
 	switch name {
 	case "libc++.so":

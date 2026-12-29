@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -198,6 +199,11 @@ func breadthFirst(root *Module) []*Module {
 func (e *Emulator) link(g *linkGroup, root *Module) (failed *Module, err error) {
 	scope := breadthFirst(root)
 	for _, m := range g.modules {
+		if err := m.Img.Map(e.be, m.Base); err != nil {
+			return m, fmt.Errorf("link %s: %w", m.Name, err)
+		}
+	}
+	for _, m := range g.modules {
 		if !m.sysLib {
 			m.scope = scope
 		}
@@ -206,7 +212,12 @@ func (e *Emulator) link(g *linkGroup, root *Module) (failed *Module, err error) 
 			return m, fmt.Errorf("link %s: %w", m.Name, err)
 		}
 		m.tls = tls.Offset
-		if err := m.Img.Apply(e.be, m.Base, tls, e.resolver(m)); err != nil {
+		e.ifuncErr = nil
+		err = m.Img.Relocate(e.be, m.Base, loader.Linking{TLS: tls, Resolve: e.resolver(m), Choose: e.chooseIFunc})
+		for name := range m.Img.IFuncs {
+			e.settleIFunc(m, name)
+		}
+		if err = cmp.Or(err, e.ifuncErr); err != nil {
 			return m, fmt.Errorf("link %s: %w", m.Name, err)
 		}
 		e.modules = append(e.modules, m)
@@ -284,8 +295,52 @@ func (e *Emulator) unmapModule(m *Module) {
 	}
 }
 
+// chooseIFunc asks the resolver of an IFUNC which implementation to use, with the
+// arguments bionic gives it: in 64 bits, the processor's features and a structure with
+// both words of them.
+func (e *Emulator) chooseIFunc(resolver uint64) (uint64, error) {
+	hwcap, ok := e.cfg.Auxv[atHWCap]
+	if !ok {
+		hwcap = e.abi.hwcap
+	}
+	args := []uint64{hwcap}
+	if e.abi.ptr == 8 {
+		const hasArg = 1 << 62 // _IFUNC_ARG_HWCAP
+		var arg []byte
+		for _, v := range []uint64{24, hwcap, e.cfg.Auxv[atHWCap2]} {
+			arg = e.abi.appendPointer(arg, v)
+		}
+		p := e.WriteScratch(arg)
+		defer e.Free(p)
+		args = []uint64{hwcap | hasArg, p}
+	}
+	addr, err := e.CallFunc(resolver, args...)
+	if err == nil && addr == 0 {
+		err = errors.New("it chose nothing")
+	}
+	if err != nil {
+		return 0, fmt.Errorf("IFUNC resolver at 0x%x: %w", resolver, err)
+	}
+	return addr, nil
+}
+
+// settleIFunc makes a symbol of m that is an IFUNC the function chosen. It is done
+// when m is linked, or before if another library of the load asks for it.
+func (e *Emulator) settleIFunc(m *Module, name string) {
+	addr, err := e.chooseIFunc(m.Base + m.Img.Exports[name])
+	if err != nil {
+		e.ifuncErr = cmp.Or(e.ifuncErr, fmt.Errorf("%s: %w", name, err))
+		return
+	}
+	m.Img.Exports[name] = addr - m.Base
+	delete(m.Img.IFuncs, name)
+}
+
 // symOf is the address m gives to others for a symbol of its own.
 func (e *Emulator) symOf(m *Module, name string) (uint64, bool) {
+	if m.Img.IFuncs[name] {
+		e.settleIFunc(m, name)
+	}
 	a, ok := m.Sym(name)
 	if ok && m.hosted {
 		if stub, hosted := e.hostStubs[name]; hosted {

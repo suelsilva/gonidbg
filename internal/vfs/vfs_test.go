@@ -14,8 +14,8 @@ import (
 // outside the asset root. Forward-slash traversal was already blocked.
 func TestHostPathStaysInAssetRoot(t *testing.T) {
 	root := t.TempDir()
-	v := New(root, 1, "test")
 	sdk := filepath.Join(root, "android", "sdk23")
+	v := New(sdk, 1, "test")
 
 	escapes := []string{
 		`/system/lib64/..\..\..\..\..\..\Windows\win.ini`,
@@ -39,8 +39,8 @@ func TestHostPathStaysInAssetRoot(t *testing.T) {
 
 func TestHostPathResolvesRealAssets(t *testing.T) {
 	root := t.TempDir()
-	v := New(root, 1, "test")
 	sdk := filepath.Join(root, "android", "sdk23")
+	v := New(sdk, 1, "test")
 
 	cases := map[string]string{
 		"/system/lib64/libc.so":                    filepath.Join(sdk, "lib64", "libc.so"),
@@ -62,7 +62,7 @@ func TestHostPathResolvesRealAssets(t *testing.T) {
 // Size must agree with Read for every kind of file the VFS serves, since stat
 // and access answer from it without reading the contents.
 func TestSizeMatchesRead(t *testing.T) {
-	v := New("../../assets", 1234, "com.example")
+	v := New("../../assets/android/sdk23", 1234, "com.example")
 	v.PutFile("/data/local/tmp/injected", []byte("twelve bytes"))
 	v.SetFallback(func(p string) ([]byte, bool, error) {
 		if p == "/resolver/file" {
@@ -95,7 +95,7 @@ func TestSizeMatchesRead(t *testing.T) {
 }
 
 func BenchmarkSizeHostFile(b *testing.B) {
-	v := New("../../assets", 1, "x")
+	v := New("../../assets/android/sdk23", 1, "x")
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		if _, ok := v.Size("/system/lib64/libc.so"); !ok {
@@ -105,7 +105,7 @@ func BenchmarkSizeHostFile(b *testing.B) {
 }
 
 func BenchmarkReadHostFile(b *testing.B) {
-	v := New("../../assets", 1, "x")
+	v := New("../../assets/android/sdk23", 1, "x")
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		if _, err := v.Read("/system/lib64/libc.so"); err != nil {
