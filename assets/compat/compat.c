@@ -3,7 +3,7 @@
 // higher minSdkVersion. It is guest code, on top of the bundled libc.
 //
 // Not here: what needs a kernel feature the emulator lacks (System V IPC,
-// posix_spawn, quotas), and _Unwind_*, which the NDK links in statically.
+// posix_spawn), and _Unwind_*, which the NDK links in statically.
 //
 // Build:
 //   aarch64-linux-android23-clang -shared -fPIC -O2 -fno-builtin -Wl,-soname,libcompat.so -s -o ../android/sdk23/lib64/libcompat.so compat.c
@@ -612,3 +612,30 @@ E double complex clog(double complex z) { return log(hypot(creal(z), cimag(z))) 
 E float complex clogf(float complex z) { return clog(z); }
 E double complex cpow(double complex a, double complex b) { return a == 0 ? (b == 0 ? 1 : 0) : cexp(b * clog(a)); }
 E float complex cpowf(float complex a, float complex b) { return cpow(a, b); }
+
+// ---- system calls that only got a function later
+
+#define CALL(type, name, params, ...) type name params { return (type)syscall(__VA_ARGS__); }
+struct timex;
+CALL(int, adjtimex, (struct timex* t), __NR_adjtimex, t)
+CALL(int, clock_adjtime, (clockid_t c, struct timex* t), __NR_clock_adjtime, c, t)
+CALL(int, setdomainname, (const char* n, size_t len), __NR_setdomainname, n, len)
+CALL(int, quotactl, (int op, const char* special, int id, char* at), __NR_quotactl, op, special, id, at)
+CALL(int, mlock2, (const void* p, size_t n, int flags), __NR_mlock2, p, n, flags)
+CALL(int, pidfd_open, (pid_t pid, unsigned flags), __NR_pidfd_open, pid, flags)
+CALL(int, pidfd_getfd, (int pidfd, int fd, unsigned flags), __NR_pidfd_getfd, pidfd, fd, flags)
+CALL(int, pidfd_send_signal, (int pidfd, int sig, siginfo_t* i, unsigned flags), __NR_pidfd_send_signal, pidfd, sig, i, flags)
+CALL(ssize_t, process_madvise, (int pidfd, const struct iovec* v, size_t n, int advice, unsigned flags), __NR_process_madvise, pidfd, v, n, advice, flags)
+CALL(ssize_t, copy_file_range, (int in, off64_t* at, int out, off64_t* to, size_t n, unsigned flags), __NR_copy_file_range, in, at, out, to, n, flags)
+// The kernel takes the position in two halves, in both kinds of code.
+#define HALVES(at) (unsigned long)(at), (unsigned long)((unsigned long long)(at) >> 32 >> (sizeof(long) * 8 - 32))
+CALL(ssize_t, preadv64v2, (int fd, const struct iovec* v, int n, off64_t at, int flags), __NR_preadv2, fd, v, n, HALVES(at), flags)
+CALL(ssize_t, pwritev64v2, (int fd, const struct iovec* v, int n, off64_t at, int flags), __NR_pwritev2, fd, v, n, HALVES(at), flags)
+ssize_t preadv2(int fd, const struct iovec* v, int n, off_t at, int flags) { return preadv64v2(fd, v, n, at, flags); }
+ssize_t pwritev2(int fd, const struct iovec* v, int n, off_t at, int flags) { return pwritev64v2(fd, v, n, at, flags); }
+
+int epoll_pwait2(int fd, struct epoll_event* ev, int n, const struct timespec* t, const sigset_t* mask) {
+    // Rounded up: it must not end before the time.
+    long long ms = t ? t->tv_sec * 1000LL + (t->tv_nsec + 999999) / 1000000 : -1;
+    return epoll_pwait(fd, ev, n, ms > INT_MAX ? INT_MAX : (int)ms, mask);
+}

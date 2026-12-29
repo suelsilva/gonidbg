@@ -1,6 +1,6 @@
 # Plan: a newer Android (14, API level 34)
 
-Status: **stages 1 to 3 and 7 of 8 are done, and most of 4.** Same rules as the rest of the fork: Go only,
+Status: **stages 1 to 3, 5 and 7 of 8 are done, and most of 4.** Same rules as the rest of the fork: Go only,
 `interp` engine, no cgo, no JVM, no other module. Both versions are kept, side by side.
 Android 6 stays the default until this one passes the same tests.
 
@@ -37,9 +37,9 @@ one of Android 14:
 | the allocator does not start | It reserves 8.25 GB without using them (`PROT_NONE`), and the arena refuses |
 | `__loader_shared_globals` and others are stubs | They are the dynamic linker's half, `ld-android.so`, which here is Go |
 
-Of 211 system calls that libc can make, 50 answer `ENOSYS`: extended attributes,
-`inotify`, `membarrier`'s neighbours, message queues, `pidfd_*`, `mlock2`,
-`process_madvise`. Part of them is also refused to an application on a phone.
+Of 217 system calls that libc can make, 52 answered `ENOSYS`: extended attributes,
+`inotify`, links, `splice`, `pidfd_*`, `process_vm_readv`, `mlock2`, and those that an
+application is refused.
 
 ## Stages
 
@@ -59,15 +59,30 @@ exists of 14.
    the shared globals, the slot below the thread pointer, the data of each thread, the
    guard of the stack. The offsets in those structures were read from the code of the
    libc that is used. The allocator, `snprintf`, `strerror`, C++ exceptions,
-   thread-local variables, libcrypto and libssl work; in 32 bits, all but libc++.
+   thread-local variables, libcrypto and libssl work.
 4. **Memory: most of it done**, since the start needs it. A mapping without access is
    only an entry in a table until some of it gets access. The interpreter ignores the
    top byte of the address of data, as every 64-bit ARM process sees it: the allocator
    keeps a mark there. Left: the marks that `malloc` itself returns to applications
    (`0xb4` in the top byte), which the system turns on for those built for Android 11
    and later.
-5. **Threads and signals.** `pthread_create` and the rest on the new structures; the
-   calls to the kernel that are missing.
+5. **Threads and signals: done**, on both versions. `emulator/testdata/threads.cc` has
+   30 probes of threads, locks, signals and system calls, with what they print on
+   Android 12's emulator image, where libc and kernel are real. Before, 6 of the first 25
+   gave the same with Android 14's libc; now all do, in both ABIs, and Android 6's differ
+   only where its libc does (`olderLibc` in `threadsref_test.go`). What was wrong or
+   missing:
+   - a signal did not wake a thread that slept or waited for a lock; `EINTR` and
+     `SA_RESTART` are as in Linux now, and so are the order of signals and that an old
+     one is not counted twice;
+   - locks with priority inheritance (`FUTEX_LOCK_PI`), which Android 14's libc uses and
+     which lost counts, and wakes for some waiters only (`FUTEX_WAKE_BITSET`);
+   - each thread's alternate stack for signals, name, scheduling, place in `/proc`, and a
+     stack or a policy that the program chose for it;
+   - while the main thread sleeps, the others and the timers run at their times, not once
+     at the end;
+   - the 52 calls: symbolic links, named pipes, extended attributes,
+     `inotify`, `splice`, the memory of the process, `pidfd_*`, capabilities.
 6. **What an application sees.** Properties, `Build`, `/apex` paths in
    `/proc/self/maps` and `dladdr`, `dlopen` with namespaces (what Android 7 and later
    refuse to an application), `/dev/__properties__` as a directory, and what changed in

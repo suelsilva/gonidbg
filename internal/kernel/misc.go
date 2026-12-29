@@ -2,7 +2,6 @@ package kernel
 
 import (
 	"encoding/binary"
-	"path"
 	"strconv"
 	"time"
 )
@@ -34,16 +33,21 @@ func setID(args int) Handler {
 }
 
 func (c *Context) setMode(p string, mode uint64) int64 {
-	_, isDir, _, exists := c.pathExists(p)
+	_, isDir, old, exists := c.pathExists(p)
 	if !exists {
 		return -ENOENT
 	}
-	kind := uint32(0x8000)
-	if isDir {
-		kind = 0x4000
-	}
-	set(&c.modes, inoFor(p), kind|uint32(mode)&0o7777)
+	set(&c.modes, inoFor(p), old&modeType|uint32(mode)&0o7777)
+	c.notify(p, inAttrib|dirBit(isDir), 0)
 	return 0
+}
+
+func sysFchmodat(c *Context, a [6]uint64) int64 {
+	p, err := c.followAt(a[0], a[1])
+	if err != 0 {
+		return err
+	}
+	return c.setMode(p, a[2])
 }
 
 func sysFchmod(c *Context, a [6]uint64) int64 {
@@ -60,7 +64,11 @@ func sysFchmod(c *Context, a [6]uint64) int64 {
 }
 
 func sysFchownat(c *Context, a [6]uint64) int64 {
-	if _, _, _, exists := c.pathExists(c.resolveAt(a[0], a[1])); !exists {
+	p, err := c.followUnless(a[0], a[1], a[4], atSymlinkNofollow)
+	if err != 0 {
+		return err
+	}
+	if _, _, _, exists := c.pathExists(p); !exists {
 		return -ENOENT
 	}
 	return setID(2)(c, [6]uint64{a[2], a[3]})
@@ -81,7 +89,11 @@ func sysUtimensat(c *Context, a [6]uint64) int64 {
 			return -EBADF
 		}
 		p = f.path
-	} else if p = c.resolveAt(a[0], a[1]); true {
+	} else {
+		var err int64
+		if p, err = c.followUnless(a[0], a[1], a[3], atSymlinkNofollow); err != 0 {
+			return err
+		}
 		if _, _, _, exists := c.pathExists(p); !exists {
 			return -ENOENT
 		}
@@ -111,6 +123,7 @@ func sysUtimensat(c *Context, a [6]uint64) int64 {
 		}
 	}
 	set(&c.times, inoFor(p), t)
+	c.notify(p, inAttrib, 0)
 	return 0
 }
 
@@ -156,7 +169,10 @@ func sysFallocate(c *Context, a [6]uint64) int64 {
 }
 
 func sysChdir(c *Context, a [6]uint64) int64 {
-	p := c.resolveAt(uint64(0xffffffff_ffffff9c), a[0])
+	p, err := c.followAt(workDirFd, a[0])
+	if err != 0 {
+		return err
+	}
 	if _, isDir, _, exists := c.pathExists(p); !exists {
 		return -ENOENT
 	} else if !isDir {
@@ -311,35 +327,6 @@ func (c *Context) knownTask(id uint64) bool {
 	return t == 0 || t == c.Pid || c.HasThread != nil && c.HasThread(t)
 }
 
-func sysSchedSetscheduler(c *Context, a [6]uint64) int64 {
-	switch {
-	case !c.knownTask(a[0]):
-		return -ESRCH
-	case a[1] == 1 || a[1] == 2: // real-time
-		return -EPERM
-	case a[1] > 6:
-		return -EINVAL
-	}
-	return 0
-}
-
-func sysSchedGetscheduler(c *Context, a [6]uint64) int64 {
-	if !c.knownTask(a[0]) {
-		return -ESRCH
-	}
-	return 0 // SCHED_OTHER
-}
-
-func sysSchedGetparam(c *Context, a [6]uint64) int64 {
-	if !c.knownTask(a[0]) {
-		return -ESRCH
-	}
-	if c.B.MemWrite(a[1], make([]byte, 4)) != nil {
-		return -EFAULT
-	}
-	return 0
-}
-
 func schedPriority(v int64) Handler {
 	return func(_ *Context, a [6]uint64) int64 {
 		switch a[0] {
@@ -350,40 +337,6 @@ func schedPriority(v int64) Handler {
 		}
 		return -EINVAL
 	}
-}
-
-func sysSchedSetaffinity(c *Context, a [6]uint64) int64 {
-	if !c.knownTask(a[0]) {
-		return -ESRCH
-	}
-	b, err := c.B.MemRead(a[2], min(a[1], 8))
-	if err != nil {
-		return -EFAULT
-	}
-	if len(b) == 0 || b[0] == 0 {
-		return -EINVAL // none of the eight cores
-	}
-	c.affinity = b[0]
-	return 0
-}
-
-func sysSetpriority(c *Context, a [6]uint64) int64 {
-	n := max(-20, min(19, int(int32(a[2]))))
-	if a[0] > 2 {
-		return -EINVAL
-	}
-	if n < c.nice {
-		return -EACCES
-	}
-	c.nice = n
-	return 0
-}
-
-func sysGetpriority(c *Context, a [6]uint64) int64 {
-	if a[0] > 2 {
-		return -EINVAL
-	}
-	return int64(20 - c.nice) // the system call's encoding
 }
 
 func sysMincore(c *Context, a [6]uint64) int64 {
@@ -410,7 +363,11 @@ func sysMincore(c *Context, a [6]uint64) int64 {
 }
 
 func sysExecve(c *Context, a [6]uint64) int64 {
-	if _, _, _, exists := c.pathExists(path.Clean(c.resolveAt(uint64(0xffffffff_ffffff9c), a[0]))); !exists {
+	p, err := c.followAt(workDirFd, a[0])
+	if err != 0 {
+		return err
+	}
+	if _, _, _, exists := c.pathExists(p); !exists {
 		return -ENOENT
 	}
 	return -EACCES

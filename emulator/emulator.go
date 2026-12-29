@@ -329,6 +329,7 @@ type Emulator struct {
 	nextFiberID int
 	slice       sliceState    // the slice in progress (zero on the main thread)
 	hostWaiters []*hostWaiter // threads waiting on a futex without being suspended
+	restart     *callPoint    // the call that the signal about to be handled interrupted
 	schedNow    time.Duration // virtual time that orders sleeps and timeouts
 	ranFor      time.Duration // part of schedNow a pinned clock has not been told of
 	stuckWaits  int           // consecutive waits no thread could have ended
@@ -605,6 +606,17 @@ func New(cfg Config) (_ *Emulator, err error) {
 	e.kctx.HasThread = func(tid int) bool {
 		return slices.ContainsFunc(e.fibers, func(f *fiber) bool { return f.tid == tid && f.state != fsDone })
 	}
+
+	e.fs.Tasks = func() []vfs.Task {
+		tasks := []vfs.Task{{Tid: e.kctx.Pid, Name: e.kctx.NameOf(e.kctx.Pid)}}
+		for _, f := range e.fibers {
+			if f.state != fsDone {
+				tasks = append(tasks, vfs.Task{Tid: f.tid, Name: e.kctx.NameOf(f.tid)})
+			}
+		}
+		return tasks
+	}
+	e.fs.StackStart = stackBase + stackSize - 0x1000
 
 	// Reserve fixed regions before registerHostFns (which allocates AT_RANDOM / stubs).
 	if err := be.MemMap(stubBase, stubSize, emu.ProtAll); err != nil {

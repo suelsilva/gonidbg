@@ -215,7 +215,7 @@ E int system_calls() {
     CHECK(6, pwrite64(fd, "xy", 2, 8) == 2 && lseek64(fd, 0, SEEK_CUR) == 10);
     CHECK(7, lseek(fd, -3, SEEK_END) == 7 && read(fd, b, 8) == 3 && memcmp(b, "7xy", 3) == 0);
     struct stat st;
-    CHECK(8, fstat(fd, &st) == 0 && st.st_size == 10 && S_ISREG(st.st_mode) && st.st_ino >> 32 != 0 && st.st_mtime >= 1700000000 && st.st_mtime < 1700000100);
+    CHECK(8, fstat(fd, &st) == 0 && st.st_size == 10 && S_ISREG(st.st_mode) && st.st_ino != 0 && st.st_ino >> 32 == 0 && st.st_mtime >= 1700000000 && st.st_mtime < 1700000100);
     CHECK(9, ftruncate64(fd, 6) == 0 && stat("/data/local/tmp/f", &st) == 0 && st.st_size == 6);
     char* p = (char*)mmap(0, 4096, PROT_READ, MAP_PRIVATE, fd, 0);
     CHECK(10, p != MAP_FAILED && memcmp(p, "012345", 6) == 0 && munmap(p, 4096) == 0);

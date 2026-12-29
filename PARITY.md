@@ -20,10 +20,10 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | APK | done | Manifest, v1/v2/v3 certificates, assets |
 | `libandroid`, `libjnigraphics` | done | Assets and bitmaps |
 | `libmediandk` | no | |
-| System calls | done | All of unidbg's but `clone` |
+| System calls | done | All that Android 14's libc makes but `clone`. An application is refused the privileged ones, and hard links |
 | Network sockets | no | `socket` fails with `EACCES`, as for an app without permission. Socket pairs work |
 | `fork`, `clone` | no | Fail with `ENOSYS` |
-| Threads, signals, timers | done | `pthread_t` is libc's structure, so its functions work on it |
+| Threads, signals, timers | done | `pthread_t` is libc's structure, so its functions work on it. Compared with a real Android, `emulator/testdata/threads.cc` |
 | Properties | done | From the property area, as in unidbg, minus the serial number |
 | Hooks, tracing, debugger | done | In Go, instead of HookZz, Dobby, Whale and xHook |
 | gdb and IDA servers | no | |
@@ -43,6 +43,8 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
   `"RSA"` has no padding, OAEP's mask, which exception comes when), with its source.
 - **APK certificates:** with `apksigner`'s.
 - **libc:** with what an Android 11 system prints, `emulator/testdata/libc.txt`.
+- **Threads, signals and system calls:** with what an Android 12 system answers,
+  `emulator/testdata/threads.txt`.
 - **The order symbols are searched in:** with the source of Android 6's linker,
   `emulator/testdata/order`.
 - **Everything else:** with what Linux and Android document, through the libraries

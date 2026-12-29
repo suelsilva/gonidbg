@@ -9,8 +9,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"iter"
+	"maps"
 	"math/rand/v2"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -135,6 +138,10 @@ const (
 	EISDIR  = 21
 	EINVAL  = 22
 	ENOTTY  = 25
+	E2BIG   = 7
+	ENXIO   = 6
+	ENODATA = 61
+	ELOOP   = 40
 	EFBIG   = 27
 	ESPIPE  = 29
 	EPIPE   = 32
@@ -179,6 +186,9 @@ const (
 	fkSignal
 	fkSocket
 	fkTaskName
+	fkPipeRW // a named pipe, open for both
+	fkInotify
+	fkPidfd
 )
 
 // Context is the state a syscall handler operates on.
@@ -208,17 +218,17 @@ type Context struct {
 	// Skipped is the time the scheduler jumped over, for timers.
 	Skipped func() time.Duration
 
-	pipeSeq  map[int]uint64 // writes to each pipe or socket queue
-	peeking  bool           // Poll is only looking
-	timers   map[int]timer  // POSIX timers by id
-	timerID  int
-	modes    map[uint64]uint32           // chmod, by inode
-	times    map[uint64][2]time.Duration // access and modification, by inode
-	cloexec  map[int32]bool
-	cwd      string // "" is /
-	umask    *uint32
-	nice     int
-	affinity byte // 0: every core
+	pipeSeq map[int]uint64 // writes to each pipe or socket queue
+	peeking bool           // Poll is only looking
+	timers  map[int]timer  // POSIX timers by id
+	timerID int
+	modes   map[uint64]uint32           // chmod, by inode
+	times   map[uint64][2]time.Duration // access and modification, by inode
+	cloexec map[int32]bool
+	cwd     string // "" is /
+	umask   *uint32
+	sched   map[int]schedState // by tid
+	spins   int                // reads of a pinned clock, with no other call between them
 
 	booted time.Time     // host time the emulator booted, for the clocks that count from there
 	slept  time.Duration // sleeps added to a pinned clock (AdvanceClock)
@@ -236,7 +246,12 @@ type Context struct {
 	wfiles     map[string][]byte // writable in-memory FS overlay
 	deleted    map[string]bool   // unlinked paths
 	dirs       map[string]bool   // directories created via mkdirat
-	unimpl     map[uint64]int    // counts of unimplemented syscall numbers hit, in the guest's numbering
+	links      map[string]string // symbolic links
+	fifos      map[string]int    // named pipes: their pipeID
+	xattrs     map[string]map[string]string
+	watching   bool           // there has been an inotify descriptor
+	cookies    uint32         // of renames, for inotify
+	unimpl     map[uint64]int // counts of unimplemented syscall numbers hit, in the guest's numbering
 	sig        signalState
 	names      map[int]string   // by tid, set with prctl
 	prctl      map[int32]uint64 // by the PR_GET_ option
@@ -285,7 +300,9 @@ type openFile struct {
 	sockType  int
 	shutRd    bool
 	shutWr    bool
-	writable  bool // backed by Context.wfiles[path]
+	alone     bool         // fkPipeR: nobody has opened a named pipe to write yet
+	inotify   inotifyState // fkInotify
+	writable  bool         // backed by Context.wfiles[path]
 	// unlinkedFrom is the path this file had before it was unlinked while open
 	// (path is then an orphanPrefix key).
 	unlinkedFrom string
@@ -341,8 +358,11 @@ type State struct {
 	cloexec    map[int32]bool
 	cwd        string
 	umask      *uint32
-	nice       int
-	affinity   byte
+	sched      map[int]schedState
+	links      map[string]string
+	fifos      map[string]int
+	xattrs     map[string]map[string]string
+	watching   bool
 	rng        []byte
 }
 
@@ -371,8 +391,11 @@ func (c *Context) Snapshot() State {
 		cloexec:    copyMap(c.cloexec),
 		cwd:        c.cwd,
 		umask:      c.umask,
-		nice:       c.nice,
-		affinity:   c.affinity,
+		sched:      copyMap(c.sched),
+		links:      copyMap(c.links),
+		fifos:      copyMap(c.fifos),
+		xattrs:     copyMap(c.xattrs),
+		watching:   c.watching,
 	}
 	if c.rng != nil {
 		st.rng, _ = c.rng.MarshalBinary()
@@ -412,7 +435,8 @@ func (c *Context) Restore(st State) {
 	c.pipeSeq = copyMap(st.pipeSeq)
 	c.timers, c.timerID = copyMap(st.timers), st.timerID
 	c.modes, c.times, c.cloexec = copyMap(st.modes), copyMap(st.times), copyMap(st.cloexec)
-	c.cwd, c.umask, c.nice, c.affinity = st.cwd, st.umask, st.nice, st.affinity
+	c.cwd, c.umask, c.sched = st.cwd, st.umask, copyMap(st.sched)
+	c.links, c.fifos, c.xattrs, c.watching = copyMap(st.links), copyMap(st.fifos), copyMap(st.xattrs), st.watching
 	switch {
 	case st.rng != nil && c.rng != nil:
 		_ = c.rng.UnmarshalBinary(st.rng)
@@ -579,7 +603,7 @@ var table = map[uint64]Handler{
 	SYS_truncate:        sysTruncate,
 	SYS_fallocate:       sysFallocate,
 	SYS_fchmod:          sysFchmod,
-	SYS_fchmodat:        func(c *Context, a [6]uint64) int64 { return c.setMode(c.resolveAt(a[0], a[1]), a[2]) },
+	SYS_fchmodat:        sysFchmodat,
 	SYS_fchown:          sysFchown,
 	SYS_fchownat:        sysFchownat,
 	SYS_utimensat:       sysUtimensat,
@@ -610,7 +634,7 @@ var table = map[uint64]Handler{
 	SYS_sched_setscheduler:     sysSchedSetscheduler,
 	SYS_sched_getscheduler:     sysSchedGetscheduler,
 	SYS_sched_getparam:         sysSchedGetparam,
-	SYS_sched_setparam:         sysSchedGetscheduler,
+	SYS_sched_setparam:         sysSchedSetparam,
 	SYS_sched_setaffinity:      sysSchedSetaffinity,
 	SYS_sched_get_priority_max: schedPriority(99),
 	SYS_sched_get_priority_min: schedPriority(1),
@@ -724,6 +748,9 @@ func (c *Context) Dispatch(num uint64, args [6]uint64) {
 	}
 	h := handlerOf(num)
 	var ret int64
+	if num != SYS_clock_gettime && num != SYS_gettimeofday {
+		c.spins = 0
+	}
 	if h == nil {
 		if c.unimpl == nil {
 			c.unimpl = map[uint64]int{}
@@ -735,6 +762,9 @@ func (c *Context) Dispatch(num uint64, args [6]uint64) {
 		ret = -ENOSYS
 	} else {
 		ret = h(c, args)
+	}
+	if ret == -EPIPE {
+		c.brokenPipe(num, args)
 	}
 	if c.Strace != nil {
 		fmt.Fprintf(c.Strace, "[strace] %s(%s) = %s\n", Name(num), straceArgs, formatStraceRet(num, ret))
@@ -961,6 +991,7 @@ func sysMremap(c *Context, a [6]uint64) int64 {
 
 func (c *Context) writeOverlay(f *openFile, off int64, d []byte, updatePos bool) int64 {
 	c.touch(f.path)
+	c.notify(f.path, inModify, 0)
 	w := c.wstore()
 	cur := w[f.path]
 	end := off + int64(len(d))
@@ -1012,7 +1043,7 @@ func sysWrite(c *Context, a [6]uint64) int64 {
 			f.eventVal += binary.LittleEndian.Uint64(d)
 			f.seq++
 			return 8
-		case fkPipeW:
+		case fkPipeW, fkPipeRW:
 			if !c.pipeOpen(f.pipeID, fkPipeR) {
 				return -EPIPE
 			}
@@ -1161,9 +1192,9 @@ func (c *Context) writevChunk(wf *openFile, fd int32, d []byte) int64 {
 	}
 	switch {
 	case wf.kind == fkNull:
-	case wf.kind == fkPipeW && !c.pipeOpen(wf.pipeID, fkPipeR):
+	case wf.writes() && !c.pipeOpen(wf.pipeID, fkPipeR):
 		return -EPIPE
-	case wf.kind == fkPipeW:
+	case wf.writes():
 		if c.pipes == nil {
 			c.pipes = map[int][]byte{}
 		}
@@ -1246,7 +1277,14 @@ func (c *Context) readCStr(addr uint64) string {
 	return string(out)
 }
 
+// resolveAt is the path that the guest names, with the links in its directories followed.
+// See links.go for a link at the end.
 func (c *Context) resolveAt(dirfd uint64, addr uint64) string {
+	p, _ := c.follow(c.namedAt(dirfd, addr), false)
+	return p
+}
+
+func (c *Context) namedAt(dirfd uint64, addr uint64) string {
 	raw := c.readCStr(addr)
 	if raw == "" {
 		if df := c.fdTable()[int32(dirfd)]; df != nil {
@@ -1279,6 +1317,7 @@ const (
 	// is O_DIRECT here; treating that as O_DIRECTORY too made every
 	// open(file, O_DIRECT) fail with ENOTDIR.)
 	oDIRECTORY = 0x4000
+	oNOFOLLOW  = 0x8000
 
 	// What fcntl(F_SETFL) can change: O_APPEND, O_NONBLOCK, O_ASYNC, O_DIRECT,
 	// O_NOATIME.
@@ -1334,8 +1373,41 @@ func (c *Context) taskComm(p string) (tid int, ok bool) {
 }
 
 func sysOpenat(c *Context, a [6]uint64) int64 {
-	p := c.resolveAt(a[0], a[1])
-	flags := uint32(a[2])
+	p, flags := c.resolveAt(a[0], a[1]), uint32(a[2])
+	if target, linked := c.links[p]; linked {
+		switch {
+		case flags&(oCREAT|oEXCL) == oCREAT|oEXCL:
+			return -EEXIST
+		case flags&oNOFOLLOW != 0:
+			return -ELOOP
+		}
+		var err int64
+		if p, err = c.follow(p, true); err != 0 {
+			return err
+		}
+		if c.Verbose {
+			fmt.Printf("[openat] a link to %q\n", target)
+		}
+	}
+	if !c.watching {
+		return c.open(p, flags)
+	}
+	size, isDir, _, exists := c.pathExists(p)
+	fd := c.open(p, flags)
+	if fd < 0 {
+		return fd
+	}
+	if !exists {
+		c.notify(p, inCreate, 0)
+	} else if size > 0 && flags&oTRUNC != 0 {
+		c.notify(p, inModify, 0)
+	}
+	c.notify(p, inOpen|dirBit(isDir), 0)
+	return fd
+}
+
+// open opens the file at p, which is no link.
+func (c *Context) open(p string, flags uint32) int64 {
 	if p == "" {
 		// An empty (or unreadable) path names nothing. It used to fall through
 		// to isDir(""), which is true as soon as the overlay holds any file.
@@ -1359,11 +1431,11 @@ func sysOpenat(c *Context, a [6]uint64) int64 {
 		return int64(c.allocFd(&openFile{path: key, unlinkedFrom: p, flags: flags, writable: true}))
 	}
 
+	if id, ok := c.fifos[p]; ok {
+		return c.openFifo(p, id, flags)
+	}
 	if tid, ok := c.taskComm(p); ok {
-		name, set := c.names[tid]
-		if !set {
-			name = c.Comm
-		}
+		name := c.NameOf(tid)
 		kind := fkNormal
 		if flags&(oWRONLY|oRDWR) != 0 {
 			kind = fkTaskName
@@ -1524,21 +1596,14 @@ func (c *Context) readFromFile(f *openFile, dst, rawLen uint64, pos int64, updat
 			return -EFAULT
 		}
 		return int64(len(d))
-	case fkPipeR:
+	case fkInotify:
+		return c.readInotify(f, dst, rawLen)
+	case fkPipeW, fkEpoll, fkPidfd:
+		return -EINVAL
+	case fkPipeR, fkPipeRW:
 		buf := c.pipes[f.pipeID]
 		if len(buf) == 0 {
-			// Check if any write end still exists.
-			hasWriter := false
-			for _, of := range c.fdTable() {
-				if of.kind == fkPipeW && of.pipeID == f.pipeID {
-					hasWriter = true
-					break
-				}
-			}
-			if !hasWriter {
-				return 0 // EOF
-			}
-			return -EAGAIN
+			return c.emptyPipe(f)
 		}
 		n := min(uint64(len(buf)), rawLen)
 		if err := c.B.MemWrite(dst, buf[:n]); err != nil {
@@ -1565,6 +1630,7 @@ func (c *Context) readFromFile(f *openFile, dst, rawLen uint64, pos int64, updat
 	if updatePos {
 		f.pos = pos + n
 	}
+	c.notify(f.path, inAccess, 0)
 	return n
 }
 
@@ -1585,7 +1651,7 @@ func sysPread64(c *Context, a [6]uint64) int64 {
 	if off < 0 {
 		return -EINVAL
 	}
-	if f.kind == fkPipeR || f.kind == fkPipeW {
+	if f.reads() || f.writes() {
 		return -ESPIPE
 	}
 	return c.readFromFile(f, a[1], a[2], off, false)
@@ -1609,15 +1675,26 @@ func (c *Context) closeFd(fd int32) {
 	f := t[fd]
 	delete(t, fd)
 	delete(c.cloexec, fd)
-	if f == nil || !strings.HasPrefix(f.path, orphanPrefix) {
+	if f == nil {
 		return
 	}
+	last := true // of the path, or of the pipe
 	for _, other := range t {
-		if other.path == f.path {
+		if other == f {
 			return
 		}
+		last = last && other.path != f.path
 	}
-	delete(c.wfiles, f.path)
+	c.notifyClosed(f)
+	if !last {
+		return
+	}
+	if _, named := c.fifos[f.path]; named {
+		delete(c.pipes, f.pipeID)
+	}
+	if strings.HasPrefix(f.path, orphanPrefix) {
+		delete(c.wfiles, f.path)
+	}
 }
 
 // orphan keeps data, the overlay contents p held until now, reachable for the
@@ -1730,7 +1807,7 @@ func sysFcntl(c *Context, a [6]uint64) int64 {
 	case 8, 9, 10, 11: // F_SETOWN, F_GETOWN, F_SETSIG, F_GETSIG: nobody is signalled
 		return 0
 	case 1031, 1032: // F_SETPIPE_SZ, F_GETPIPE_SZ
-		if f == nil || f.kind != fkPipeR && f.kind != fkPipeW {
+		if f == nil || !f.reads() && !f.writes() {
 			return -EBADF
 		}
 		return 65536
@@ -1791,6 +1868,7 @@ func sysFtruncate(c *Context, a [6]uint64) int64 {
 		copy(nb, cur)
 		w[f.path] = nb
 	}
+	c.notify(f.path, inModify, 0)
 	return 0
 }
 
@@ -1818,6 +1896,13 @@ func (c *Context) renameDir(oldP, newP string) {
 			c.wfiles[to] = data
 		}
 	}
+	for _, names := range [][]string{slices.Collect(maps.Keys(c.links)), slices.Collect(maps.Keys(c.fifos)), slices.Collect(maps.Keys(c.xattrs))} {
+		for _, p := range names {
+			if to, ok := moved(p); ok {
+				c.moveSpecial(p, to)
+			}
+		}
+	}
 	for _, f := range c.files {
 		if to, ok := moved(f.path); ok {
 			f.path = to
@@ -1827,9 +1912,21 @@ func (c *Context) renameDir(oldP, newP string) {
 
 func sysUnlinkat(c *Context, a [6]uint64) int64 {
 	p := c.resolveAt(a[0], a[1])
-	const atRemovedir = 0x200
 	dir := c.isDir(p)
-	switch rmdir := a[2]&atRemovedir != 0; {
+	r := c.unlink(p, dir, a[2]&0x200 != 0) // AT_REMOVEDIR
+	if r == 0 {
+		if !dir {
+			c.notifyGone(p)
+		} else {
+			c.notify(p, inDeleteSelf, 0)
+		}
+		c.notify(p, inDelete|dirBit(dir), 0)
+	}
+	return r
+}
+
+func (c *Context) unlink(p string, dir, rmdir bool) int64 {
+	switch {
 	case dir && !rmdir:
 		return -EISDIR // (bionic's remove() then retries as rmdir)
 	case dir && len(c.dirEntries(p)) > 2: // besides "." and ".."
@@ -1841,6 +1938,9 @@ func sysUnlinkat(c *Context, a [6]uint64) int64 {
 			return -ENOTDIR
 		}
 		return -ENOENT
+	}
+	if c.moveSpecial(p, "") {
+		return 0
 	}
 	if data, ok := c.wstore()[p]; ok {
 		delete(c.wfiles, p)
@@ -1866,8 +1966,25 @@ func sysUnlinkat(c *Context, a [6]uint64) int64 {
 }
 
 func sysRenameat(c *Context, a [6]uint64) int64 {
-	oldP := c.resolveAt(a[0], a[1])
-	newP := c.resolveAt(a[2], a[3])
+	oldP, newP := c.resolveAt(a[0], a[1]), c.resolveAt(a[2], a[3])
+	isDir := c.isDir(oldP)
+	if _, _, _, there := c.pathExists(newP); there && c.watching && oldP != newP {
+		if _, _, _, moves := c.pathExists(oldP); moves {
+			c.notifyGone(newP)
+		}
+	}
+	r := c.rename(oldP, newP)
+	if r == 0 && oldP != newP && c.watching {
+		c.cookies++
+		c.notify(oldP, inMovedFrom|dirBit(isDir), c.cookies)
+		c.notify(newP, inMovedTo|dirBit(isDir), c.cookies)
+		c.notify(oldP, inMoveSelf, 0)
+		c.moveWatches(oldP, newP)
+	}
+	return r
+}
+
+func (c *Context) rename(oldP, newP string) int64 {
 	if oldP == newP {
 		// Renaming a file onto itself does nothing. (It used to store the data
 		// under the new name and then delete the old one — the same key.)
@@ -1875,6 +1992,13 @@ func sysRenameat(c *Context, a [6]uint64) int64 {
 			return 0
 		}
 		return -ENOENT
+	}
+	if _, _, _, ok := c.pathExists(oldP); ok {
+		c.moveSpecial(newP, "")
+		if c.moveSpecial(oldP, newP) {
+			delete(c.wfiles, newP)
+			return 0
+		}
 	}
 	if data, ok := c.wstore()[oldP]; ok {
 		if displaced, had := c.wfiles[newP]; had {
@@ -1925,6 +2049,7 @@ func sysMkdirat(c *Context, a [6]uint64) int64 {
 		c.dirs = map[string]bool{}
 	}
 	c.dirs[p] = true
+	c.notify(p, inCreate|inIsDir, 0)
 	if c.Verbose {
 		fmt.Printf("[mkdirat] %q -> 0\n", p)
 	}
@@ -1936,7 +2061,7 @@ func sysLseek(c *Context, a [6]uint64) int64 {
 	if f == nil {
 		return -EBADF
 	}
-	if f.kind == fkPipeR || f.kind == fkPipeW {
+	if f.reads() || f.writes() {
 		return -ESPIPE
 	}
 	off, whence := int64(a[1]), a[2]
@@ -1963,6 +2088,12 @@ func (c *Context) pathExists(p string) (size int64, isDir bool, mode uint32, ok 
 	case "/dev/null", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/ashmem":
 		return 0, false, 0x21b6, true // S_IFCHR|0666
 	}
+	if target, ok := c.links[p]; ok {
+		return int64(len(target)), false, modeLink | 0o777, true
+	}
+	if _, ok := c.fifos[p]; ok {
+		return 0, false, modeFIFO | 0o600, true
+	}
 	if c.isDir(p) {
 		return 4096, true, 0x41ed, true // S_IFDIR|0755
 	}
@@ -1984,7 +2115,10 @@ func (c *Context) pathExists(p string) (size int64, isDir bool, mode uint32, ok 
 }
 
 func sysFaccessat(c *Context, a [6]uint64) int64 {
-	p := c.resolveAt(a[0], a[1])
+	p, err := c.followAt(a[0], a[1])
+	if err != 0 {
+		return err
+	}
 	if _, _, _, ok := c.pathExists(p); ok {
 		return 0
 	}
@@ -1993,18 +2127,14 @@ func sysFaccessat(c *Context, a [6]uint64) int64 {
 
 // inoFor derives a stable, non-zero inode number from a guest path.
 func inoFor(p string) uint64 {
-	// FNV-1a's mixing step with a seed that is NOT the standard offset basis
-	// (that is 14695981039346656037; a digit went missing). Left as is on
-	// purpose: the result is the inode number guests see, so correcting the
-	// constant would change every one of them for no benefit.
+	// FNV-1a's mixing step.
 	h := uint64(1469598103934665603)
 	for i := 0; i < len(p); i++ {
 		h = (h ^ uint64(p[i])) * 1099511628211
 	}
-	if h == 0 {
-		h = 1
-	}
-	return h
+	// The file systems of Android number their files with 32 bits, and in 32-bit code
+	// libc keeps no more than that.
+	return max(1, uint64(uint32(h^h>>32)))
 }
 
 // writeStat fills a Linux arm64 `struct stat` (128 bytes).
@@ -2066,7 +2196,7 @@ func sysFstat(c *Context, a [6]uint64) int64 {
 			return -EFAULT
 		}
 		return 0
-	case fkPipeR, fkPipeW:
+	case fkPipeR, fkPipeW, fkPipeRW:
 		if err := writeStatMode(c, a[1], 0, 0x1180, uint64(0x9000+f.pipeID)); err != nil { // S_IFIFO|0600
 			return -EFAULT
 		}
@@ -2083,7 +2213,10 @@ func sysNewfstatat(c *Context, a [6]uint64) int64 {
 	if a[3]&atEmptyPath != 0 && c.readCStr(a[1]) == "" {
 		return sysFstat(c, [6]uint64{a[0], a[2]})
 	}
-	p := c.resolveAt(a[0], a[1])
+	p, err := c.followUnless(a[0], a[1], a[3], atSymlinkNofollow)
+	if err != 0 {
+		return err
+	}
 	size, _, mode, ok := c.pathExists(p)
 	if !ok {
 		if c.Verbose {
@@ -2230,11 +2363,21 @@ func (c *Context) AdvanceClock(d time.Duration) {
 	}
 }
 
+// spin lets a program that does nothing but read the clock see it move. A pinned one
+// would keep it in that loop for good: libc++ waits so for the first microseconds.
+func (c *Context) spin() {
+	const patience = 100
+	if c.spins++; c.spins >= patience {
+		c.AdvanceClock(min(time.Microsecond<<min(c.spins/patience, 20), 10*time.Millisecond))
+	}
+}
+
 func sysClockGettime(c *Context, a [6]uint64) int64 {
 	now, ok := c.Clock(int32(a[0]))
 	if !ok {
 		return -EINVAL
 	}
+	c.spin()
 	return c.putWords(a[1], uint64(now/time.Second), uint64(now%time.Second))
 }
 
@@ -2258,6 +2401,7 @@ func sysClockGetres(c *Context, a [6]uint64) int64 {
 }
 
 func sysGettimeofday(c *Context, a [6]uint64) int64 {
+	c.spin()
 	if a[0] == 0 {
 		return 0
 	}
@@ -2503,8 +2647,9 @@ func sysReadlinkat(c *Context, a [6]uint64) int64 {
 	if strings.HasPrefix(p, pidPrefix) {
 		p = "/proc/self/" + strings.TrimPrefix(p, pidPrefix)
 	}
-	var target string
+	target, linked := c.links[p]
 	switch {
+	case linked:
 	case p == "/proc/self/exe":
 		target = "/system/bin/app_process64"
 	case p == "/proc/self/cwd", p == "/proc/self/root":
@@ -2522,6 +2667,9 @@ func sysReadlinkat(c *Context, a [6]uint64) int64 {
 			return -ENOENT
 		}
 	default:
+		if _, _, _, exists := c.pathExists(p); exists {
+			return -EINVAL // no link
+		}
 		if c.Verbose {
 			fmt.Printf("[readlinkat] %q -> ENOENT\n", p)
 		}
@@ -2590,6 +2738,13 @@ func (c *Context) dirEntries(dir string) []vfs.DirEntry {
 			}
 		}
 	}
+	for _, special := range []iter.Seq[string]{maps.Keys(c.links), maps.Keys(c.fifos)} {
+		for k := range special {
+			if path.Dir(k) == dir {
+				add(path.Base(k), false)
+			}
+		}
+	}
 	for k := range c.dirs {
 		if strings.HasPrefix(k, prefix) {
 			rest := strings.TrimPrefix(k, prefix)
@@ -2646,6 +2801,12 @@ func sysGetdents64(c *Context, a [6]uint64) int64 {
 		if f.path == "/proc/self/fd" && e.Name != "." && e.Name != ".." {
 			dtype = 10 // DT_LNK
 		}
+		if _, ok := c.links[fullPath]; ok {
+			dtype = 10
+		}
+		if _, ok := c.fifos[fullPath]; ok {
+			dtype = 1 // DT_FIFO
+		}
 		binary.LittleEndian.PutUint64(rec[0:], inoFor(fullPath))
 		binary.LittleEndian.PutUint64(rec[8:], uint64(idx+1))
 		binary.LittleEndian.PutUint16(rec[16:], uint16(recLen))
@@ -2679,6 +2840,8 @@ func rlimit(resource uint64) (cur, max uint64) {
 		return 8 << 20, 8 << 20
 	case 7: // RLIMIT_NOFILE
 		return 1024, 4096
+	case 13: // RLIMIT_NICE: down to -20, for every process that init starts
+		return 40, 40
 	}
 	return ^uint64(0), ^uint64(0)
 }
@@ -2703,6 +2866,10 @@ func sysPrlimit64(c *Context, a [6]uint64) int64 {
 }
 
 func sysSchedGetaffinity(c *Context, a [6]uint64) int64 {
+	tid, err := c.task(a[0])
+	if err != 0 {
+		return err
+	}
 	n := a[1]
 	if n == 0 {
 		return -EINVAL
@@ -2711,7 +2878,7 @@ func sysSchedGetaffinity(c *Context, a [6]uint64) int64 {
 		n = 8
 	}
 	mask := make([]byte, n)
-	if mask[0] = c.affinity; mask[0] == 0 {
+	if mask[0] = c.sched[tid].affinity; mask[0] == 0 {
 		mask[0] = 0xff // CPUs 0..7 online
 	}
 	if err := c.B.MemWrite(a[2], mask); err != nil {
@@ -2721,7 +2888,10 @@ func sysSchedGetaffinity(c *Context, a [6]uint64) int64 {
 }
 
 func sysStatx(c *Context, a [6]uint64) int64 {
-	p := c.resolveAt(a[0], a[1])
+	p, err := c.followUnless(a[0], a[1], a[2], atSymlinkNofollow)
+	if err != 0 {
+		return err
+	}
 	size, _, mode, ok := c.pathExists(p)
 	if !ok {
 		if c.Verbose {

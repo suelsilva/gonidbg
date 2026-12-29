@@ -1,0 +1,211 @@
+== attrs
+detach 0
+inherit 1
+policy 0
+prio 0
+guard 1
+stack 1008
+too small 22
+bad detach 22
+scope 95
+main attr 0
+main inside 1
+thread 7
+== own_stack
+set 0
+in it 7
+mine 0
+== joins
+detach 0
+detach again 22
+join detached 22
+join self 35
+kill of a finished one 1
+join 6
+chain 8
+cleanup 9
+exit code 11
+== mutexes
+type 0 pi 0: 0 0 lock 0 try 16 other: 16110110 unlock by other 0 unlock 0 more 0 sum 1200 destroy busy 16 destroy 0
+type 0 pi 1: 0 0 lock 0 try 16 other: 16110110 unlock by other 0 unlock 0 more 0 sum 1200 destroy busy 16 destroy 0
+type 1 pi 0: 0 0 lock 0 try 0 again 0 other: 16110110 unlock by other 1 unlock 0 0 0 more 1 sum 1200 destroy busy 16 destroy 0
+type 1 pi 1: 0 0 lock 0 try 0 again 0 other: 16110110 unlock by other 1 unlock 0 0 0 more 1 sum 1200 destroy busy 16 destroy 0
+type 2 pi 0: 0 0 lock 0 try 16 again 35 other: 16110110 unlock by other 1 unlock 0 more 1 sum 1200 destroy busy 16 destroy 0
+type 2 pi 1: 0 0 lock 0 try 35 again 35 other: 16110110 unlock by other 1 unlock 0 more 1 sum 1200 destroy busy 16 destroy 0
+== rwlocks
+kind 0 rd 0 0 trywr 16 timed 110 wr 0 again 35 rd 35 other unlock 1 unlock 0 reader 42 destroy 0
+kind 0 rd 0 0 trywr 16 timed 110 wr 0 again 35 rd 35 other unlock 1 unlock 0 reader 42 destroy 0
+== conds
+clock 0 timed 110 late 1 clockwait 110 past 110 bad 22
+one 1 all 4 destroy 0
+== others
+barrier 22 0 serial 2 destroy 0
+spin 0 16 0
+sem try -11 timed -110 mono -110 woken 0 value 0 named -38
+once 1 6
+== keys
+many 1 error 11
+delete again 22 set 22 get 0x0
+rounds 4
+fresh 0x0
+== names
+inherits parent
+too long 34 set 0 get 0 a name short 34
+comm 7 a name
+tasks 2 threads 2 status 1 1 a name
+now a name
+== scheduling
+get 0 0 0
+other 0 other 5 22 fifo 1 prio 22
+explicit fifo 0
+explicit batch 3
+batch 0 is 3
+rr 0 bad -3
+cpu clock 0 read 0 sane 1
+of other 0 read 0
+process clock 0 read 0
+affinity 0 some 1 pin 0 1 cpu 0
+nice 0 5 up 0 other 5
+== c11
+create 0 join 0 0
+42
+mtx 0 0 1 0 cnd 1
+tss 0 0 0x1
+sleep 0
+exit 9
+== cpp
+async 42
+caught thrown
+0 1 2 3 4 shared 0 1
+wait_for 1
+future 3
+tl initial
+atomic 1
+== sets
+rt 42 64
+block all 0
+9 19 33 34 35 36 37 38 39 40 41 not blocked
+bad how -22 sigaction 0 -22 kill -22 65 -22 kill 0 0 bad -22 none -3
+inherited mask 1
+== altstacks
+main 0 flags 0 some 1
+thread 1
+small -12 set 0
+on it 3 change -1
+not on it 0
+== queues
+pending 1 1 -1 0
+1102 1001 1003 1001 10 12 order
+wait 10 code -1 value 77 mine 1
+none -11
+sigwait 0 0 12
+raise code -6
+kill code 0
+== dispositions
+back 1 1 1 reset 1
+default ignored
+ignored too 1
+nested 3 deferred 1 -1
+null 11 0x10 1 read only 11 5 2
+mask restored 1
+pipe -32 hits 1
+socket -32 hits 1 nosignal -32 hits 1
+== interrupted
+flags 0: nanosleep -4 rest 1 clock_nanosleep 4 usleep -4 poll -4 epoll -4 select -4 read -4 sem_wait -4 pause -4 sigsuspend -4 sigtimedwait -4 cond 0 hits 12
+flags 1: nanosleep -4 rest 1 clock_nanosleep 4 usleep -4 poll -4 epoll -4 select -4 read 1 sem_wait 0 pause -4 sigsuspend -4 sigtimedwait -4 cond 0 hits 12
+== in_threads
+handled 1 there 1 interrupted 1 1
+sleeper -41 soon 1
+process signal 1 not here 1
+in a mutex 1 0
+fault in a thread 3
+== timers
+create 0 set 0 ran 1 get 0 5000000 delete 0
+signal 1 code -2 value 8 none 1
+alarm 0 100 itimer 1 again 2
+== links
+symlink 0 again -17 readlink 1 a lstat 1 1 stat 1 7
+through content nofollow -40 broken -2 access -2 loop -40 realpath 0 links 3 unlink 0 still 0
+mkdir 0 via link 0 rmdir -20 unlink 0
+device -1
+== fifos
+make 0 again -17 kind 1 writer alone -6
+no writer 0 empty -11 write 3 poll 1 1 read 3 abc seek -29
+after close 4 left poll 1 10 end 0
+broken -32 hits 1
+reader 5 hello
+then 0
+kept 0
+rename 0 old -2 unlink 0
+== xattrs
+get none -61 set 0 get 5 value size 5 small -34 create -17 replace -61
+missing file -2 bad space -95 trusted -1 fd 5 list 1 1 remove 0 again -61 context 1
+== inotifies
+empty -11 watch 1 again 1 missing -2
+  100 in wd 1 cookie 0
+  20 in wd 1 cookie 0
+  2 in wd 1 cookie 0
+  8 in wd 1 cookie 0
+  20 in wd 1 cookie 0
+  1 in wd 1 cookie 0
+  10 in wd 1 cookie 0
+  40 in wd 1 cookie 1
+  80 in2 wd 1 cookie 1
+  4 in2 wd 1 cookie 0
+second 2
+  20 in2 wd 1 cookie 0
+  2 in2 wd 1 cookie 0
+  2 - wd 2 cookie 0
+  8 in2 wd 1 cookie 0
+poll 0 1
+  4 - wd 2 cookie 0
+  400 - wd 2 cookie 0
+  8000 - wd 2 cookie 0
+  200 in2 wd 1 cookie 0
+  40000100 ind wd 1 cookie 0
+  40000200 ind wd 1 cookie 0
+remove 0 again -22
+  8000 - wd 1 cookie 0
+waited 1 8
+not one -22
+== memory_of
+read 14 hello|, process write 5 HELLO, process bad -14 none -3 flags -22
+mlock2 0 -22 onfault 0 pidfd 1 bad flags -22 none -3 cold -1 bad -22
+signal 0 hits 1 code 0 getfd 1 q bad -9 poll 0 waitid -10
+== pipes
+tee 4 splice 3 read 7 0123012 3456789
+from file 7 at 12 content to file 4 PIPE content no pipe -22 empty -11 same -22
+vmsplice 5 abcde preadv2 4 IPE  write 5 append 2 flag -95 current 4 abcd at 4
+== privileged
+sethostname -1 setdomainname -1 chroot -1 umount -1 swapoff -1 swapon -1
+acct -38 init_module -1 delete_module -1 setns -22 unshare ns -1 unshare 0 0 unshare fs 0
+fsuid 1 1 fsgid 1 setgroups -1 clock_adjtime write -1 read 1 tick 10000
+capget 0 eff 0 capset same 0 more -1 old -22 says 1
+bpf -13
+== futexes
+bits 0 1 second 0 1 first 0
+wake 2: 2 requeue 2 none here 0 there 1
+changed -11 bits 0 -22 bad time -22 -22 fault -14 op -38 requeue -11 time -110
+lock 0 mine 1 again -35 try -35 other -11001110 unlock 0 word 0
+waited 1 turns 0 unlock 0 0 0 turns 2 flags 3 word 0
+dead owner -3 not mine -1 signal 1 locks after it 0
+== waits
+a thread joins 14 hits 1 so does main 5 hits 2
+poll and read -404 restarted 1107 semaphore 0 hits 2
+a timer wakes -4 posted 0 ticks 5
+ignored: sigsuspend -4 later 1 hits 1 nanosleep 0 all of it 1
+pending 1 once ignored 0
+the thread's own first 12
+a busy thread 1 ran 1
+== watches
+no events -22 both -22 not a directory -20 create -17 add 1
+the same once [32 20/0 2/0] replaced [-11] [16 8000/0]
+waiting 160 [-22] [32 100/16] [32 100/16] [96 100/32 200/32]
+ [16 8000/0] one shot [32 20/0 8000/0] through a link [16 20/0] [16 8000/0] truncated [16 2/0] [48 2/0 20/0 8/0]
+one of two closed [-11] both [16 8/0] renamed [16 800/0] [32 20/0 10/0]
+a directory [32 40000020/0 40000010/0] [32 400/0 8000/0] maps [32 20/0 10/0]
+== copies
+copy 3 10 4 a789efghij at the positions 2 2 2 0189efghij past the end 0 over itself -22 beside 5 0123401234 append -9 flags -22 pipe -22
+append 2 stays at 3 moves 2 to 14 0189efghij++++
+up to the hole 8092 1 read only -14 none -14 first alone 3 empty 0
+old capabilities 0: 0 0 0 9

@@ -29,6 +29,8 @@ type Wait struct {
 	// NextTimer is the time until a timer that could end the wait goes off;
 	// negative if there is none.
 	NextTimer func() time.Duration
+	// Restarts tells that a signal whose handler has SA_RESTART does not end the call.
+	Restarts bool
 }
 
 // WaitFor returns what the call would wait for. ok is false for a call that
@@ -55,8 +57,20 @@ func (c *Context) WaitFor(num uint64, a [6]uint64) (w Wait, ok bool) {
 		if num == SYS_recvfrom && a[3]&msgDontWait != 0 || num == SYS_recvmsg && a[2]&msgDontWait != 0 || num == SYS_recvmmsg && a[3]&msgDontWait != 0 {
 			return w, false
 		}
-		ready = func() bool { return c.fileEvents(f)&(pollIn|pollHup) != 0 }
+		ready, w.Restarts = func() bool { return c.fileEvents(f)&(pollIn|pollHup) != 0 }, true
 		files = func() []*openFile { return []*openFile{f} }
+	case SYS_splice, SYS_tee:
+		f, to, flags := c.fdTable()[int32(a[0])], a[1], a[3]
+		if num == SYS_splice {
+			to, flags = a[2], a[5]
+		}
+		if f == nil || !f.reads() || (uint64(f.flags)&oNONBLOCK|flags&spliceNonblock) != 0 {
+			return w, false
+		}
+		if out := c.fdTable()[int32(to)]; out != nil && out.writes() && out.pipeID == f.pipeID {
+			return w, false
+		}
+		ready, w.Restarts = func() bool { return c.fileEvents(f)&(pollIn|pollHup) != 0 }, true
 	case SYS_rt_sigtimedwait:
 		b, err := c.B.MemRead(a[0], 8)
 		if err != nil {
@@ -112,7 +126,7 @@ func (c *Context) WaitFor(num uint64, a [6]uint64) (w Wait, ok bool) {
 // waits reports whether reading f can block.
 func (f *openFile) waits() bool {
 	switch f.kind {
-	case fkPipeR, fkEvent, fkTimer, fkSignal, fkSocket:
+	case fkPipeR, fkPipeRW, fkEvent, fkTimer, fkSignal, fkSocket, fkInotify:
 		return true
 	}
 	return false
@@ -256,6 +270,9 @@ func (c *Context) fireTimers() {
 		c.timers[id] = t
 	}
 }
+
+// NextTimer is the time until one that sends a signal goes off, negative if none will.
+func (c *Context) NextTimer() time.Duration { return c.nextTimer() }
 
 func (c *Context) nextTimer() time.Duration {
 	next := time.Duration(-1)

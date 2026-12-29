@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"encoding/binary"
+	"slices"
 
 	"github.com/sisi0318/gonidbg/internal/emu"
 )
@@ -22,9 +23,13 @@ const (
 	sigURG   = 23
 	sigWINCH = 28
 	maxSig   = 64
+	sigPIPE  = 13
+
+	firstRealTime = 32 // from here on every signal sent is kept
 
 	SA_SIGINFO   = 0x00000004
 	SA_RESTORER  = 0x04000000
+	SA_RESTART   = 0x10000000
 	SA_ONSTACK   = 0x08000000
 	SA_NODEFER   = 0x40000000
 	SA_RESETHAND = 0x80000000
@@ -92,6 +97,9 @@ func set[K comparable, V any](m *map[K]V, k K, v V) {
 	(*m)[k] = v
 }
 
+// ThreadID is the running thread's, the process's for the main one.
+func (c *Context) ThreadID() int { return c.tid() }
+
 func (c *Context) tid() int {
 	if c.Tid != 0 {
 		return c.Tid
@@ -106,13 +114,6 @@ func (c *Context) SigMask() uint64 { return c.sig.masks[c.tid()] }
 
 func (c *Context) SetSigMask(mask uint64) {
 	set(&c.sig.masks, c.tid(), mask&^(sigBit(SIGKILL)|sigBit(SIGSTOP)))
-}
-
-// InheritSigMask gives a new thread the mask of the one that creates it.
-func (c *Context) InheritSigMask(tid int) {
-	if m := c.SigMask(); m != 0 {
-		set(&c.sig.masks, tid, m)
-	}
 }
 
 // AltStack returns the running thread's alternate signal stack (Size 0: none).
@@ -135,22 +136,43 @@ func (c *Context) raise(tid int, info SigInfo) {
 	if !blocked && c.sig.actions[info.Signo].ignored(info.Signo) {
 		return
 	}
+	if info.Signo < firstRealTime {
+		// The old signals are not counted: one that already waits is enough.
+		for _, p := range c.sig.pending {
+			if p.tid == tid && p.info.Signo == info.Signo {
+				return
+			}
+		}
+	}
 	c.sig.pending = append(c.sig.pending, pendingSignal{tid, info})
 }
 
-func (c *Context) nextSignal() int {
-	for i, p := range c.sig.pending {
-		if (p.tid == 0 || p.tid == c.tid()) && c.SigMask()&sigBit(p.info.Signo) == 0 {
-			return i
-		}
+func (c *Context) nextSignal() int { return c.pendingIn(^c.SigMask()) }
+
+// SignalReadyFor is SignalReady for another thread.
+func (c *Context) SignalReadyFor(tid int) bool {
+	if len(c.sig.pending) == 0 && len(c.timers) == 0 {
+		return false
 	}
-	return -1
+	defer func(running int) { c.Tid = running }(c.Tid)
+	c.Tid = tid
+	return c.SignalReady()
 }
 
 // SignalReady reports whether TakeSignal has something for the running thread.
 func (c *Context) SignalReady() bool {
 	c.fireTimers()
-	return len(c.sig.pending) > 0 && c.nextSignal() >= 0
+	for len(c.sig.pending) > 0 {
+		i := c.nextSignal()
+		if i < 0 {
+			return false
+		}
+		if signo := c.sig.pending[i].info.Signo; !c.sig.actions[signo].ignored(signo) {
+			return true
+		}
+		c.takePending(i) // it was blocked when it came, and does nothing
+	}
+	return false
 }
 
 // TakeSignal removes the next signal the running thread must act on.
@@ -198,6 +220,17 @@ func (c *Context) EnterHandler(sig int, act SigAction) (old uint64) {
 	return old
 }
 
+// brokenPipe raises SIGPIPE after a call that failed with EPIPE, for a program that has
+// done something about it. One that has not would die, but not in an application: ART
+// keeps the signal blocked.
+func (c *Context) brokenPipe(num uint64, a [6]uint64) {
+	const noSignal = 0x4000
+	flags := map[uint64]uint64{SYS_sendto: a[3], SYS_sendmsg: a[2], SYS_sendmmsg: a[3]}[num]
+	if flags&noSignal == 0 && c.sig.actions[sigPIPE].Handled() {
+		c.raise(c.tid(), SigInfo{Signo: sigPIPE, Code: siUser, Pid: c.Pid})
+	}
+}
+
 // Kill ends the process as an unhandled signal does.
 func (c *Context) Kill(sig int) {
 	c.Exited = true
@@ -226,9 +259,22 @@ func sysRtSigaction(c *Context, a [6]uint64) int64 {
 		}
 	}
 	if a[1] != 0 {
-		set(&c.sig.actions, sig, act)
+		c.setAction(sig, act)
 	}
 	return 0
+}
+
+// setAction changes what a signal does. One that does nothing is dropped, even if it is
+// waiting to be unblocked.
+func (c *Context) setAction(sig int, act SigAction) {
+	set(&c.sig.actions, sig, act)
+	if act.ignored(sig) {
+		c.dropPending(func(p pendingSignal) bool { return p.info.Signo == sig })
+	}
+}
+
+func (c *Context) dropPending(which func(pendingSignal) bool) {
+	c.sig.pending = slices.DeleteFunc(slices.Clone(c.sig.pending), which)
 }
 
 func sysRtSigprocmask(c *Context, a [6]uint64) int64 {
@@ -294,15 +340,28 @@ func sysRtSigtimedwait(c *Context, a [6]uint64) int64 {
 	return int64(info.Signo)
 }
 
-// pendingIn is the index of the running thread's first pending signal in mask,
-// blocked or not, or -1.
+// pendingIn is the index of the running thread's next pending signal in mask, blocked
+// or not, or -1. As in Linux its own come before the process's, then the lowest number,
+// then the oldest.
 func (c *Context) pendingIn(mask uint64) int {
+	best, tid := -1, c.tid()
 	for i, p := range c.sig.pending {
-		if (p.tid == 0 || p.tid == c.tid()) && mask&sigBit(p.info.Signo) != 0 {
-			return i
+		if p.tid != 0 && p.tid != tid || mask&sigBit(p.info.Signo) == 0 {
+			continue
 		}
+		if best >= 0 {
+			b := c.sig.pending[best]
+			if own, was := p.tid != 0, b.tid != 0; own != was {
+				if was {
+					continue
+				}
+			} else if p.info.Signo >= b.info.Signo {
+				continue
+			}
+		}
+		best = i
 	}
-	return -1
+	return best
 }
 
 func (c *Context) takePending(i int) SigInfo {
@@ -368,6 +427,9 @@ func sysSigaltstack(c *Context, a [6]uint64) int64 {
 	if !ok {
 		return -EFAULT
 	}
+	if sp, _ := c.B.RegRead(emu.RegSP); old.Size != 0 && sp-old.Base < old.Size {
+		return -EPERM // it is in use
+	}
 	s, least := AltStack{w[0], w[2]}, uint64(minStack)
 	if c.Arm32 {
 		least = 2048
@@ -380,9 +442,12 @@ func sysSigaltstack(c *Context, a [6]uint64) int64 {
 	case s.Size < least:
 		return -ENOMEM
 	}
-	set(&c.sig.stacks, c.tid(), s)
+	c.SetAltStack(c.tid(), s)
 	return 0
 }
+
+// SetAltStack registers the alternate signal stack of a thread.
+func (c *Context) SetAltStack(tid int, s AltStack) { set(&c.sig.stacks, tid, s) }
 
 func validSignal(sig uint64) bool { return int32(sig) >= 0 && int32(sig) <= maxSig }
 
@@ -490,12 +555,4 @@ func sysPrctl(c *Context, a [6]uint64) int64 {
 		return -EINVAL
 	}
 	return 0
-}
-
-// ThreadName is the running thread's name: what prctl set, or the process's.
-func (c *Context) ThreadName() string {
-	if n, ok := c.names[c.tid()]; ok {
-		return n
-	}
-	return c.Comm
 }

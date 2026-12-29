@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/sisi0318/gonidbg/internal/kernel"
 )
 
 // What the guest can ask about the device: properties, the auxiliary vector, the
@@ -77,6 +78,7 @@ func (e *Emulator) setupDevice() (progname, environ uint64) {
 	for _, v := range vars {
 		ptrs = e.abi.appendPointer(ptrs, e.WriteCStringAlloc(v))
 	}
+	e.kctx.SetAltStack(e.kctx.Pid, kernel.AltStack{Base: e.Alloc(altStackSize, emu.ProtRead|emu.ProtWrite), Size: altStackSize})
 	progname, environ = e.WriteCStringAlloc(e.fs.ProcessName()), e.WriteScratch(append(ptrs, make([]byte, e.abi.ptr)...))
 	if at, ok := e.syms["__progname"]; ok {
 		e.putPtr(at, progname)

@@ -32,12 +32,24 @@ func (c *Context) revents(fd int32) uint32 {
 
 func (c *Context) fileEvents(f *openFile) uint32 {
 	switch f.kind {
+	case fkPidfd:
+		return 0 // the process goes on
+	case fkInotify:
+		if len(f.inotify.events) > 0 {
+			return pollIn
+		}
+		return 0
+	case fkPipeRW:
+		if len(c.pipes[f.pipeID]) > 0 {
+			return pollIn | pollOut
+		}
+		return pollOut
 	case fkPipeR:
 		var ev uint32
 		if len(c.pipes[f.pipeID]) > 0 {
 			ev = pollIn
 		}
-		if !c.pipeOpen(f.pipeID, fkPipeW) {
+		if !f.alone && !c.pipeOpen(f.pipeID, fkPipeW) {
 			ev |= pollHup
 		}
 		return ev
@@ -84,7 +96,7 @@ func (c *Context) fileEvents(f *openFile) uint32 {
 
 func (c *Context) pipeOpen(id, end int) bool {
 	for _, f := range c.fdTable() {
-		if f.pipeID == id && f.kind == end {
+		if f.pipeID == id && (f.kind == end || f.kind == fkPipeRW) {
 			return true
 		}
 	}
@@ -118,7 +130,7 @@ func (c *Context) activity(f *openFile) uint64 {
 		return 0
 	case f.kind == fkTimer:
 		return uint64(f.timer.next)
-	case f.kind == fkPipeR || f.kind == fkPipeW || f.kind == fkSocket:
+	case f.reads() || f.writes() || f.kind == fkSocket:
 		return c.pipeSeq[f.pipeID] + c.pipeSeq[f.peerPipe]
 	}
 	return f.seq
@@ -400,7 +412,11 @@ func sysIoctl(c *Context, a [6]uint64) int64 {
 		n := 0
 		switch {
 		case f == nil:
-		case f.kind == fkPipeR || f.kind == fkPipeW || f.kind == fkSocket:
+		case f.kind == fkInotify:
+			for _, ev := range f.inotify.events {
+				n += len(ev.bytes())
+			}
+		case f.reads() || f.writes() || f.kind == fkSocket:
 			n = len(c.pipes[f.pipeID])
 		case f.kind == fkEvent || f.kind == fkEpoll:
 			return -ENOTTY

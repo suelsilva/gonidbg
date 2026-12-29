@@ -55,7 +55,14 @@ var arm32Names = map[uint64]string{
 	353: "timerfd_settime", 354: "timerfd_gettime", 355: "signalfd4", 356: "eventfd2", 357: "epoll_create1", 358: "dup3", 359: "pipe2",
 	360: "inotify_init1", 361: "preadv", 362: "pwritev", 363: "rt_tgsigqueueinfo", 364: "perf_event_open", 365: "recvmmsg", 366: "accept4",
 	369: "prlimit64", 373: "syncfs", 374: "sendmmsg", 382: "renameat2", 383: "seccomp", 384: "getrandom", 385: "memfd_create", 389: "membarrier",
-	397: "statx", 436: "close_range", arm32Cacheflush: "cacheflush", arm32SetTLS: "set_tls",
+	397: "statx", 436: "close_range",
+	21: "mount", 51: "acct", 52: "umount2", 61: "chroot", 74: "sethostname", 87: "swapon", 103: "syslog", 115: "swapoff", 121: "setdomainname", 124: "adjtimex",
+	128: "init_module", 129: "delete_module", 131: "quotactl", 138: "setfsuid", 139: "setfsgid", 161: "sched_rr_get_interval", 184: "capget", 185: "capset",
+	226: "setxattr", 227: "lsetxattr", 228: "fsetxattr", 229: "getxattr", 230: "lgetxattr", 231: "fgetxattr", 232: "listxattr", 233: "llistxattr", 234: "flistxattr",
+	235: "removexattr", 236: "lremovexattr", 237: "fremovexattr", 337: "unshare", 340: "splice", 342: "tee", 343: "vmsplice", 372: "clock_adjtime", 375: "setns",
+	376: "process_vm_readv", 377: "process_vm_writev", 386: "bpf", 390: "mlock2", 391: "copy_file_range", 392: "preadv2", 393: "pwritev2", 424: "pidfd_send_signal", 434: "pidfd_open",
+	438: "pidfd_getfd", 440: "process_madvise",
+	arm32Cacheflush: "cacheflush", arm32SetTLS: "set_tls",
 }
 
 // inlineTimeout marks a last argument that is the time to wait at most, in
@@ -84,6 +91,8 @@ var arm32Calls = map[string]func(c *Context, a [6]uint64) (num uint64, args [6]u
 	"preadv":      pairAt(SYS_preadv, 3, 3),
 	"pwritev":     pairAt(SYS_pwritev, 3, 3),
 	"readahead":   pairAt(SYS_readahead, 1, 2),
+	"preadv2":     pairAt(SYS_preadv2, 3, 3),
+	"pwritev2":    pairAt(SYS_pwritev2, 3, 3),
 	"fadvise64_64": func(_ *Context, a [6]uint64) (uint64, [6]uint64) { // the advice comes second
 		return SYS_fadvise64, [6]uint64{a[0], a[2] | a[3]<<32, a[4] | a[5]<<32, a[1]}
 	},
@@ -126,8 +135,18 @@ var arm32Calls = map[string]func(c *Context, a [6]uint64) (num uint64, args [6]u
 	"lstat64": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
 		return SYS_newfstatat, [6]uint64{workDirFd, a[0], a[1], 0x100}
 	},
-	"pipe":    func(_ *Context, a [6]uint64) (uint64, [6]uint64) { return SYS_pipe2, [6]uint64{a[0]} },
-	"eventfd": func(_ *Context, a [6]uint64) (uint64, [6]uint64) { return SYS_eventfd2, [6]uint64{a[0]} },
+	"link": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_linkat, [6]uint64{workDirFd, a[0], workDirFd, a[1]}
+	},
+	"symlink": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_symlinkat, [6]uint64{a[0], workDirFd, a[1]}
+	},
+	"mknod": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_mknodat, [6]uint64{workDirFd, a[0], a[1], a[2]}
+	},
+	"inotify_init": func(_ *Context, _ [6]uint64) (uint64, [6]uint64) { return SYS_inotify_init1, [6]uint64{} },
+	"pipe":         func(_ *Context, a [6]uint64) (uint64, [6]uint64) { return SYS_pipe2, [6]uint64{a[0]} },
+	"eventfd":      func(_ *Context, a [6]uint64) (uint64, [6]uint64) { return SYS_eventfd2, [6]uint64{a[0]} },
 	"signalfd": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
 		return SYS_signalfd4, [6]uint64{a[0], a[1], a[2]}
 	},
@@ -239,7 +258,7 @@ var arm32Handlers = map[uint64]Handler{
 	2:   fails(ENOSYS), // fork
 	190: fails(ENOSYS), // vfork
 	34: func(c *Context, a [6]uint64) int64 { // nice
-		return sysSetpriority(c, [6]uint64{0, 0, uint64(uint32(c.nice) + uint32(a[0]))})
+		return sysSetpriority(c, [6]uint64{0, 0, uint64(uint32(c.sched[c.tid()].nice) + uint32(a[0]))})
 	},
 	63: func(c *Context, a [6]uint64) int64 { // dup2: like dup3, but the same number is all right
 		if int32(a[0]) != int32(a[1]) {
@@ -343,7 +362,7 @@ func oldSigaction(c *Context, a [6]uint64) int64 {
 		}
 	}
 	if a[1] != 0 {
-		set(&c.sig.actions, sig, act)
+		c.setAction(sig, act)
 	}
 	return 0
 }

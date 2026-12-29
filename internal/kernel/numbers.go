@@ -172,3 +172,124 @@ func init() {
 		Names[n] = s
 	}
 }
+
+// Calls of links.go, xattr.go, inotify.go, splice.go, process.go and task.go, and those
+// an application is only refused.
+const (
+	SYS_setxattr              = 5
+	SYS_lsetxattr             = 6
+	SYS_fsetxattr             = 7
+	SYS_getxattr              = 8
+	SYS_lgetxattr             = 9
+	SYS_fgetxattr             = 10
+	SYS_listxattr             = 11
+	SYS_llistxattr            = 12
+	SYS_flistxattr            = 13
+	SYS_removexattr           = 14
+	SYS_lremovexattr          = 15
+	SYS_fremovexattr          = 16
+	SYS_inotify_init1         = 26
+	SYS_inotify_add_watch     = 27
+	SYS_inotify_rm_watch      = 28
+	SYS_mknodat               = 33
+	SYS_symlinkat             = 36
+	SYS_linkat                = 37
+	SYS_umount2               = 39
+	SYS_chroot                = 51
+	SYS_quotactl              = 60
+	SYS_vmsplice              = 75
+	SYS_splice                = 76
+	SYS_tee                   = 77
+	SYS_acct                  = 89
+	SYS_capget                = 90
+	SYS_capset                = 91
+	SYS_unshare               = 97
+	SYS_init_module           = 105
+	SYS_delete_module         = 106
+	SYS_syslog                = 116
+	SYS_sched_rr_get_interval = 127
+	SYS_setfsuid              = 151
+	SYS_setfsgid              = 152
+	SYS_setgroups             = 159
+	SYS_sethostname           = 161
+	SYS_setdomainname         = 162
+	SYS_adjtimex              = 171
+	SYS_swapon                = 224
+	SYS_swapoff               = 225
+	SYS_clock_adjtime         = 266
+	SYS_setns                 = 268
+	SYS_process_vm_readv      = 270
+	SYS_process_vm_writev     = 271
+	SYS_bpf                   = 280
+	SYS_mlock2                = 284
+	SYS_preadv2               = 286
+	SYS_pwritev2              = 287
+	SYS_copy_file_range       = 285
+	SYS_pidfd_send_signal     = 424
+	SYS_pidfd_open            = 434
+	SYS_pidfd_getfd           = 438
+	SYS_process_madvise       = 440
+)
+
+func init() {
+	for n, x := range map[uint64]struct {
+		name string
+		fn   Handler
+	}{
+		SYS_setxattr:              {"setxattr", xattrOf(setxattr, true, false)},
+		SYS_lsetxattr:             {"lsetxattr", xattrOf(setxattr, false, false)},
+		SYS_fsetxattr:             {"fsetxattr", xattrOf(setxattr, false, true)},
+		SYS_getxattr:              {"getxattr", xattrOf(getxattr, true, false)},
+		SYS_lgetxattr:             {"lgetxattr", xattrOf(getxattr, false, false)},
+		SYS_fgetxattr:             {"fgetxattr", xattrOf(getxattr, false, true)},
+		SYS_listxattr:             {"listxattr", xattrOf(listxattr, true, false)},
+		SYS_llistxattr:            {"llistxattr", xattrOf(listxattr, false, false)},
+		SYS_flistxattr:            {"flistxattr", xattrOf(listxattr, false, true)},
+		SYS_removexattr:           {"removexattr", xattrOf(removexattr, true, false)},
+		SYS_lremovexattr:          {"lremovexattr", xattrOf(removexattr, false, false)},
+		SYS_fremovexattr:          {"fremovexattr", xattrOf(removexattr, false, true)},
+		SYS_inotify_init1:         {"inotify_init1", sysInotifyInit1},
+		SYS_inotify_add_watch:     {"inotify_add_watch", sysInotifyAddWatch},
+		SYS_inotify_rm_watch:      {"inotify_rm_watch", sysInotifyRmWatch},
+		SYS_mknodat:               {"mknodat", sysMknodat},
+		SYS_symlinkat:             {"symlinkat", sysSymlinkat},
+		SYS_linkat:                {"linkat", sysLinkat},
+		SYS_umount2:               {"umount2", fails(EPERM)},
+		SYS_chroot:                {"chroot", fails(EPERM)},
+		SYS_quotactl:              {"quotactl", fails(EPERM)},
+		SYS_vmsplice:              {"vmsplice", sysVmsplice},
+		SYS_splice:                {"splice", sysSplice},
+		SYS_tee:                   {"tee", sysTee},
+		SYS_acct:                  {"acct", fails(ENOSYS)},
+		SYS_capget:                {"capget", sysCapget},
+		SYS_capset:                {"capset", sysCapset},
+		SYS_unshare:               {"unshare", sysUnshare},
+		SYS_init_module:           {"init_module", fails(EPERM)},
+		SYS_delete_module:         {"delete_module", fails(EPERM)},
+		SYS_syslog:                {"syslog", fails(EPERM)},
+		SYS_sched_rr_get_interval: {"sched_rr_get_interval", sysSchedRRGetInterval},
+		SYS_setfsuid:              {"setfsuid", func(*Context, [6]uint64) int64 { return appUID }},
+		SYS_setfsgid:              {"setfsgid", func(*Context, [6]uint64) int64 { return appUID }},
+		SYS_setgroups:             {"setgroups", fails(EPERM)},
+		SYS_sethostname:           {"sethostname", fails(EPERM)},
+		SYS_setdomainname:         {"setdomainname", fails(EPERM)},
+		SYS_adjtimex:              {"adjtimex", func(c *Context, a [6]uint64) int64 { return c.adjtimex(a[0]) }},
+		SYS_swapon:                {"swapon", fails(EPERM)},
+		SYS_swapoff:               {"swapoff", fails(EPERM)},
+		SYS_clock_adjtime:         {"clock_adjtime", sysClockAdjtime},
+		SYS_setns:                 {"setns", sysSetns},
+		SYS_process_vm_readv:      {"process_vm_readv", processVM(false)},
+		SYS_process_vm_writev:     {"process_vm_writev", processVM(true)},
+		SYS_bpf:                   {"bpf", fails(EACCES)},
+		SYS_mlock2:                {"mlock2", sysMlock2},
+		SYS_preadv2:               {"preadv2", sysPreadv2},
+		SYS_pwritev2:              {"pwritev2", sysPwritev2},
+		SYS_copy_file_range:       {"copy_file_range", sysCopyFileRange},
+		SYS_pidfd_send_signal:     {"pidfd_send_signal", sysPidfdSendSignal},
+		SYS_pidfd_open:            {"pidfd_open", sysPidfdOpen},
+		SYS_pidfd_getfd:           {"pidfd_getfd", sysPidfdGetfd},
+		SYS_process_madvise:       {"process_madvise", sysProcessMadvise},
+	} {
+		Names[n], table[n] = x.name, x.fn
+	}
+}

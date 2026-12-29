@@ -138,6 +138,7 @@ func (e *Emulator) deliverPending() bool {
 // pushSignal makes the current thread enter act's handler. It reports false,
 // with nothing changed, if there is no stack to do it on.
 func (e *Emulator) pushSignal(info kernel.SigInfo, act kernel.SigAction) bool {
+	e.restartCall(act.Flags&kernel.SA_RESTART != 0)
 	regs, err := e.be.ReadGPRegs()
 	if err != nil {
 		return false
@@ -194,6 +195,16 @@ func (e *Emulator) pushSignal(info kernel.SigInfo, act kernel.SigAction) bool {
 		_ = e.be.RegWrite(w.r, w.v)
 	}
 	return true
+}
+
+// restartCall goes back to the system call that a signal interrupted, for it to be made
+// again after the handler, if it is one of those and the handler wants that.
+func (e *Emulator) restartCall(wanted bool) {
+	if r := e.restart; r != nil && r.restarts && (wanted || r.always) {
+		_ = e.be.RegWrite(emu.RegPC, r.svc)
+		_ = e.be.RegWrite(emu.RegX0, r.x0)
+	}
+	e.restart = nil
 }
 
 // ucontext64 is the interrupted state as arm64's handlers get it.
@@ -273,5 +284,5 @@ func (e *Emulator) dropSignalFrames() {
 		_ = f.ctx.Free()
 	}
 	e.sigFrames = map[uint64]*signalFrame{}
-	e.fault, e.resume = nil, false
+	e.fault, e.resume, e.restart = nil, false, nil
 }

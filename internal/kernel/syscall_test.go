@@ -230,11 +230,14 @@ func TestInoDistinguishesPaths(t *testing.T) {
 	if a == 0 || b == 0 {
 		t.Error("inode 0 is never valid")
 	}
+	if max(a, b)>>32 != 0 {
+		t.Error("32-bit code cannot hold the number")
+	}
 	// The number must also be the same in every process and on every instance:
 	// a guest may store it, and pooled workers must agree with each other. (The
 	// check that used to stand here compared inoFor("/x") with itself, which
 	// cannot fail.)
-	if got := inoFor("/x"); got != 11165656032103828724 {
+	if got := inoFor("/x"); got != 1598778868 {
 		t.Errorf("inoFor(\"/x\") = %d; the path hash changed, and with it every inode number guests see", got)
 	}
 }

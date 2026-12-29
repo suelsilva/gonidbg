@@ -27,6 +27,10 @@ type VFS struct {
 	// CPUFeatures is what /proc/cpuinfo lists. As the rest of what is said of the
 	// processor, it depends on the kind of process that asks.
 	CPUFeatures string
+	// Tasks lists the threads, the main one first.
+	Tasks func() []Task
+	// StackStart is where the main thread's stack began, for /proc/self/stat.
+	StackStart uint64
 
 	root     string                            // host dir with the files of a version of Android
 	synth    map[string]func() ([]byte, error) // guest path -> generator
@@ -89,8 +93,63 @@ func New(root string, pid int, procName string) *VFS {
 
 		CPUFeatures: "fp asimd evtstrm aes pmull sha1 sha2 crc32",
 	}
+	v.Tasks = func() []Task { return []Task{{v.pid, v.comm()}} }
 	v.registerSynthetic()
 	return v
+}
+
+// Task is a thread of the process.
+type Task struct {
+	Tid  int
+	Name string
+}
+
+// task splits the path of what /proc has of a thread other than the main one.
+func (v *VFS) task(norm string) (t Task, file string, ok bool) {
+	rest, ok := strings.CutPrefix(norm, "/proc/self/task/")
+	if !ok {
+		return t, "", false
+	}
+	id, file, _ := strings.Cut(rest, "/")
+	for _, t := range v.Tasks() {
+		if id == strconv.Itoa(t.Tid) {
+			return t, file, true
+		}
+	}
+	return t, "", false
+}
+
+// taskFiles are the files of /proc/self/task/<tid>.
+var taskFiles = []string{"cmdline", "comm", "maps", "stat", "status"}
+
+func (v *VFS) readTask(norm string) ([]byte, bool) {
+	t, file, ok := v.task(norm)
+	if !ok {
+		return nil, false
+	}
+	switch file {
+	case "comm":
+		return []byte(t.Name + "\n"), true
+	case "status":
+		return v.taskStatus(t), true
+	case "stat":
+		return v.taskStat(t), true
+	case "cmdline", "maps":
+		b, err := v.synth["/proc/self/"+file]()
+		return b, err == nil
+	}
+	return nil, false
+}
+
+func (v *VFS) taskStatus(t Task) []byte {
+	return fmt.Appendf(nil,
+		"Name:\t%s\nState:\tR (running)\nTgid:\t%d\nPid:\t%d\nPPid:\t1\nTracerPid:\t0\nUid:\t10000\t10000\t10000\t10000\nGid:\t10000\t10000\t10000\t10000\nThreads:\t%d\n",
+		t.Name, v.pid, t.Tid, len(v.Tasks()))
+}
+
+func (v *VFS) taskStat(t Task) []byte {
+	return fmt.Appendf(nil, "%d (%s) R 1 %d 1 0 -1 4194560 0 0 0 0 10 2 0 0 20 0 %d 0 100 134217728 4096 18446744073709551615 0 0 %d 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0\n",
+		t.Tid, t.Name, v.pid, len(v.Tasks()), v.StackStart)
 }
 
 // normalizeProc canonicalizes /proc/<pid>/... and /proc/self/task/<pid>/...
@@ -178,6 +237,9 @@ func (v *VFS) Read(guest string) ([]byte, error) {
 	if gen, ok := v.synth[norm]; ok {
 		return gen()
 	}
+	if data, ok := v.readTask(norm); ok {
+		return data, nil
+	}
 	if hp := v.hostPath(clean); hp != "" {
 		return os.ReadFile(hp)
 	}
@@ -200,9 +262,13 @@ func (v *VFS) Size(guest string) (int64, bool) {
 	if data, ok := v.custom[clean]; ok {
 		return int64(len(data)), true
 	}
-	if gen, ok := v.synth[v.normalizeProc(clean)]; ok {
+	norm := v.normalizeProc(clean)
+	if gen, ok := v.synth[norm]; ok {
 		data, err := gen() // synthetic files have no size until generated
 		return int64(len(data)), err == nil
+	}
+	if data, ok := v.readTask(norm); ok {
+		return int64(len(data)), true
 	}
 	if hp := v.hostPath(clean); hp != "" {
 		if st, err := os.Stat(hp); err == nil && st.Mode().IsRegular() {
@@ -226,7 +292,7 @@ func (v *VFS) IsDir(guest string) bool {
 		i, err := strconv.Atoi(n)
 		return err == nil && i >= 0 && i < cpuCount && strconv.Itoa(i) == n
 	}
-	if norm == "/proc/self/task/"+strconv.Itoa(v.pid) {
+	if _, file, ok := v.task(norm); ok && file == "" {
 		return true
 	}
 	prefix := path.Clean(guest)
@@ -276,7 +342,9 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 			add(f, false)
 		}
 	case "/proc/self/task":
-		add(strconv.Itoa(v.pid), true)
+		for _, t := range v.Tasks() {
+			add(strconv.Itoa(t.Tid), true)
+		}
 	case "/sys":
 		add("devices", true)
 	case "/sys/devices":
@@ -296,6 +364,12 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 			for _, e := range ents {
 				add(e.Name(), e.IsDir())
 			}
+		}
+	}
+
+	if _, file, ok := v.task(norm); ok && file == "" {
+		for _, f := range taskFiles {
+			add(f, false)
 		}
 	}
 
@@ -354,6 +428,9 @@ func (v *VFS) Exists(guest string) bool {
 	if _, ok := v.synth[norm]; ok {
 		return true
 	}
+	if _, ok := v.readTask(norm); ok {
+		return true
+	}
 	if hp := v.hostPath(clean); hp != "" {
 		_, err := os.Stat(hp)
 		return err == nil
@@ -409,16 +486,13 @@ func (v *VFS) registerSynthetic() {
 		return append([]byte(v.procName), 0), nil
 	}
 	v.synth["/proc/self/comm"] = func() ([]byte, error) {
-		return []byte(v.comm() + "\n"), nil
+		return []byte(v.Tasks()[0].Name + "\n"), nil
 	}
 	v.synth["/proc/self/status"] = func() ([]byte, error) {
-		return []byte(fmt.Sprintf(
-			"Name:\t%s\nState:\tR (running)\nTgid:\t%d\nPid:\t%d\nPPid:\t1\nTracerPid:\t0\nUid:\t10000\t10000\t10000\t10000\nGid:\t10000\t10000\t10000\t10000\nThreads:\t1\n",
-			v.comm(), v.pid, v.pid)), nil
+		return v.taskStatus(v.Tasks()[0]), nil
 	}
 	v.synth["/proc/self/stat"] = func() ([]byte, error) {
-		return []byte(fmt.Sprintf("%d (%s) R 1 %d 1 0 -1 4194560 0 0 0 0 10 2 0 0 20 0 1 0 100 134217728 4096 18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0\n",
-			v.pid, v.comm(), v.pid)), nil
+		return v.taskStat(v.Tasks()[0]), nil
 	}
 	v.synth["/proc/self/maps"] = func() ([]byte, error) { return []byte{}, nil }
 	for _, f := range []string{"online", "possible", "present"} {

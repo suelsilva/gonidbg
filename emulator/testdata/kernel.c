@@ -3,6 +3,7 @@
 //
 //   aarch64-linux-android24-clang++ -x c++ -shared -fPIC -O1 -fno-builtin -static-libstdc++ -s -o kernel.so kernel.c
 //   armv7a-linux-androideabi24-clang++ -mthumb with the same options and -o kernel-arm32.so
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -303,6 +304,7 @@ T int memory() {
     return !strcmp(link, "/memfd:x (deleted)") ? 1 : -4;
 }
 T int identity() {
+    struct rlimit l;
     cpu_set_t s;
     struct sched_param p = {1};
     CHECK(1, setuid(getuid()) == 0 && setuid(0) == -1 && errno == EPERM && setresgid(-1, -1, -1) == 0);
@@ -313,10 +315,9 @@ T int identity() {
     CHECK(4, sched_setaffinity(0, sizeof s, &s) == 0 && sched_getaffinity(0, sizeof s, &s) == 0 && CPU_COUNT(&s) == 1);
     memset(&s, 0xff, sizeof s), sched_setaffinity(0, sizeof s, &s);
     CHECK(5, getpriority(PRIO_PROCESS, 0) == 0 && setpriority(PRIO_PROCESS, 0, 5) == 0 && getpriority(PRIO_PROCESS, 0) == 5);
-    CHECK(6, setpriority(PRIO_PROCESS, 0, -5) == -1 && errno == EACCES);
+    CHECK(6, setpriority(PRIO_PROCESS, 0, -5) == 0 && getpriority(PRIO_PROCESS, 0) == -5 && getrlimit(RLIMIT_NICE, &l) == 0 && l.rlim_cur == 40);
     int st;
     CHECK(7, wait(&st) == -1 && errno == ECHILD);
-    struct rlimit l;
     CHECK(8, getrlimit(RLIMIT_NOFILE, &l) == 0 && l.rlim_cur == 1024);
     char* av[] = {(char*)"sh", 0};
     return execv("/system/bin/sh", av) == -1 && errno == ENOENT ? 1 : -9;
@@ -349,7 +350,8 @@ T int threads() {
     void** slots = (void**)__builtin_thread_pointer();
     int at_slot = 0;
     while (at_slot < 384 && slots[at_slot] != (void*)0x1234567L) at_slot++;
-    CHECK(14, at_slot < 384);
+    // Since Android 10 it uses a slot that is there for it instead.
+    CHECK(14, dlsym(RTLD_DEFAULT, "android_get_device_api_level") ? slots[2] == 0 : at_slot < 384);
     pthread_setspecific(key, 0);
     pthread_attr_t at, got;
     pthread_attr_init(&at), pthread_attr_setstacksize(&at, 4 << 20);

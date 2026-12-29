@@ -23,8 +23,7 @@ func TestARM32Coverage(t *testing.T) {
 	slices.Sort(missing)
 	want := []string{
 		// Not on arm64 either.
-		"clone", "inotify_add_watch", "inotify_init", "inotify_init1", "inotify_rm_watch", "link", "linkat", "mknod", "mknodat",
-		"seccomp", "setgroups", "symlink", "symlinkat",
+		"clone", "seccomp",
 		// The emulator's: they block, switch threads or end a handler.
 		"clock_nanosleep", "futex", "nanosleep", "rt_sigreturn", "sched_yield",
 		// Forms that nothing has used since long before Android.

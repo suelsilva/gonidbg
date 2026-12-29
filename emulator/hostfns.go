@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"encoding/binary"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -322,6 +323,14 @@ func hostPthreadCreate(e *Emulator, b emu.Backend) {
 	arg, _ := b.RegRead(emu.RegX3)
 	attr, _ := b.RegRead(emu.RegX1)
 	f := e.newFiber(routine, arg, attr)
+	if policy, priority, ok := e.askedScheduling(attr); ok {
+		if err := e.kctx.SetScheduler(f.tid, policy, priority); err != 0 && e.abi.ptr == 8 { // in 32 bits libc says nothing of it
+			f.detached = true
+			e.finishFiber(f)
+			_ = b.RegWrite(emu.RegX0, uint64(-err))
+			return
+		}
+	}
 	if e.cfg.Verbose {
 		fmt.Printf("[pthread_create] fiber %d routine=0x%x (%s) arg=0x%x\n", f.id, routine, e.NearestSym(routine), arg)
 	}
@@ -329,6 +338,24 @@ func hostPthreadCreate(e *Emulator, b emu.Backend) {
 		e.putPtr(thr, f.handle())
 	}
 	_ = b.RegWrite(emu.RegX0, 0)
+}
+
+// askedScheduling is what a pthread_attr_t says of how to schedule the thread, if it does.
+func (e *Emulator) askedScheduling(attr uint64) (policy, priority int, ok bool) {
+	if attr == 0 {
+		return 0, 0, false
+	}
+	b, err := e.be.MemRead(attr, e.thread.attrSize)
+	if err != nil {
+		return 0, 0, false
+	}
+	const explicit = 8 // PTHREAD_ATTR_FLAG_EXPLICIT, since Android 9
+	at := 4 * e.abi.ptr
+	policy, priority = int(int32(binary.LittleEndian.Uint32(b[at:]))), int(int32(binary.LittleEndian.Uint32(b[at+4:])))
+	if e.android.api < 28 {
+		return policy, priority, policy != 0
+	}
+	return policy, priority, binary.LittleEndian.Uint32(b)&explicit != 0
 }
 
 // hostPthreadJoin(thread, void** retval) waits for the thread to finish, running
@@ -346,14 +373,25 @@ func hostPthreadJoin(e *Emulator, b emu.Backend) {
 			e.suspend(b, yieldJoin)
 			return
 		}
+		self := e.kctx.ThreadID()
 		switch e.blockOn(b, fmt.Sprintf("in pthread_join of thread %d", f.id), noTimeout,
-			func() bool { return f.state == fsDone }) {
+			func() bool { return f.state == fsDone || e.kctx.SignalReadyFor(self) }) {
 		case schedAborted, schedExhausted:
 			return
+		case schedReady:
+			if f.state != fsDone { // a signal: its handler runs, and the wait goes on
+				call := e.callPoint(b, true)
+				call.always = true
+				e.restart = &call
+				e.signalsDue(b)
+				return
+			}
 		}
 	}
-	const esrch, einval = 3, 22
+	const esrch, einval, edeadlk = 3, 22, 35
 	switch {
+	case f != nil && f == e.slice.fiber, tid == mainThread && e.slice.fiber == nil:
+		rc = edeadlk
 	case f == nil:
 		rc = esrch
 	case f.detached:
@@ -362,7 +400,6 @@ func hostPthreadJoin(e *Emulator, b emu.Backend) {
 		result = f.ret
 		e.forgetFiber(f) // joined: nothing can ask about it again
 	default:
-		const edeadlk = 35
 		rc = edeadlk
 		e.logf("[pthread_join] thread %d is blocked for good — returning EDEADLK", f.id)
 	}
