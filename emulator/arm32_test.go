@@ -106,20 +106,6 @@ func TestARM32Selection(t *testing.T) {
 	}
 }
 
-// What is for later stages says so, instead of giving wrong results.
-func TestARM32NotYet(t *testing.T) {
-	e := boot32(t, "testdata/arm32-thumb.so", nil)
-	_, disasm := e.Disasm(e.MainModule().Base, 1)
-	_, debugger := e.NewDebugger()
-	_, insns := e.Trace(e.MainModule().Base, e.MainModule().Base+4)
-	_, trace := e.TraceWith(new(strings.Builder), TraceConfig{})
-	for name, err := range map[string]error{"Disasm": disasm, "NewDebugger": debugger, "TraceWith": trace, "Trace": insns} {
-		if err == nil || !strings.Contains(err.Error(), errNot32.Error()) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-}
-
 // Functions can be replaced and put back in both kinds of code.
 func TestARM32Replace(t *testing.T) {
 	for _, lib := range []string{"testdata/arm32-arm.so", "testdata/arm32-thumb.so"} {

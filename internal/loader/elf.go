@@ -321,26 +321,25 @@ func dedupeAddrSyms(in []AddrSym) []AddrSym {
 	return out
 }
 
-// ResolveAddr finds the nearest symbol at or before image-relative offset rel
-// in O(log N) time.
-func (img *Image) ResolveAddr(rel uint64) (name string, symOff uint64, ok bool) {
+// SymAt finds the nearest symbol at or before image-relative offset rel in O(log N)
+// time.
+func (img *Image) SymAt(rel uint64) (s AddrSym, ok bool) {
 	if len(img.AddrSyms) == 0 {
 		// Fallback for manually-constructed Images in unit tests.
 		for n, off := range img.Exports {
-			if off <= rel && (!ok || off > symOff || (off == symOff && n < name)) {
-				name, symOff, ok = n, off, true
+			if off <= rel && (!ok || off > s.Offset || (off == s.Offset && n < s.Name)) {
+				s, ok = AddrSym{Name: n, Offset: off}, true
 			}
 		}
-		return
+		return s, ok
 	}
 	idx := sort.Search(len(img.AddrSyms), func(i int) bool {
 		return img.AddrSyms[i].Offset > rel
 	})
 	if idx == 0 {
-		return "", 0, false
+		return s, false
 	}
-	s := img.AddrSyms[idx-1]
-	return s.Name, s.Offset, true
+	return img.AddrSyms[idx-1], true
 }
 
 func readVaddr(f *elf.File, vaddr, size uint64) []byte {

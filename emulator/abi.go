@@ -102,6 +102,15 @@ func (a *abi) trap(addr uint64) (at uint64, code []byte) {
 
 func (a *abi) isThumb(addr uint64) bool { return a.ptr == 4 && addr&1 != 0 }
 
+// plain is the address of code without the Thumb bit: where its bytes are, and how
+// hooks give it.
+func (a *abi) plain(addr uint64) uint64 {
+	if a.isThumb(addr) {
+		return addr - 1
+	}
+	return addr
+}
+
 // svcAt is the address of the SVC that PC, as the engine reports it, is just past.
 func (e *Emulator) svcAt(b emu.Backend) uint64 {
 	pc, _ := b.RegRead(emu.RegPC)

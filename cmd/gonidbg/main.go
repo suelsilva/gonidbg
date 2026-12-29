@@ -75,7 +75,7 @@ func run() int {
 	noCall := flag.Bool("no-call", false, "skip invoking target function (use with -disasm)")
 	debugMode := flag.Bool("debug", false, "attach interactive console debugger and break at target entry")
 	tracePath := flag.String("trace", "", "write full instruction trace to FILE ('-' for stdout)")
-	traceDis := flag.Bool("trace-disasm", false, "include AArch64 mnemonics in -trace output")
+	traceDis := flag.Bool("trace-disasm", false, "include mnemonics in -trace output")
 	traceMax := flag.Uint64("trace-max", 0, "cap number of traced instructions (0 = unlimited)")
 	retStr := flag.Bool("ret-str", false, "dereference return value X0 as a NUL-terminated C string")
 	hexdumpN := flag.Uint64("hexdump", 0, "hex+ASCII dump N bytes at return pointer X0")
@@ -145,6 +145,7 @@ func run() int {
 
 	targetSpec := args[1]
 	targetAddr, err := resolveTarget(e, targetSpec)
+	targetAddr = e.CodeAddr(targetAddr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "target:", err)
 		return 2
@@ -157,7 +158,7 @@ func run() int {
 			return 1
 		}
 		for _, in := range insns {
-			fmt.Printf("  0x%08x  %-30s  %08x  %s\n", in.Addr, in.Symbol, in.Raw, in.Text)
+			fmt.Printf("  0x%08x  %-30s  %-8s  %s\n", in.Addr, in.Symbol, fmt.Sprintf("%0*x", 2*in.Size, in.Raw), in.Text)
 		}
 		if *noCall {
 			return 0

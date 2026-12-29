@@ -6,12 +6,13 @@ import (
 	"io"
 	"os"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/sisi0318/gonidbg/internal/arm32"
 	"github.com/sisi0318/gonidbg/internal/emu"
 )
 
 // Full instruction-stream tracer: logs every executed guest instruction in a
-// chosen range with its PC, raw 32-bit opcode, optional AArch64 disassembly,
+// chosen range with its PC, raw opcode (of 16 bits for the short ones of Thumb),
+// optional disassembly,
 // register-file deltas since the previous traced instruction, and symbol
 // annotations for calls and syscalls.
 
@@ -23,6 +24,12 @@ var gpRegNames = [34]string{
 }
 
 const gpIdxPC = 32
+
+// gpRegNames32 are those of 32-bit code, "" where it has none.
+var gpRegNames32 = [34]string{
+	"r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12",
+	30: "lr", 31: "sp", 32: "pc", 33: "cpsr",
+}
 
 // Package-level trace knobs retained for backward compatibility with existing
 // scripts using TraceInsns. Prefer TraceWith + TraceConfig for concurrent or
@@ -47,7 +54,7 @@ type TraceConfig struct {
 	Base uint64
 	// MaxInsns caps the number of traced instructions (0 = unlimited).
 	MaxInsns uint64
-	// Disasm appends the decoded AArch64 assembly mnemonic and operands to each line.
+	// Disasm appends the decoded assembly mnemonic and operands to each line.
 	Disasm bool
 	// Gate, if non-nil, filters which instructions are recorded.
 	Gate func(pc uint64) bool
@@ -69,9 +76,6 @@ type insnTracer struct {
 // trace to w using the package-level TraceGate / TraceMax / SnapAt globals.
 // Resets the instruction counter at attachment time.
 func (e *Emulator) TraceInsns(w io.Writer, start, end, base uint64) (func(), error) {
-	if e.abi.ptr == 4 {
-		return nil, fmt.Errorf("TraceInsns: %w", errNot32)
-	}
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("TraceInsns: full instruction trace needs an engine with per-instruction hooks (current %q)", e.engine)
 	}
@@ -101,9 +105,6 @@ func (e *Emulator) TraceInsns(w io.Writer, start, end, base uint64) (func(), err
 // solely by cfg (ignoring package globals). Returns a stop function that
 // removes the hook and flushes w.
 func (e *Emulator) TraceWith(w io.Writer, cfg TraceConfig) (func(), error) {
-	if e.abi.ptr == 4 {
-		return nil, fmt.Errorf("TraceWith: %w", errNot32)
-	}
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("TraceWith: instruction trace needs an engine with per-instruction hooks (current %q)", e.engine)
 	}
@@ -175,40 +176,51 @@ func (t *insnTracer) onInsn(pc uint64) {
 	if err != nil {
 		return
 	}
-	var op uint32
-	if b, err := t.e.be.MemRead(pc, 4); err == nil && len(b) == 4 {
-		op = uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
+	disasm := !t.useGlobals && t.cfg.Disasm
+	var in DisasmInsn
+	if disasm || t.e.abi.ptr == 4 {
+		in, _ = t.e.nextInsn(pc)
+	} else {
+		in.Raw, _ = t.e.insnAt(pc)
+		in.Size = 4
+	}
+	names, width := &gpRegNames, 16
+	if t.e.abi.ptr == 4 {
+		names, width = &gpRegNames32, 8
 	}
 
 	t.buf = t.buf[:0]
 	t.buf = append(t.buf, '0', 'x')
 	t.buf = appendHex(t.buf, pc-t.base, 0)
 	t.buf = append(t.buf, ' ', ':')
-	t.buf = appendHex(t.buf, uint64(op), 8)
-	if !t.useGlobals && t.cfg.Disasm {
-		asm := arm64.Disasm(op, pc)
+	t.buf = appendHex(t.buf, uint64(in.Raw), 2*in.Size)
+	if disasm {
 		t.buf = append(t.buf, ' ', ' ')
-		t.buf = append(t.buf, asm...)
-		for pad := len(asm); pad < 28; pad++ {
+		t.buf = append(t.buf, in.Text...)
+		for pad := len(in.Text); pad < 28; pad++ {
 			t.buf = append(t.buf, ' ')
 		}
 	}
 	t.buf = append(t.buf, ' ')
 	for i := 0; i < 34; i++ {
-		if i == gpIdxPC {
+		if i == gpIdxPC || names[i] == "" {
 			continue
 		}
 		if !t.started || regs[i] != t.prev[i] {
-			t.buf = append(t.buf, gpRegNames[i]...)
+			t.buf = append(t.buf, names[i]...)
 			t.buf = append(t.buf, '=', '0', 'x')
-			t.buf = appendHex(t.buf, regs[i], 16)
+			t.buf = appendHex(t.buf, regs[i], width)
 			t.buf = append(t.buf, ',')
 		}
 	}
 	t.buf = append(t.buf, '\n')
 	_, _ = t.w.Write(t.buf)
 
-	t.annotate(pc, op, regs)
+	if t.e.abi.ptr == 4 {
+		t.annotate32(pc, &in, &regs)
+	} else {
+		t.annotate(pc, in.Raw, regs)
+	}
 
 	t.prev = regs
 	t.started = true
@@ -230,6 +242,30 @@ func (t *insnTracer) annotate(pc uint64, op uint32, regs [34]uint64) {
 	case op == 0xD4000001: // SVC #0
 		fmt.Fprintf(t.w, "sym:svc x8=%d (%s)\n", regs[8], t.e.NearestSym(pc))
 	}
+}
+
+func (t *insnTracer) annotate32(pc uint64, in *DisasmInsn, regs *[34]uint64) {
+	f := flowOf(in, regs)
+	target := uint64(f.Target)
+	at := target &^ 1
+	switch {
+	case f.Call && f.Reg >= 0:
+		fmt.Fprintf(t.w, "sym:call r%d 0x%x %s\n", f.Reg, target, t.e.NearestSym(at))
+	case f.Call:
+		fmt.Fprintf(t.w, "sym:call 0x%x %s\n", at-t.base, t.e.NearestSym(at))
+	case f.SVC:
+		fmt.Fprintf(t.w, "sym:svc r7=%d (%s)\n", regs[7], t.e.NearestSym(pc))
+	}
+}
+
+// flowOf is arm32.FlowOf with registers as emu.Backend.ReadGPRegs gives them.
+func flowOf(in *DisasmInsn, regs *[34]uint64) arm32.Flow {
+	return arm32.FlowOf(in.Raw, in.Size, uint32(in.Addr), uint32(regs[33]), func(i int) uint32 {
+		if i == 14 {
+			i = 30
+		}
+		return uint32(regs[i])
+	})
 }
 
 func appendHex(b []byte, val uint64, width int) []byte {

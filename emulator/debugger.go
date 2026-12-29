@@ -10,14 +10,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/sisi0318/gonidbg/internal/arm32"
 	"github.com/sisi0318/gonidbg/internal/emu"
 )
 
-// Debugger is an interactive gdb/lldb-style console debugger for AArch64 guest
-// code: breakpoints (by address, symbol, or module+offset), single-step,
-// step-over (next), step-out (finish), built-in AArch64 disassembly, full GP +
-// SIMD register & NZCV flag inspection/modification, FP backtrace, hex+ASCII
+// Debugger is an interactive gdb/lldb-style console debugger for guest code, of
+// 64 or 32 bits: breakpoints (by address, symbol, or module+offset), single-step,
+// step-over (next), step-out (finish), built-in disassembly, full GP +
+// SIMD register & flag inspection/modification, FP backtrace, hex+ASCII
 // memory dump, string read, live memory patching, and /proc/self/maps display.
 //
 // Supported on backends with per-instruction code hooks (interp and unicorn).
@@ -35,9 +35,6 @@ type Debugger struct {
 
 // NewDebugger attaches an interactive debugger to e.
 func (e *Emulator) NewDebugger() (*Debugger, error) {
-	if e.abi.ptr == 4 {
-		return nil, fmt.Errorf("debugger: %w", errNot32)
-	}
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("debugger needs an engine with per-instruction hooks (current %q)", e.engine)
 	}
@@ -72,7 +69,7 @@ func (e *Emulator) NewDebugger() (*Debugger, error) {
 }
 
 // Break sets a persistent breakpoint at a guest address.
-func (d *Debugger) Break(addr uint64) { d.bps[addr] = true }
+func (d *Debugger) Break(addr uint64) { d.bps[d.e.abi.plain(addr)] = true }
 
 // BreakSymbol sets a persistent breakpoint at an exported symbol.
 func (d *Debugger) BreakSymbol(name string) error {
@@ -80,7 +77,7 @@ func (d *Debugger) BreakSymbol(name string) error {
 	if !ok {
 		return fmt.Errorf("symbol %q not found", name)
 	}
-	d.bps[addr] = true
+	d.Break(addr)
 	return nil
 }
 
@@ -100,8 +97,8 @@ func (d *Debugger) repl(pc uint64) {
 	if d.sc == nil {
 		d.sc = bufio.NewScanner(d.In)
 	}
-	if raw, ok := d.e.insnAt(pc); ok {
-		fmt.Fprintf(d.Out, "\n* break @ 0x%x  %s  |  %08x  %s\n", pc, d.e.NearestSym(pc), raw, arm64.Disasm(raw, pc))
+	if in, ok := d.e.nextInsn(pc); ok {
+		fmt.Fprintf(d.Out, "\n* break @ 0x%x  %s  |  %s  %s\n", pc, in.Symbol, in.opcode(), in.Text)
 	} else {
 		fmt.Fprintf(d.Out, "\n* break @ 0x%x  %s\n", pc, d.e.NearestSym(pc))
 	}
@@ -130,20 +127,19 @@ func (d *Debugger) repl(pc uint64) {
 			d.steps = n
 			return
 		case "n", "ni", "next":
-			// Step over BL / BLR call instructions; single-step everything else.
-			if raw, ok := d.e.insnAt(pc); ok && (raw&0xfc000000 == 0x94000000 || raw&0xfffffc1f == 0xd63f0000) {
-				d.tempBPs[pc+4] = true
+			// Step over calls; single-step everything else.
+			if after := d.afterCall(pc); after != 0 {
+				d.tempBPs[after] = true
 				d.steps = 0
 			} else {
 				d.steps = 1
 			}
 			return
 		case "fin", "finish":
-			lr, _ := d.e.be.RegRead(emu.RegLR)
-			if lr == 0 || lr == sentinel {
-				fmt.Fprintln(d.Out, "at top-level frame (LR = sentinel); continuing")
+			if back := d.frames(pc); len(back) == 0 {
+				fmt.Fprintln(d.Out, "at top-level frame, or in a function without a frame record; continuing")
 			} else {
-				d.tempBPs[lr] = true
+				d.tempBPs[d.e.abi.plain(back[0])] = true
 			}
 			d.steps = 0
 			return
@@ -173,6 +169,7 @@ func (d *Debugger) repl(pc uint64) {
 				fmt.Fprintf(d.Out, "bad breakpoint target %q: %v\n", f[1], err)
 				continue
 			}
+			a = d.e.abi.plain(a)
 			d.bps[a] = true
 			fmt.Fprintf(d.Out, "breakpoint @ 0x%x (%s)\n", a, d.e.NearestSym(a))
 		case "d", "del", "delete":
@@ -186,6 +183,7 @@ func (d *Debugger) repl(pc uint64) {
 				fmt.Fprintf(d.Out, "bad target %q: %v\n", f[1], err)
 				continue
 			}
+			a = d.e.abi.plain(a)
 			delete(d.bps, a)
 			fmt.Fprintf(d.Out, "deleted breakpoint @ 0x%x\n", a)
 		case "bl", "info":
@@ -212,7 +210,7 @@ func (d *Debugger) evalAddr(expr string, curPC uint64) (uint64, error) {
 		return curPC, nil
 	}
 	if strings.HasPrefix(expr, "$") {
-		if r, ok := parseRegName(expr[1:]); ok {
+		if r, ok := d.parseRegName(expr[1:]); ok {
 			return d.e.be.RegRead(r)
 		}
 	}
@@ -256,8 +254,11 @@ func parseUintAuto(s string) (uint64, error) {
 	return strconv.ParseUint(s, 0, 64)
 }
 
-func parseRegName(name string) (emu.Reg, bool) {
+func (d *Debugger) parseRegName(name string) (emu.Reg, bool) {
 	s := strings.ToLower(strings.TrimSpace(name))
+	if d.e.abi.ptr == 4 {
+		return parseRegName32(s, d.e.codeState().Thumb)
+	}
 	switch s {
 	case "sp":
 		return emu.RegSP, true
@@ -285,7 +286,90 @@ func parseRegName(name string) (emu.Reg, bool) {
 	return 0, false
 }
 
+// parseRegName32 is for 32-bit code. The frame pointer is another one in Thumb.
+func parseRegName32(s string, thumb bool) (emu.Reg, bool) {
+	switch s {
+	case "sp", "r13":
+		return emu.RegSP, true
+	case "lr", "r14":
+		return emu.RegLR, true
+	case "pc", "r15":
+		return emu.RegPC, true
+	case "ip":
+		return emu.RegX0 + 12, true
+	case "fp":
+		return framePointer32(thumb), true
+	case "cpsr", "nzcv":
+		return emu.RegNZCV, true
+	case "fpscr":
+		return emu.RegFPSCR, true
+	}
+	if len(s) < 2 {
+		return 0, false
+	}
+	n, err := strconv.Atoi(s[1:])
+	switch {
+	case err != nil || n < 0:
+	case s[0] == 'r' && n <= 12:
+		return emu.RegX0 + emu.Reg(n), true
+	case s[0] == 'd' && n <= 7:
+		return emu.RegD0 + emu.Reg(n), true
+	}
+	return 0, false
+}
+
+func framePointer32(thumb bool) emu.Reg {
+	if thumb {
+		return emu.RegX0 + 7
+	}
+	return emu.RegX0 + 11
+}
+
+// afterCall is where the function that the instruction at pc is to call returns, or 0
+// if it does not call.
+func (d *Debugger) afterCall(pc uint64) uint64 {
+	in, ok := d.e.nextInsn(pc)
+	if !ok {
+		return 0
+	}
+	calls := in.Raw&0xfc000000 == 0x94000000 || in.Raw&0xfffffc1f == 0xd63f0000 // BL, BLR
+	if d.e.abi.ptr == 4 {
+		regs, err := d.e.be.ReadGPRegs()
+		calls = err == nil && flowOf(&in, &regs).Call
+	}
+	if !calls {
+		return 0
+	}
+	return pc + uint64(in.Size)
+}
+
+func (d *Debugger) printRegs32() {
+	regs, err := d.e.be.ReadGPRegs()
+	if err != nil {
+		fmt.Fprintf(d.Out, "register read error: %v\n", err)
+		return
+	}
+	for i := range 13 {
+		fmt.Fprintf(d.Out, "R%-2d=0x%08x  ", i, regs[i])
+		if i%4 == 3 {
+			fmt.Fprintln(d.Out)
+		}
+	}
+	cpsr := regs[33]
+	flags := []byte("NZCVQT")
+	for i, at := range []int{31, 30, 29, 28, 27, 5} {
+		if cpsr>>at&1 == 0 {
+			flags[i] = '-'
+		}
+	}
+	fmt.Fprintf(d.Out, "\nSP =0x%08x  LR =0x%08x  PC =0x%08x  CPSR=0x%08x [%s]\n", regs[31], regs[30], d.e.abi.plain(regs[32]), cpsr, flags)
+}
+
 func (d *Debugger) printRegs() {
+	if d.e.abi.ptr == 4 {
+		d.printRegs32()
+		return
+	}
 	rd := func(r emu.Reg) uint64 { v, _ := d.e.be.RegRead(r); return v }
 	for i := 0; i <= 30; i++ {
 		fmt.Fprintf(d.Out, "X%-2d=0x%016x  ", i, rd(emu.RegX0+emu.Reg(i)))
@@ -319,8 +403,12 @@ func (d *Debugger) printVecs() {
 			fmt.Fprintf(d.Out, "vec read error: %v\n", err)
 			return
 		}
-		for i := 0; i < 32; i++ {
-			fmt.Fprintf(d.Out, "V%-2d = 0x%016x_%016x\n", i, vecs[i][1], vecs[i][0])
+		n, name := 32, "V"
+		if d.e.abi.ptr == 4 {
+			n, name = 16, "Q"
+		}
+		for i := range n {
+			fmt.Fprintf(d.Out, name+"%-2d = 0x%016x_%016x\n", i, vecs[i][1], vecs[i][0])
 		}
 		return
 	}
@@ -346,7 +434,16 @@ func (d *Debugger) printDisasm(curPC uint64, f []string) {
 			count = n
 		}
 	}
-	insns, err := d.e.Disasm(addr, count)
+	state := arm32.Disassembler{Thumb: d.e.abi.isThumb(addr)}
+	addr = d.e.abi.plain(addr)
+	if now := d.e.codeState(); addr == curPC {
+		state = now
+	} else if thumb, known := d.e.thumbAt(addr); known {
+		state.Thumb = thumb
+	} else {
+		state.Thumb = state.Thumb || now.Thumb
+	}
+	insns, err := d.e.disasm(addr, count, state)
 	if err != nil {
 		fmt.Fprintf(d.Out, "disasm error: %v\n", err)
 		return
@@ -358,33 +455,82 @@ func (d *Debugger) printDisasm(curPC uint64, f []string) {
 		} else if d.bps[in.Addr] {
 			mark = " *"
 		}
-		fmt.Fprintf(d.Out, "%s 0x%08x %-28s %08x  %s\n", mark, in.Addr, in.Symbol, in.Raw, in.Text)
+		fmt.Fprintf(d.Out, "%s 0x%08x %-28s %-8s  %s\n", mark, in.Addr, in.Symbol, in.opcode(), in.Text)
 	}
 }
 
+// frames walks the frame records: where the function at pc returns to, and those that
+// called it. LR goes first while it has not been used for another call. Nothing obliges
+// a function to keep a record, so some may be missing.
+func (d *Debugger) frames(pc uint64) (returns []uint64) {
+	e := d.e
+	lr, _ := e.be.RegRead(emu.RegLR)
+	fpReg := emu.RegFP
+	if e.abi.ptr == 4 {
+		fpReg = framePointer32(e.codeState().Thumb)
+	}
+	fp, _ := e.be.RegRead(fpReg)
+	if m := e.ModuleAt(pc); m != nil && e.ModuleAt(lr) == m {
+		here, _ := m.Img.SymAt(pc - m.Base)
+		back, _ := m.Img.SymAt(e.abi.plain(lr) - m.Base)
+		if here == back && pc-m.Base != here.Offset { // from a call it made itself
+			lr = 0
+		}
+	}
+	if lr == sentinel {
+		return nil
+	}
+	if e.ModuleAt(lr) != nil {
+		returns = append(returns, lr)
+	}
+	for depth := 0; depth < 30 && fp != 0 && fp&(e.abi.ptr-1) == 0; depth++ {
+		next, err1 := e.ReadPointer(fp)
+		ret, err2 := e.ReadPointer(fp + e.abi.ptr)
+		if err1 != nil || err2 != nil || e.ModuleAt(ret) == nil {
+			break
+		}
+		if depth != 0 || ret != lr {
+			returns = append(returns, ret)
+		}
+		if next <= fp {
+			break
+		}
+		fp = next
+	}
+	return returns
+}
+
 func (d *Debugger) printBacktrace(curPC uint64) {
-	lr, _ := d.e.be.RegRead(emu.RegLR)
-	fp, _ := d.e.be.RegRead(emu.RegFP)
 	fmt.Fprintf(d.Out, "#0  0x%08x  %s\n", curPC, d.e.NearestSym(curPC))
-	if lr != 0 && lr != sentinel {
-		callSite := lr - 4
-		fmt.Fprintf(d.Out, "#1  0x%08x  %s (from LR=0x%x)\n", callSite, d.e.NearestSym(callSite), lr)
+	for i, ret := range d.frames(curPC) {
+		site := d.callSite(ret)
+		fmt.Fprintf(d.Out, "#%-2d 0x%08x  %s\n", i+1, site, d.e.NearestSym(site))
 	}
-	frameIdx := 2
-	for depth := 0; depth < 30 && fp != 0 && fp&0x7 == 0; depth++ {
-		nextFP, err1 := d.e.ReadU64(fp)
-		savedLR, err2 := d.e.ReadU64(fp + 8)
-		if err1 != nil || err2 != nil || savedLR == 0 || savedLR == sentinel {
-			break
-		}
-		site := savedLR - 4
-		fmt.Fprintf(d.Out, "#%-2d 0x%08x  %s (FP=0x%x)\n", frameIdx, site, d.e.NearestSym(site), fp)
-		frameIdx++
-		if nextFP <= fp {
-			break
-		}
-		fp = nextFP
+}
+
+// callSite is the call that returns to ret.
+func (d *Debugger) callSite(ret uint64) uint64 {
+	if !d.e.abi.isThumb(ret) {
+		return ret - 4
 	}
+	ret--
+	if op, err := d.e.ReadU16(ret - 2); err == nil && op&0xff87 == 0x4780 { // BLX of a register
+		return ret - 2
+	}
+	return ret - 4
+}
+
+// evalData is evalAddr for an address whose bytes are wanted. That of code is without
+// the Thumb bit.
+func (d *Debugger) evalData(expr string, curPC uint64) (uint64, error) {
+	v, err := d.evalAddr(expr, curPC)
+	if r, ok := d.parseRegName(strings.TrimPrefix(expr, "$")); ok && (r == emu.RegPC || r == emu.RegLR) {
+		return d.e.abi.plain(v), err
+	}
+	if thumb, known := d.e.thumbAt(v); known && thumb {
+		v = d.e.abi.plain(v)
+	}
+	return v, err
 }
 
 func (d *Debugger) printMem(f []string) {
@@ -393,7 +539,7 @@ func (d *Debugger) printMem(f []string) {
 		return
 	}
 	pc, _ := d.e.be.RegRead(emu.RegPC)
-	addr, err := d.evalAddr(f[1], pc)
+	addr, err := d.evalData(f[1], d.e.abi.plain(pc))
 	if err != nil {
 		fmt.Fprintln(d.Out, "bad address")
 		return
@@ -438,7 +584,7 @@ func (d *Debugger) printStr(f []string) {
 		return
 	}
 	pc, _ := d.e.be.RegRead(emu.RegPC)
-	addr, err := d.evalAddr(f[1], pc)
+	addr, err := d.evalData(f[1], d.e.abi.plain(pc))
 	if err != nil {
 		fmt.Fprintf(d.Out, "bad address: %v\n", err)
 		return
@@ -457,7 +603,7 @@ func (d *Debugger) writeMem(f []string) {
 		return
 	}
 	pc, _ := d.e.be.RegRead(emu.RegPC)
-	addr, err := d.evalAddr(f[1], pc)
+	addr, err := d.evalData(f[1], d.e.abi.plain(pc))
 	if err != nil {
 		fmt.Fprintf(d.Out, "bad address: %v\n", err)
 		return
@@ -483,7 +629,7 @@ func (d *Debugger) setReg(f []string) {
 		return
 	}
 	regName := strings.TrimPrefix(f[1], "$")
-	r, ok := parseRegName(regName)
+	r, ok := d.parseRegName(regName)
 	if !ok {
 		fmt.Fprintf(d.Out, "unknown register %q\n", f[1])
 		return
@@ -497,14 +643,20 @@ func (d *Debugger) setReg(f []string) {
 			return
 		}
 	}
-	if r == emu.RegSP {
+	switch {
+	case r == emu.RegSP:
 		d.e.topSPValid = false
+	case r == emu.RegPC && !d.e.abi.isThumb(val):
+		// The address alone does not change the kind of code, unless it is known.
+		if thumb, known := d.e.thumbAt(val); thumb || !known && d.e.codeState().Thumb {
+			val |= 1
+		}
 	}
 	if err := d.e.be.RegWrite(r, val); err != nil {
 		fmt.Fprintf(d.Out, "reg write error: %v\n", err)
 		return
 	}
-	fmt.Fprintf(d.Out, "%s = 0x%016x\n", strings.ToUpper(regName), val)
+	fmt.Fprintf(d.Out, "%s = 0x%0*x\n", strings.ToUpper(regName), int(2*d.e.abi.ptr), val)
 }
 
 func (d *Debugger) listBreakpoints() {
@@ -523,11 +675,11 @@ func (d *Debugger) listBreakpoints() {
 }
 
 func (d *Debugger) printHelp() {
-	fmt.Fprintln(d.Out, `commands:
+	help := `commands:
   c / continue          resume execution
   s / step [N]          single-step 1 (or N) instructions
   n / next              step over function calls (BL/BLR)
-  fin / finish          run until current function returns (LR)
+  fin / finish          run until current function returns
   u / disasm [ADDR] [N] disassemble N instructions (default: 8 from PC)
   r / regs              dump X0..X30, SP, LR, PC, and NZCV flags
   v / vec               dump SIMD/FP vector registers V0..V31
@@ -540,5 +692,10 @@ func (d *Debugger) printHelp() {
   d [ADDR|SYM]          delete breakpoint (or clear all if no argument)
   bl                    list active breakpoints
   maps                  show guest memory mappings (/proc/self/maps)
-  q / quit              stop emulation`)
+  q / quit              stop emulation`
+	if d.e.abi.ptr == 4 {
+		help = strings.NewReplacer("BL/BLR", "BL/BLX", "X0..X30, SP, LR, PC, and NZCV flags", "R0..R12, SP, LR, PC, and CPSR", "V0..V31", "Q0..Q15",
+			"AArch64 FP/LR stack frames", "FP/LR stack frames (R7 in Thumb, R11 in ARM code)", "x0..x30, sp, pc, lr, fp, nzcv", "r0..r12, sp, pc, lr, fp, cpsr").Replace(help)
+	}
+	fmt.Fprintln(d.Out, help)
 }

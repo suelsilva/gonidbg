@@ -4,7 +4,6 @@ import (
 	"debug/elf"
 	"encoding/binary"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -12,7 +11,7 @@ import (
 	"github.com/sisi0318/gonidbg/internal/kernel"
 )
 
-// What is only for 32-bit code. See ARM32.md for what does not work yet.
+// What is only for 32-bit code. See ARM32.md.
 
 var arm32ABI = &abi{
 	name: "armeabi-v7a", machine: elf.EM_ARM, ptr: 4, lib: "lib", appLib: "arm",
@@ -30,8 +29,6 @@ const arm32HWCap = 1<<1 | 1<<2 | 1<<4 | 1<<6 | 1<<7 | 1<<12 | 1<<13 | 1<<15 | 1<
 
 // thumbTrap is abi.stub for Thumb functions.
 var thumbTrap = []byte{0x00, 0xdf, 0x70, 0x47} // svc #0 ; bx lr
-
-var errNot32 = errors.New("not available for 32-bit libraries yet")
 
 // chooseABI goes by Config.ABI or else by what Config.SOPath is.
 func chooseABI(cfg *Config) (*abi, error) {
@@ -134,6 +131,8 @@ const (
 
 	vfpMagic = 0x56465001
 	vfpSize  = 288
+
+	cpsrThumb = 1 << 5
 )
 
 // ucontext32 is ucontext64 for 32-bit code.

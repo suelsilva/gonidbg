@@ -1039,10 +1039,7 @@ func (e *Emulator) logf(format string, args ...any) {
 func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 	pc, _ := b.RegRead(emu.RegPC)
 	if intno != emu.IntrSVC {
-		at := pc
-		if e.abi.isThumb(pc) {
-			at--
-		}
+		at := e.abi.plain(pc)
 		insn, _ := e.insnAt(at)
 		e.stopNote = fmt.Sprintf("non-syscall exception %d (insn %#08x)", intno, insn)
 		if insn&0xffe0001f == 0xd4200000 || e.abi.ptr == 4 { // BRK; BKPT, the only one there
@@ -1383,7 +1380,8 @@ func (e *Emulator) CallSymbol(name string, args ...uint64) (uint64, error) {
 
 // CallOffset calls a function at module base + offset — for non-exported entry
 // points located by reverse engineering (unidbg's module.callFunction(offset)).
-// A nil module means the main module (Config.SOPath or first LoadLibrary).
+// A nil module means the main module (Config.SOPath or first LoadLibrary). In 32
+// bits the offset of a Thumb function without a symbol needs bit 0 set; see CodeAddr.
 func (e *Emulator) CallOffset(m *Module, offset uint64, args ...uint64) (uint64, error) {
 	if m == nil {
 		m = e.main
@@ -1391,7 +1389,7 @@ func (e *Emulator) CallOffset(m *Module, offset uint64, args ...uint64) (uint64,
 	if m == nil {
 		return 0, fmt.Errorf("CallOffset: no module (set Config.SOPath or pass a module)")
 	}
-	return e.CallFunc(m.Base+offset, args...)
+	return e.CallFunc(e.CodeAddr(m.Base+offset), args...)
 }
 
 // NearestSym maps a guest address to "module!symbol+0xNN" in O(log N) time
@@ -1402,11 +1400,14 @@ func (e *Emulator) NearestSym(addr uint64) string {
 		return fmt.Sprintf("0x%x", addr)
 	}
 	rel := addr - m.Base
-	symName, symOff, ok := m.Img.ResolveAddr(rel)
-	if !ok || symName == "" {
+	s, ok := m.Img.SymAt(rel)
+	if !ok || s.Name == "" {
 		return fmt.Sprintf("%s+0x%x", m.Name, rel)
 	}
-	return fmt.Sprintf("%s!%s+0x%x", m.Name, symName, rel-symOff)
+	if s.Thumb { // a pointer to it has bit 0 set
+		rel &^= 1
+	}
+	return fmt.Sprintf("%s!%s+0x%x", m.Name, s.Name, rel-s.Offset)
 }
 
 // RunInit runs a module's DT_NEEDED dependencies' initializers first, then its

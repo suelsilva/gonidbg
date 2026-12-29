@@ -180,7 +180,7 @@ E int linker() {
     dl_iterate_phdr(each, &name);
     CHECK(1, seen == 1 && strstr(name, "/lib/arm/"));
     Dl_info d;
-    CHECK(2, dladdr((void*)linker, &d) && strcmp(d.dli_sname, "linker") == 0 && strcmp(d.dli_fname, name) == 0);
+    CHECK(2, dladdr((void*)linker, &d) && strcmp(d.dli_sname, "linker") == 0 && strcmp(d.dli_fname, name) == 0 && d.dli_saddr == (void*)linker);
     CHECK(3, *(uint32_t*)d.dli_fbase == 0x464c457f);
     CHECK(4, dlsym(RTLD_DEFAULT, "strlen") && !dlsym(RTLD_DEFAULT, "no_such_function") && dlerror());
     void* z = dlopen("libz.so", RTLD_NOW);

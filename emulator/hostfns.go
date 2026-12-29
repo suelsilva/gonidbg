@@ -286,9 +286,12 @@ func hostDladdr(e *Emulator, b emu.Backend) {
 	}
 	fnamePtr := e.internDlStr(m.guestPath(e.vm.App().PackageName))
 	var snamePtr, saddr uint64
-	if symName, symOff, ok := m.Img.ResolveAddr(addr - m.Base); ok && symName != "" {
-		snamePtr = e.internDlStr(symName)
-		saddr = m.Base + symOff
+	if s, ok := m.Img.SymAt(addr - m.Base); ok && s.Name != "" {
+		snamePtr = e.internDlStr(s.Name)
+		saddr = m.Base + s.Offset
+		if s.Thumb { // as the symbol has it
+			saddr |= 1
+		}
 	}
 	var fields []byte
 	for _, v := range []uint64{fnamePtr, m.Base, snamePtr, saddr} {

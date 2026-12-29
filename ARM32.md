@@ -1,8 +1,7 @@
 # Plan: 32-bit libraries (`armeabi-v7a`)
 
-Status: **stages 1 to 6 done: 32-bit libraries load and run as 64-bit ones do, with
-threads, signals, system calls and JNI. What is missing are the tools: disassembly,
-instruction traces and the debugger, which say so.** Same rules as the rest of the fork: Go
+Status: **stages 1 to 7 done: 32-bit libraries run as 64-bit ones do, with threads,
+signals, system calls, JNI and the same tools. The audit is what is left.** Same rules as the rest of the fork: Go
 only, `interp` engine, no cgo, no JVM, no other module. Asking for a 32-bit
 library with `unicorn` or `dynarmic` is an error that says so.
 
@@ -97,7 +96,13 @@ Each ends with the 64-bit tests passing and its speed unchanged.
    the tests of pools, snapshots and threads that have no arm64 code of their own.
    Java, `uname`, `/proc/cpuinfo` and `getauxval` agree on the processor.
    Hooks on functions, planned for stage 7, came along.
-7. **Tools.** Disassembly, trace and debugger.
+7. **Tools: done.** `internal/arm32/disasm.go` and its tables of patterns. It writes
+   what `llvm-objdump` does for the instructions of stage 1, random ones of every
+   pattern and all the code of the bundled libc, libm, libcrypto and libcpp
+   (375k instructions). What differs is a choice: numbers in one base, `push {lr}`
+   for `str lr, [sp, #-4]!`, `vext.8` for `vext.32`. Traces and the debugger
+   (`emulator/disasm.go`) work in both kinds of code, across calls from one to the
+   other and inside `IT` blocks.
 8. **Audit.** Random programs built for ARM and Thumb, sabotage of the rules, a
    real library, speed against 64 bits.
 

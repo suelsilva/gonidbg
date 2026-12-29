@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
 	"github.com/sisi0318/gonidbg/internal/emu"
 )
 
@@ -178,48 +177,6 @@ func (e *Emulator) ReadCStr(addr uint64) (string, error) {
 func (e *Emulator) ReadCString(addr uint64) (string, error) { return e.ReadCStr(addr) }
 
 // ---- disassembly -----------------------------------------------------------
-
-// DisasmInsn is one disassembled AArch64 instruction from guest memory.
-type DisasmInsn struct {
-	Addr   uint64
-	Raw    uint32
-	Text   string
-	Symbol string
-}
-
-func (d DisasmInsn) String() string {
-	return fmt.Sprintf("0x%08x (%s): %08x  %s", d.Addr, d.Symbol, d.Raw, d.Text)
-}
-
-// Disasm disassembles count AArch64 instructions starting at guest addr using
-// gonidbg's built-in pure-Go disassembler.
-func (e *Emulator) Disasm(addr uint64, count int) ([]DisasmInsn, error) {
-	if e.closed() {
-		return nil, errClosed
-	}
-	if e.abi.ptr == 4 {
-		return nil, fmt.Errorf("disassemble: %w", errNot32)
-	}
-	if count <= 0 {
-		return nil, nil
-	}
-	rawBytes, err := e.be.MemRead(addr, uint64(count)*4)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]DisasmInsn, 0, count)
-	for i := 0; i+4 <= len(rawBytes); i += 4 {
-		pc := addr + uint64(i)
-		w := binary.LittleEndian.Uint32(rawBytes[i : i+4])
-		out = append(out, DisasmInsn{
-			Addr:   pc,
-			Raw:    w,
-			Text:   arm64.Disasm(w, pc),
-			Symbol: e.NearestSym(pc),
-		})
-	}
-	return out, nil
-}
 
 // ---- function replacement (native hook) -----------------------------------
 
@@ -413,9 +370,7 @@ func (e *Emulator) HookAddr(addr uint64, fn func(h *Hook)) (func(), error) {
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("HookAddr: inline hooks need an engine with per-instruction hooks (current %q); use Replace for entry hooks", e.engine)
 	}
-	if e.abi.isThumb(addr) { // the address of a function says how it is encoded
-		addr--
-	}
+	addr = e.abi.plain(addr)
 	h, err := e.be.HookCode(addr, addr, func(b emu.Backend, a uint64, size uint32) {
 		fn(&Hook{e})
 	})
@@ -449,8 +404,8 @@ func (e *Emulator) HookRange(start, end uint64, fn func(h *Hook, addr uint64)) (
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("HookRange needs an engine with per-instruction hooks (current %q)", e.engine)
 	}
-	if e.abi.isThumb(start) && start < end {
-		start--
+	if start < end {
+		start = e.abi.plain(start)
 	}
 	h, err := e.be.HookCode(start, lastOf(start, end), func(b emu.Backend, a uint64, size uint32) {
 		fn(&Hook{e}, a)
@@ -497,12 +452,9 @@ func (e *Emulator) Trace(start, end uint64) (func(), error) {
 	if !emu.HasCodeHooks(e.be) {
 		return nil, fmt.Errorf("Trace needs an engine with per-instruction hooks (current %q)", e.engine)
 	}
-	if e.abi.ptr == 4 {
-		return nil, fmt.Errorf("Trace: %w", errNot32)
-	}
 	h, err := e.be.HookCode(start, lastOf(start, end), func(b emu.Backend, addr uint64, size uint32) {
-		if raw, ok := e.insnAt(addr); ok {
-			fmt.Printf("[trace] 0x%x  %-32s  %08x  %s\n", addr, e.NearestSym(addr), raw, arm64.Disasm(raw, addr))
+		if in, ok := e.nextInsn(addr); ok {
+			fmt.Printf("[trace] 0x%x  %-32s  %s  %s\n", addr, in.Symbol, in.opcode(), in.Text)
 		} else {
 			fmt.Printf("[trace] 0x%x  %s\n", addr, e.NearestSym(addr))
 		}
