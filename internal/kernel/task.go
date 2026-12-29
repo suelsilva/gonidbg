@@ -1,6 +1,9 @@
 package kernel
 
-import "time"
+import (
+	"cmp"
+	"time"
+)
 
 // What Linux keeps for each thread, besides its signals.
 
@@ -145,6 +148,9 @@ func sysSchedRRGetInterval(c *Context, a [6]uint64) int64 {
 	return c.putWords(a[1], 0, uint64(4*time.Millisecond))
 }
 
+// allCores is the mask of the cores that there are.
+func (c *Context) allCores() byte { return byte(1<<cmp.Or(c.Cores, 8) - 1) }
+
 func sysSchedSetaffinity(c *Context, a [6]uint64) int64 {
 	tid, err := c.task(a[0])
 	if err != 0 {
@@ -154,11 +160,11 @@ func sysSchedSetaffinity(c *Context, a [6]uint64) int64 {
 	if fault != nil {
 		return -EFAULT
 	}
-	if len(b) == 0 || b[0] == 0 {
-		return -EINVAL // none of the eight cores
+	if len(b) == 0 || b[0]&c.allCores() == 0 {
+		return -EINVAL // none of those there are
 	}
 	s := c.sched[tid]
-	s.affinity = b[0]
+	s.affinity = b[0] & c.allCores()
 	set(&c.sched, tid, s)
 	return 0
 }

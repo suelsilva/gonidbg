@@ -20,6 +20,10 @@ func TestSystemAgainstAndroid(t *testing.T) {
 	}
 	for _, kind := range []*abi{arm64ABI, arm32ABI} {
 		cfg := android14(kind)
+		var err error // the reference is of an emulator image, which nobody locked either
+		if cfg.Device, err = KnownDevice("generic"); err != nil {
+			t.Fatal(err)
+		}
 		cfg.SOPath, cfg.Engine, cfg.Epoch, cfg.ProcessName = "testdata/system"+map[*abi]string{arm32ABI: "-arm32"}[kind]+".so", "interp", 1700000000, "com.example.probe"
 		for i, want := range strings.Split("\n"+string(raw), "\n== ")[1:] {
 			name, _, _ := strings.Cut(want, "\n")

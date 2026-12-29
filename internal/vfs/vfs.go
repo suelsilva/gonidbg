@@ -27,6 +27,8 @@ type VFS struct {
 	// CPUFeatures is what /proc/cpuinfo lists. As the rest of what is said of the
 	// processor, it depends on the kind of process that asks.
 	CPUFeatures string
+	// Cores is how many the processor has, up to 8.
+	Cores int
 	// Sealed are files that exist, with their modes, and have nothing to read here.
 	Sealed map[string]uint32
 	// Modes are those of files, where they are not the usual ones.
@@ -110,6 +112,7 @@ func New(root string, pid int, procName string) *VFS {
 		procName: procName,
 		synth:    map[string]func() ([]byte, error){},
 		custom:   map[string][]byte{},
+		Cores:    8,
 		Dirs:     map[string]bool{},
 		Sealed:   map[string]uint32{},
 		Extra:    func(string) ([]byte, bool) { return nil, false },
@@ -328,7 +331,7 @@ func (v *VFS) IsDir(guest string) bool {
 	}
 	if n, ok := strings.CutPrefix(norm, cpuDir+"/cpu"); ok {
 		i, err := strconv.Atoi(n)
-		return err == nil && i >= 0 && i < cpuCount && strconv.Itoa(i) == n
+		return err == nil && i >= 0 && i < v.Cores && strconv.Itoa(i) == n
 	}
 	if _, file, ok := v.task(norm); ok && file == "" {
 		return true
@@ -390,7 +393,7 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 	case "/sys/devices/system":
 		add("cpu", true)
 	case cpuDir:
-		for i := range cpuCount {
+		for i := range v.Cores {
 			add("cpu"+strconv.Itoa(i), true)
 		}
 		for _, f := range []string{"online", "possible", "present"} {
@@ -493,11 +496,14 @@ func (v *VFS) comm() string {
 	return comm
 }
 
-// The cores every file agrees on; sched_getaffinity reports the same ones.
-const (
-	cpuCount = 8
-	cpuDir   = "/sys/devices/system/cpu"
-)
+const cpuDir = "/sys/devices/system/cpu"
+
+func (v *VFS) coreRange() []byte {
+	if v.Cores == 1 {
+		return []byte("0\n")
+	}
+	return fmt.Appendf(nil, "0-%d\n", v.Cores-1)
+}
 
 // procStat is the bundled /proc/stat with a line for every core.
 func (v *VFS) procStat() ([]byte, error) {
@@ -511,7 +517,7 @@ func (v *VFS) procStat() ([]byte, error) {
 	for line := range strings.Lines(string(raw)) {
 		isCore := strings.HasPrefix(line, "cpu") && !strings.HasPrefix(line, "cpu ")
 		if cores > 0 && !isCore { // the first line after the cores
-			for ; cores < cpuCount; cores++ {
+			for ; cores < v.Cores; cores++ {
 				_, times, _ := strings.Cut(last, " ")
 				fmt.Fprintf(&b, "cpu%d %s", cores, times)
 			}
@@ -519,7 +525,9 @@ func (v *VFS) procStat() ([]byte, error) {
 		}
 		if isCore {
 			last = line
-			cores++
+			if cores++; cores > v.Cores {
+				continue
+			}
 		}
 		b.WriteString(line)
 	}
@@ -543,7 +551,7 @@ func (v *VFS) registerSynthetic() {
 	}
 	v.synth["/proc/self/maps"] = func() ([]byte, error) { return []byte{}, nil }
 	for _, f := range []string{"online", "possible", "present"} {
-		v.synth[cpuDir+"/"+f] = func() ([]byte, error) { return fmt.Appendf(nil, "0-%d\n", cpuCount-1), nil }
+		v.synth[cpuDir+"/"+f] = func() ([]byte, error) { return v.coreRange(), nil }
 	}
 	v.synth["/proc/stat"] = v.procStat
 	v.synth["/proc/self/auxv"] = func() ([]byte, error) { return []byte{}, nil }
@@ -558,7 +566,7 @@ func (v *VFS) registerSynthetic() {
 	}
 	v.synth["/proc/cpuinfo"] = func() ([]byte, error) {
 		var b strings.Builder
-		for i := range cpuCount {
+		for i := range v.Cores {
 			fmt.Fprintf(&b, "processor\t: %d\nBogoMIPS\t: 38.40\nFeatures\t: %s\nCPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x0\nCPU part\t: 0xd08\nCPU revision\t: 3\n\n", i, v.CPUFeatures)
 		}
 		b.WriteString("Hardware\t: Qualcomm Technologies, Inc MSM8998\n")

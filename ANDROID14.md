@@ -101,8 +101,7 @@ exists of 14.
      `AT_SECURE`, seccomp told but not done.
    - **Time zones:** there were none, and every local time was GMT. Now IANA's 2025a.
      Android 6 keeps its own file, of 2015, in which Brazil still has summer time.
-   - **Properties and `Build`:** those of AOSP's generic `aosp_arm64`, which is nobody's
-     device, until a user gives others.
+   - **Properties and `Build`:** those of the device (see below).
    - **Java library:** the exceptions of conscrypt and of the little that BouncyCastle
      still does, GCM's rule of not encrypting twice, `BigInteger.hashCode`, what is said
      of bad indexes and numbers, `System.getProperty`, `Context`'s directories.
@@ -146,9 +145,11 @@ What is left: a `liblog` of its own; `libandroid` beyond assets, on both version
 
 ## Open questions
 
-- **Which device?** Android 6's properties are a Nexus 5X's, from unidbg. For 14 they
-  are of a generic AOSP build that says so. The values of a real device are the user's
-  to give.
+- **Which device?** Settled: Android 6 is a Nexus 5X, as in unidbg, and Android 14 a
+  Motorola Edge 50 Pro, from what is public of that model
+  (`assets/devices/motorola-edge-50-pro.json` says where each part comes from, and what
+  is estimated). `Config.Device` takes another, or `generic`, which is AOSP's own build.
+  Its processor announces only the features that are implemented here.
 - **Cost**, measured: an emulator starts in 10 ms, to Android 6's 6, and takes 4 to 5 MB,
   to its 2.
 - **Size.** The binary carries the libraries: 7.4 MB more for this version and its

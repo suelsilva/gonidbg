@@ -67,6 +67,7 @@ func run() int {
 	assets := flag.String("assets", "", "directory with android/sdk23 or android/sdk34 in it (auto-located if empty)")
 	api := flag.Int("api", 0, "API level of the Android libraries to run: 23 (Android 6, the default) or 34 (Android 14)")
 	target := flag.Int("target", 0, "API level the application is built for (default: the APK's, or the newest)")
+	deviceName := flag.String("device", "", "phone to be: "+strings.Join(emulator.KnownDevices(), ", ")+", or a file of ReadDevice (default: Android 6, a Nexus 5X; Android 14, a Motorola Edge 50 Pro)")
 	dexPath := flag.String("dex", "", "optional classes.dex or .apk/.zip for JNI metadata resolution")
 	procName := flag.String("proc", "", "emulated Android package/process name")
 	verbose := flag.Bool("v", false, "verbose syscall / JNI / linker logging")
@@ -123,6 +124,16 @@ func run() int {
 		Verbose:     *verbose,
 		Epoch:       *epoch,
 		RandSeed:    *seed,
+	}
+	if *deviceName != "" {
+		var err error
+		if cfg.Device, err = emulator.KnownDevice(*deviceName); strings.Contains(*deviceName, ".") {
+			cfg.Device, err = emulator.ReadDevice(*deviceName)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "device:", err)
+			return 2
+		}
 	}
 	if *strace {
 		cfg.Strace = os.Stdout

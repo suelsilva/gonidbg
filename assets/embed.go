@@ -16,6 +16,11 @@ import "embed"
 //go:embed all:android
 var FS embed.FS
 
+// Devices holds descriptions of devices (emulator.KnownDevice), under "devices".
+//
+//go:embed devices
+var Devices embed.FS
+
 // Licenses holds the notices of the bundled libraries, under "licenses". They have to
 // go wherever the libraries do, and these go inside of every binary.
 //

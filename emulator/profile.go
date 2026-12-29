@@ -1,0 +1,266 @@
+package emulator
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/sisi0318/gonidbg/assets"
+	"github.com/sisi0318/gonidbg/internal/emu"
+)
+
+// Device is what makes a device that one and not another: its properties, its kernel and
+// its processor. It is of a model, and not of one unit of it: what tells one from the
+// next, such as a serial number, is for Config.Properties and the JNI handler to say.
+type Device struct {
+	// Name is what KnownDevice calls it, and About says where what is here comes from.
+	Name  string   `json:"name,omitempty"`
+	About []string `json:"about,omitempty"`
+	// Properties are all the system properties: with a Device, no other is there but
+	// those of Config.Properties and SetProperty.
+	Properties map[string]string `json:"properties"`
+	// KernelRelease and KernelVersion are what uname says (-r and -v).
+	KernelRelease string `json:"kernel_release"`
+	KernelVersion string `json:"kernel_version"`
+	// Files are those of /proc and /sys that describe the machine, such as /proc/cpuinfo.
+	Files map[string]string `json:"files"`
+}
+
+// deviceFiles are the files that a Device may have, besides those of cpufreq.
+var deviceFiles = []string{"/proc/cpuinfo", "/proc/meminfo", "/proc/version", cpuDir + "/possible", cpuDir + "/present", cpuDir + "/online", cpuDir + "/kernel_max"}
+
+const cpuDir = "/sys/devices/system/cpu"
+
+// The device that each version is, unless Config.Device says another: Android 6, a Nexus
+// 5X, whose property area unidbg brings (and which has no Device); Android 14, this one.
+const defaultDevice14 = "motorola-edge-50-pro"
+
+// genericDevice is AOSP's own product, which is nobody's phone and says so.
+const genericDevice = "generic"
+
+// KnownDevices are the names of the devices that come with the emulator.
+func KnownDevices() []string {
+	names := []string{genericDevice}
+	files, _ := assets.Devices.ReadDir("devices")
+	for _, f := range files {
+		names = append(names, strings.TrimSuffix(f.Name(), ".json"))
+	}
+	return names
+}
+
+// KnownDevice returns one of KnownDevices, which can be changed before it is used.
+func KnownDevice(name string) (*Device, error) {
+	if name == genericDevice {
+		return &Device{Name: name, Properties: genericProperties()}, nil
+	}
+	b, err := assets.Devices.ReadFile("devices/" + name + ".json")
+	if err != nil {
+		return nil, fmt.Errorf("no device %q: there are %s", name, strings.Join(KnownDevices(), ", "))
+	}
+	return parseDevice(b)
+}
+
+// usualDevice is Android 14's, read once: nobody changes it.
+var usualDevice = sync.OnceValues(func() (*Device, error) { return KnownDevice(defaultDevice14) })
+
+func parseDevice(b []byte) (*Device, error) {
+	d := &Device{}
+	if err := json.Unmarshal(b, d); err != nil {
+		return nil, err
+	}
+	return d, d.check()
+}
+
+// ReadDevice reads a device from a file, in the form that Device.Write gives it.
+func ReadDevice(file string) (*Device, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	d, err := parseDevice(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	return d, nil
+}
+
+// Write writes the device to a file.
+func (d *Device) Write(file string) error {
+	b, err := json.MarshalIndent(d, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, append(b, '\n'), 0o600)
+}
+
+// check says what is missing to pass for a device at all.
+func (d *Device) check() error {
+	for _, name := range []string{"ro.product.model", "ro.build.version.sdk", "ro.build.fingerprint"} {
+		if d.Properties[name] == "" {
+			return fmt.Errorf("the device has no property %s", name)
+		}
+	}
+	if d.SDK() == 0 {
+		return fmt.Errorf("ro.build.version.sdk is %q", d.Properties["ro.build.version.sdk"])
+	}
+	for p := range d.Files {
+		if !slices.Contains(deviceFiles, p) && !isCPUFreq(p) {
+			return fmt.Errorf("%s does not describe the machine: give it with FileResolver or AddFile", p)
+		}
+	}
+	if n := d.cores(); n < 1 || n > 8 {
+		return errors.New("the device has to have from 1 to 8 cores")
+	}
+	return nil
+}
+
+func isCPUFreq(p string) bool {
+	ok, _ := path.Match(cpuDir+"/cpu[0-9]/cpufreq/cpuinfo_m[ai][xn]_freq", p)
+	return ok
+}
+
+// SDK is the API level of the device's Android.
+func (d *Device) SDK() int {
+	n, _ := strconv.Atoi(d.Properties["ro.build.version.sdk"])
+	return n
+}
+
+// Title is the brand and the model.
+func (d *Device) Title() string {
+	brand, model := d.Properties["ro.product.brand"], d.Properties["ro.product.model"]
+	if brand == "" || strings.HasPrefix(strings.ToLower(model), strings.ToLower(brand)) {
+		return model
+	}
+	return brand + " " + model
+}
+
+// NearestAPI is the version of Android, of those there are, that is closest to the
+// device's: what to give as Config.API with it.
+func (d *Device) NearestAPI() int {
+	if d.SDK() < 29 { // where bionic moved to its own package, and dlopen's rules settled
+		return 23
+	}
+	return 34
+}
+
+// cores counts them in "possible", which is a range from 0, or else in cpuinfo.
+func (d *Device) cores() int {
+	if s, ok := d.Files[cpuDir+"/possible"]; ok {
+		_, last, isRange := strings.Cut(strings.TrimSpace(s), "-")
+		if !isRange {
+			return 1
+		}
+		n, err := strconv.Atoi(last)
+		if err != nil {
+			return 0
+		}
+		return n + 1
+	}
+	if s, ok := d.Files["/proc/cpuinfo"]; ok {
+		return strings.Count("\n"+s, "\nprocessor")
+	}
+	return 8
+}
+
+// memory is a line of meminfo in KiB, or 0.
+func (d *Device) memory(name string) uint64 {
+	for line := range strings.Lines(d.Files["/proc/meminfo"]) {
+		if rest, ok := strings.CutPrefix(line, name+":"); ok {
+			n, _ := strconv.ParseUint(strings.TrimSuffix(strings.TrimSpace(rest), " kB"), 10, 64)
+			return n
+		}
+	}
+	return 0
+}
+
+// cpuinfo is the device's file with the features that are there to be used: a library
+// that finds another in it would run instructions that do not exist here. It is also as
+// a process of the kind that runs sees it: to those of 32 bits, the kernel names others.
+func (d *Device) cpuinfo(available string) string {
+	features := strings.Fields(available)
+	var b strings.Builder
+	for line := range strings.Lines(d.Files["/proc/cpuinfo"]) {
+		if name, list, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(name) == "Features" {
+			own := strings.Fields(list)
+			if slices.Contains(own, "asimd") == slices.Contains(features, "asimd") {
+				own = slices.DeleteFunc(own, func(f string) bool { return !slices.Contains(features, f) })
+			} else {
+				own = features
+			}
+			line = name + ": " + strings.Join(own, " ") + "\n"
+		}
+		b.WriteString(line)
+	}
+	return b.String()
+}
+
+// frequency is that of the counter of time, in Hz: BogoMIPS is made from it.
+func (d *Device) frequency() uint64 {
+	for line := range strings.Lines(d.Files["/proc/cpuinfo"]) {
+		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == "BogoMIPS" {
+			mips, _ := strconv.ParseFloat(strings.TrimSpace(v), 64)
+			return uint64(mips * 1e6 / 2)
+		}
+	}
+	return 0
+}
+
+// midr is the register that names the processor, made from the first one of cpuinfo.
+func (d *Device) midr() (uint64, bool) {
+	field := func(name string) (uint64, bool) {
+		for line := range strings.Lines(d.Files["/proc/cpuinfo"]) {
+			if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == name {
+				n, err := strconv.ParseUint(strings.TrimSpace(v), 0, 32)
+				return n, err == nil
+			}
+		}
+		return 0, false
+	}
+	maker, ok1 := field("CPU implementer")
+	variant, ok2 := field("CPU variant")
+	part, ok3 := field("CPU part")
+	revision, ok4 := field("CPU revision")
+	return maker<<24 | variant<<20 | 0xf<<16 | part<<4 | revision, ok1 && ok2 && ok3 && ok4
+}
+
+// setupProfile puts the device of the configuration in the place of the usual one.
+func (e *Emulator) setupProfile() error {
+	d := e.cfg.Device
+	if d == nil {
+		return nil
+	}
+	if err := d.check(); err != nil {
+		return err
+	}
+	e.fs.Cores = d.cores()
+	e.kctx.Cores = d.cores()
+	if d.KernelRelease != "" {
+		e.kctx.Release, e.kctx.Version = d.KernelRelease, d.KernelVersion
+		e.fs.SetGen("/proc/version", func() []byte {
+			return fmt.Appendf(nil, "Linux version %s (android-build@localhost) %s\n", d.KernelRelease, d.KernelVersion)
+		})
+	}
+	if total := d.memory("MemTotal"); total != 0 {
+		e.kctx.MemTotal, e.kctx.MemFree = total<<10, d.memory("MemFree")<<10
+	}
+	for p, text := range d.Files {
+		if p != "/proc/cpuinfo" {
+			e.fs.SetGen(p, func() []byte { return []byte(text) })
+		}
+	}
+	if d.Files["/proc/cpuinfo"] != "" {
+		e.fs.SetGen("/proc/cpuinfo", func() []byte { return []byte(d.cpuinfo(e.fs.CPUFeatures)) })
+	}
+	if v, ok := d.midr(); ok {
+		if be, ok := e.be.(emu.ProcessorNamer); ok {
+			be.SetProcessor(v, d.frequency())
+		}
+	}
+	return nil
+}

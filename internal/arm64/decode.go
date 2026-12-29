@@ -488,8 +488,6 @@ var (
 var constSysregs = map[uint32]uint64{
 	regCTR:         0x8444c004,
 	regDCZID:       4, // DC ZVA block = 4 words << 4 = 64 bytes
-	regCNTFRQ:      62500000,
-	regMIDR:        0x410fd083,
 	regMPIDR:       0x80000000,
 	regREVIDR:      0,
 	regCurrentEL:   0,
@@ -542,7 +540,7 @@ func decodeSystem(in *inst, raw uint32) {
 				return
 			}
 			switch reg {
-			case regNZCV, regFPCR, regFPSR, regTPIDR, regTPIDRRO, regCNTPCT, regCNTVCT:
+			case regNZCV, regFPCR, regFPSR, regTPIDR, regTPIDRRO, regCNTPCT, regCNTVCT, regMIDR, regCNTFRQ:
 				in.fn = opMrs
 			}
 		} else {
@@ -562,6 +560,10 @@ func opMrs(c *CPU, i *inst) {
 	switch uint32(i.imm) {
 	case regNZCV:
 		v = uint64(c.NZCV)
+	case regMIDR:
+		v = c.MIDR
+	case regCNTFRQ:
+		v = c.CNTFRQ
 	case regFPCR:
 		v = uint64(c.FPCR)
 	case regFPSR:

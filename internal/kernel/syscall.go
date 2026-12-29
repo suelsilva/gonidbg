@@ -5,6 +5,7 @@
 package kernel
 
 import (
+	"cmp"
 	crand "crypto/rand"
 	"encoding/binary"
 	"fmt"
@@ -211,6 +212,12 @@ type Context struct {
 	// stream seeded with it instead of host entropy.
 	RandSeed int64
 
+	// Release and Version are what uname says of the kernel; empty, the usual.
+	Release, Version string
+	// Cores is how many the processor has, up to 8; 0, those 8.
+	Cores int
+	// MemTotal and MemFree are the memory of the machine, in bytes; 0, 4 and 2 GiB.
+	MemTotal, MemFree uint64
 	// Uptime is how long the device had been up when the emulator booted.
 	Uptime time.Duration
 	Arm32  bool   // the guest is 32-bit code
@@ -2809,8 +2816,8 @@ func sysUname(c *Context, a [6]uint64) int64 {
 	set := func(i int, s string) { copy(buf[i*65:i*65+64], s) }
 	set(0, "Linux")
 	set(1, "localhost")
-	set(2, "4.14.117-gonidbg")
-	set(3, "#1 SMP PREEMPT")
+	set(2, cmp.Or(c.Release, "4.14.117-gonidbg"))
+	set(3, cmp.Or(c.Version, "#1 SMP PREEMPT"))
 	set(4, c.machine())
 	set(5, "localdomain")
 	if err := c.B.MemWrite(a[0], buf[:]); err != nil {
@@ -2820,7 +2827,7 @@ func sysUname(c *Context, a [6]uint64) int64 {
 }
 
 func sysSysinfo(c *Context, a [6]uint64) int64 {
-	const total, free = 4 << 30, 2 << 30
+	total, free := cmp.Or(c.MemTotal, 4<<30), cmp.Or(c.MemFree, 2<<30)
 	unit := uint64(1)
 	if c.Arm32 { // too much for a long: it is counted in pages
 		unit = 4096
@@ -3064,7 +3071,7 @@ func sysSchedGetaffinity(c *Context, a [6]uint64) int64 {
 	}
 	mask := make([]byte, n)
 	if mask[0] = c.sched[tid].affinity; mask[0] == 0 {
-		mask[0] = 0xff // CPUs 0..7 online
+		mask[0] = c.allCores()
 	}
 	if err := c.B.MemWrite(a[2], mask); err != nil {
 		return -EFAULT

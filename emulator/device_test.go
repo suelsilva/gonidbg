@@ -252,7 +252,7 @@ func testPropertiesFollowBuildProp(t *testing.T, boot func(*testing.T, func(*Con
 	// With nothing configured at all: this used to be the empty case.
 	e := boot(t, nil)
 	buf := e.WriteScratch(make([]byte, 128))
-	if n := callInt(t, e, "prop", e.WriteCStringAlloc("ro.product.model"), buf); n != either[int32](8, 13) {
+	if n := callInt(t, e, "prop", e.WriteCStringAlloc("ro.product.model"), buf); n != either[int32](8, 20) {
 		v, _ := e.ReadCStr(buf)
 		t.Errorf("ro.product.model = %q without configuration", v)
 	}

@@ -253,3 +253,9 @@ type SliceRunner interface {
 type FastCaller interface {
 	FastCall(addr, until uint64, args []uint64) (x0, pc uint64, err error)
 }
+
+// ProcessorNamer is implemented by a backend that can say it is another processor.
+type ProcessorNamer interface {
+	// SetProcessor gives MIDR_EL1 and, if it is not 0, CNTFRQ_EL0.
+	SetProcessor(midr, frequency uint64)
+}

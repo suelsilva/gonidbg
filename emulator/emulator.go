@@ -45,7 +45,7 @@ import (
 // Config controls how an Emulator boots.
 type Config struct {
 	// API is the API level of the Android whose libraries to run: 23 (Android 6), or 34
-	// (Android 14, see ANDROID14.md). 0 = 23.
+	// (Android 14, see ANDROID14.md). 0 = the one closest to Device's, or else 23.
 	API int
 	// AssetRoot is the directory containing android/sdk23/... (bionic libs +
 	// synthetic /proc, properties, tzdata). Empty = auto-locate via
@@ -80,6 +80,9 @@ type Config struct {
 	// Engine selects the CPU backend: "interp" | "unicorn" | "dynarmic" | ""
 	// (auto / $GONIDBG_ENGINE / fastest compiled in).
 	Engine string
+	// Device is the phone to be: one of KnownDevices, or read with ReadDevice. Without
+	// it, Android 6 is a Nexus 5X, as in unidbg, and Android 14 a Motorola Edge 50 Pro.
+	Device *Device
 	// Properties supplies static Android system property values for
 	// __system_property_get (checked before PropertyProvider). Additional values
 	// can be set dynamically with Emulator.SetProperty.
@@ -493,9 +496,17 @@ func New(cfg Config) (_ *Emulator, err error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.API == 0 && cfg.Device != nil {
+		cfg.API = cfg.Device.NearestAPI()
+	}
 	version, err := chooseAndroid(cfg.API)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Device == nil && version.modern() {
+		if cfg.Device, err = usualDevice(); err != nil {
+			return nil, err
+		}
 	}
 	if cfg.AssetRoot == "" {
 		cfg.AssetRoot = Locate("assets")
@@ -638,6 +649,9 @@ func New(cfg Config) (_ *Emulator, err error) {
 	e.fs.Extra = e.loadedFile
 	e.setupView()
 	e.setupProcFiles()
+	if err := e.setupProfile(); err != nil {
+		return nil, err
+	}
 	e.kctx.SetDumpable(e.vm.App().Debuggable)
 
 	// Reserve fixed regions before registerHostFns (which allocates AT_RANDOM / stubs).

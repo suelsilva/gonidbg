@@ -171,3 +171,11 @@ func (h funcHook) Remove() error {
 	h()
 	return nil
 }
+
+// SetProcessor implements ProcessorNamer.
+func (b *interpBackend) SetProcessor(midr, frequency uint64) {
+	b.c.MIDR = midr
+	if frequency != 0 {
+		b.c.CNTFRQ = frequency
+	}
+}

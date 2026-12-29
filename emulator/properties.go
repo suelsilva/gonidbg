@@ -93,14 +93,19 @@ var genericProps = map[string]string{
 
 const genericFingerprint = "Android/aosp_arm64/generic_arm64:14/UP1A.231105.003/eng.generic.20231105:userdebug/test-keys"
 
-func (e *Emulator) loadProperties() {
-	if e.android.modern() {
-		e.baseProps = maps.Clone(genericProps)
-		for _, what := range []string{"model", "brand", "name", "device", "manufacturer"} { // each partition says it again
-			for _, partition := range []string{"system", "vendor", "odm", "product", "system_ext"} {
-				e.baseProps["ro.product."+partition+"."+what] = e.baseProps["ro.product."+what]
-			}
+func genericProperties() map[string]string {
+	props := maps.Clone(genericProps)
+	for _, what := range []string{"model", "brand", "name", "device", "manufacturer"} { // each partition says it again
+		for _, partition := range []string{"system", "vendor", "odm", "product", "system_ext"} {
+			props["ro.product."+partition+"."+what] = props["ro.product."+what]
 		}
+	}
+	return props
+}
+
+func (e *Emulator) loadProperties() {
+	if d := e.cfg.Device; d != nil {
+		e.baseProps = maps.Clone(d.Properties)
 	} else {
 		area, _ := e.fs.Read("/dev/__properties__")
 		e.baseProps = parsePropertyArea(area)

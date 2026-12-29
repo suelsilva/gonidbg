@@ -1,0 +1,170 @@
+package emulator
+
+import (
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/sisi0318/gonidbg/internal/emu"
+)
+
+// Each way that a library has of asking what the device is gives the same answer.
+func TestDeviceIsOneAndTheSame(t *testing.T) {
+	d, err := KnownDevice(defaultDevice14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := d.Properties
+	if want := p["ro.product.brand"] + "/" + p["ro.product.name"] + "/" + p["ro.product.device"] + ":" + p["ro.build.version.release"] + "/" + p["ro.build.id"] + "/" +
+		p["ro.build.version.incremental"] + ":" + p["ro.build.type"] + "/" + p["ro.build.tags"]; p["ro.build.fingerprint"] != want {
+		t.Errorf("fingerprint %s, and its parts say %s", p["ro.build.fingerprint"], want)
+	}
+	for _, kind := range []*abi{arm64ABI, arm32ABI} {
+		e := orderEmulator(t, "", android14(kind))
+		call := func(name string, args ...uint64) uint64 {
+			t.Helper()
+			v, err := e.CallSymbol(name, args...)
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			return v
+		}
+		buf := e.Malloc(4096)
+		text := func(at uint64) string { s, _ := e.ReadCString(at); return s }
+		for _, name := range []string{"ro.product.model", "ro.build.fingerprint", "ro.board.platform", "ro.build.version.security_patch"} {
+			call("__system_property_get", e.WriteCStringAlloc(name), buf)
+			if text(buf) != p[name] || p[name] == "" {
+				t.Errorf("%s = %q, want %q", name, text(buf), p[name])
+			}
+		}
+		if v, ok := e.VM().JavaField(nil, "android/os/Build->MODEL:Ljava/lang/String;"); !ok || v.(*dvm.Object).Value != d.Properties["ro.product.model"] {
+			t.Errorf("Build.MODEL = %v", v)
+		}
+		call("uname", buf)
+		if text(buf+2*65) != d.KernelRelease || text(buf+3*65) != d.KernelVersion || !strings.Contains(d.Files["/proc/version"], d.KernelRelease+" ") {
+			t.Errorf("uname: %q %q", text(buf+2*65), text(buf+3*65))
+		}
+		const conf, online = 96, 97 // _SC_NPROCESSORS_*
+		if a, b := call("sysconf", conf), call("sysconf", online); a != 8 || b != 8 {
+			t.Errorf("%d and %d cores", a, b)
+		}
+		call("sysinfo", buf)
+		b, _ := e.ReadBytes(buf+4*e.abi.ptr, 8)
+		total := e.abi.pointer(b)
+		if kind.ptr == 4 {
+			total *= 4096
+		}
+		if total != d.memory("MemTotal")<<10 {
+			t.Errorf("%d bytes of memory", total)
+		}
+		info, err := e.fs.Read("/proc/cpuinfo")
+		if err != nil || strings.Count(string(info), "0xd4d") != 4 {
+			t.Errorf("cpuinfo: %v\n%s", err, info)
+		}
+		for line := range strings.Lines(string(info)) {
+			if name, list, _ := strings.Cut(line, ":"); strings.TrimSpace(name) == "Features" {
+				for _, f := range strings.Fields(list) {
+					if !strings.Contains(" "+e.fs.CPUFeatures+" ", " "+f+" ") {
+						t.Errorf("it announces %s, which is not there", f)
+					}
+				}
+			}
+		}
+		if f, err := e.fs.Read(cpuDir + "/cpu7/cpufreq/cpuinfo_max_freq"); err != nil || string(f) != "2630400\n" {
+			t.Errorf("the speed of the last core: %q %v", f, err)
+		}
+		if kind.ptr == 8 { // mrs x0, midr_el1; mrs x1, cntfrq_el0; stp x0, x1, [x2]; ret
+			code := e.Alloc(4096, ProtRead|ProtWrite|emu.ProtExec)
+			_ = e.WriteBytes(code, binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(nil, 0xd5380000), 0xd53be001), 0xa9000440), 0xd65f03c0))
+			if _, err := e.CallFunc(code, 0, 0, buf); err != nil {
+				t.Fatal(err)
+			}
+			midr, _ := e.ReadU64(buf)
+			frequency, _ := e.ReadU64(buf + 8)
+			if midr != 0x411fd461 || frequency != 19200000 {
+				t.Errorf("the processor says it is %#x, at %d Hz", midr, frequency)
+			}
+		}
+	}
+}
+
+// What comes with the emulator is of models: nothing in it is of one phone.
+func TestKnownDevicesAreNobodys(t *testing.T) {
+	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone|barcode`)
+	if len(KnownDevices()) < 2 {
+		t.Error(KnownDevices())
+	}
+	for _, name := range KnownDevices() {
+		d, err := KnownDevice(name)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		for k, v := range d.Properties {
+			if one.MatchString(k) && v != "" && !strings.HasSuffix(k, ".imei.sv") {
+				t.Errorf("%s: %s = %s", name, k, v)
+			}
+		}
+		if name != "generic" && len(d.About) == 0 {
+			t.Errorf("%s does not say where it comes from", name)
+		}
+		e, err := New(Config{Device: d, AssetRoot: "../assets"})
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if e.API() != 34 {
+			t.Errorf("%s runs on API %d", name, e.API())
+		}
+		e.Close()
+	}
+	if _, err := KnownDevice("nope"); err == nil || !strings.Contains(err.Error(), defaultDevice14) {
+		t.Error(err)
+	}
+}
+
+func TestDeviceOfAFile(t *testing.T) {
+	d := &Device{KernelRelease: "3.10.0-mine", KernelVersion: "#7", Properties: map[string]string{
+		"ro.product.model": "Mine", "ro.product.brand": "Brand", "ro.build.version.sdk": "23", "ro.build.fingerprint": "f", "ro.serialno": "S1"},
+		Files: map[string]string{cpuDir + "/possible": "0-3\n", "/proc/meminfo": "MemTotal: 1000 kB\nMemFree: 10 kB\n"}}
+	file := filepath.Join(t.TempDir(), "device.json")
+	if err := d.Write(file); err != nil {
+		t.Fatal(err)
+	}
+	d, err := ReadDevice(file)
+	if err != nil || d.Title() != "Brand Mine" {
+		t.Fatal(err)
+	}
+	e, err := New(Config{Device: d, AssetRoot: "../assets"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if e.API() != 23 || e.kctx.Release != "3.10.0-mine" {
+		t.Error("the device was not used:", e.API(), e.kctx.Release)
+	}
+	if v, ok := e.GetProperty("ro.board.platform"); ok {
+		t.Errorf("a property of the usual device is still there: %s", v)
+	}
+	if v, ok := e.GetProperty("ro.serialno"); ok {
+		t.Errorf("a serial number of a file of devices: %s", v)
+	}
+	if n, _ := e.CallSymbol("sysconf", 97); n != 4 {
+		t.Errorf("%d cores online", n)
+	}
+	set := e.WriteScratch([]byte{0xf0, 0, 0, 0, 0, 0, 0, 0})
+	if r, _ := e.CallSymbol("sched_setaffinity", 0, 8, set); int32(r) != -1 {
+		t.Error("it can run on cores that there are not")
+	}
+
+	for name, bad := range map[string]string{"no property": `{}`, "ro.build.version.sdk is": `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"x"}}`,
+		"does not describe the machine": `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"files":{"/data/x":""}}`,
+		"from 1 to 8 cores":             `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"files":{"` + cpuDir + `/possible":"0-9"}}`, "invalid": `[`} {
+		_ = os.WriteFile(file, []byte(bad), 0o600)
+		if _, err := ReadDevice(file); err == nil || !strings.Contains(err.Error()+" invalid", name) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

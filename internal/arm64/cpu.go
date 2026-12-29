@@ -43,6 +43,8 @@ type CPU struct {
 
 	TPIDR   uint64 // TPIDR_EL0
 	TPIDRRO uint64 // TPIDRRO_EL0
+	MIDR    uint64 // MIDR_EL1, which names the processor
+	CNTFRQ  uint64 // CNTFRQ_EL0, how fast the counter of time says it goes
 
 	// exclusive monitor, QEMU-style: a store-exclusive succeeds when the
 	// address matches and memory still holds the value the load-exclusive saw.
@@ -111,7 +113,7 @@ const (
 
 // New returns a CPU with an empty address space.
 func New() *CPU {
-	c := &CPU{}
+	c := &CPU{MIDR: 0x410fd083, CNTFRQ: 62500000} // a Cortex-A72
 	c.Mem.init(&c.PC)
 	return c
 }

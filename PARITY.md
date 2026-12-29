@@ -24,7 +24,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Network sockets | no | `socket` fails with `EACCES`, as for an app without permission. Socket pairs work, and netlink tells of the loopback interface |
 | `fork`, `clone` | no | Fail with `ENOSYS` |
 | Threads, signals, timers | done | `pthread_t` is libc's structure, so its functions work on it. Compared with a real Android, `emulator/testdata/threads.cc` |
-| Properties | done | From the property area, as in unidbg, minus the serial number. Android 14's are of a generic AOSP build |
+| Properties | done | From the property area, as in unidbg, minus the serial number. `Config.Device` changes the whole device: properties, kernel, processor and memory |
 | Hooks, tracing, debugger | done | In Go, instead of HookZz, Dobby, Whale and xHook |
 | gdb and IDA servers | no | |
 | Stack unwinder | no | |

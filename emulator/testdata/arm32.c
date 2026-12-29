@@ -341,7 +341,7 @@ E int old_calls() {
     CHECK(34, statfs64("/data", &fs) == 0 && fs.f_frsize == 4096 && syscall(STATFS64, "/data", 12, &fs) == -1 && errno == EINVAL);
     struct sysinfo si;
     memset(&si, 0x55, sizeof si);
-    CHECK(35, sysinfo(&si) == 0 && si.mem_unit == 4096 && (uint64_t)si.totalram * si.mem_unit == 4ull << 30 && si.procs == 64 && ((char*)&si)[sizeof si - 1] == 0 && si.uptime >= 1000);
+    CHECK(35, sysinfo(&si) == 0 && si.mem_unit == 4096 && (uint64_t)si.totalram * si.mem_unit >= 4ull << 30 && si.procs == 64 && ((char*)&si)[sizeof si - 1] == 0 && si.uptime >= 1000);
     struct rusage ru;
     memset(&ru, 0x55, sizeof ru);
     CHECK(36, getrusage(RUSAGE_SELF, &ru) == 0 && ru.ru_utime.tv_sec == 0 && ru.ru_nivcsw == 0);
