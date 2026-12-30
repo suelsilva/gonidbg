@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"strings"
+	"sync"
 	"time"
-	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // The part of the Java and Android libraries that native code commonly calls,
@@ -105,7 +107,7 @@ func (vm *VM) CallJava(recv *Object, sig string, args *VaList) (result any, ok b
 	class, method, _ := strings.Cut(sig, "->")
 	c := &call{vm: vm, recv: recv, args: args}
 	if recv == nil {
-		return c.run(statics[sig])
+		return c.run(staticMethod(sig))
 	}
 	if strings.HasPrefix(method, "<init>") { // on an object from AllocObject
 		if o, ok := vm.NewJava(recv.Class, class+"->"+method, args); ok && o != nil {
@@ -114,12 +116,16 @@ func (vm *VM) CallJava(recv *Object, sig string, args *VaList) (result any, ok b
 		}
 		return nil, vm.reply.Thrown != nil
 	}
+	if l, ok := recv.Value.(*List); ok && l.stale() && method != "getClass()Ljava/lang/Class;" {
+		vm.Throw("java/util/ConcurrentModificationException", "")
+		return nil, true
+	}
 	kinds := kindsOf(recv)
 	if isContext(recv, class) {
 		kinds = []string{"Context", "Object"}
 	}
 	for _, kind := range kinds {
-		if fn := methods[kind+"."+method]; fn != nil {
+		if fn := instanceMethod(kind + "." + method); fn != nil {
 			if r, ok := c.run(fn); ok {
 				return r, true
 			}
@@ -132,7 +138,7 @@ func (vm *VM) CallJava(recv *Object, sig string, args *VaList) (result any, ok b
 // NewJava runs a constructor of the Java library.
 func (vm *VM) NewJava(cls *Class, sig string, args *VaList) (*Object, bool) {
 	c := &call{vm: vm, cls: cls, args: args}
-	r, ok := c.run(statics[sig])
+	r, ok := c.run(staticMethod(sig))
 	if !ok && (strings.HasSuffix(cls.Name, "Exception") || strings.HasSuffix(cls.Name, "Error")) {
 		switch sig[strings.Index(sig, "->")+2:] {
 		case "<init>()V":
@@ -175,6 +181,31 @@ var (
 	statics = map[string]javaFunc{}
 )
 
+// The compiler adds a method that returns less for each that returns more than the one it
+// overrides, StringBuilder.append of its superclass for one. These are found by their
+// arguments.
+var covariant = sync.OnceValue(func() map[string]javaFunc {
+	out := map[string]javaFunc{}
+	for sig, fn := range methods {
+		if i := strings.LastIndexByte(sig, ')'); i+1 < len(sig) && (sig[i+1] == 'L' || sig[i+1] == '[') {
+			out[sig[:i+1]] = fn
+		}
+	}
+	return out
+})
+
+func instanceMethod(sig string) javaFunc {
+	if fn := methods[sig]; fn != nil {
+		return fn
+	}
+	if i := strings.LastIndexByte(sig, ')'); i+1 < len(sig) && (sig[i+1] == 'L' || sig[i+1] == '[') {
+		return covariant()[sig[:i+1]]
+	}
+	return nil
+}
+
+func staticMethod(sig string) javaFunc { return statics[sig] }
+
 func define(kind string, m map[string]javaFunc) {
 	for sig, fn := range m {
 		methods[kind+"."+sig] = fn
@@ -201,7 +232,9 @@ func kindsOf(o *Object) []string {
 	case *big.Int:
 		return []string{"BigInteger", "Object"}
 	case *List:
-		return []string{"List", "Collection", "Object"}
+		return v.kinds()
+	case *View:
+		return []string{"Collection", "Object"}
 	case *Map:
 		if v.set {
 			return []string{"Set", "Collection", "Object"}
@@ -309,12 +342,12 @@ func (vm *VM) itemsOf(o *Object) ([]*Object, bool) {
 			out[i] = vm.Deref(r)
 		}
 		return out, true
-	case *List:
-		return v.items, true
 	case *Map:
 		if v.set {
 			return v.keys(), true
 		}
+	case collection:
+		return v.all(), true
 	}
 	return nil, false
 }
@@ -344,24 +377,42 @@ func javaEquals(a, b *Object) bool {
 	case float64:
 		y, ok := b.Value.(float64)
 		return ok && math.Float64bits(x) == math.Float64bits(y)
-	case *List:
-		y, ok := b.Value.(*List)
-		if !ok || len(x.items) != len(y.items) {
+	case *Entry:
+		return equalEntries(x, b.Value)
+	case collection:
+		return equalCollections(x, b.Value)
+	case javaValue:
+		return x.javaEqual(b.Value)
+	}
+	return false
+}
+
+func equalCollections(a collection, b any) bool {
+	if m, ok := a.(*Map); ok && !m.set {
+		n, ok := b.(*Map)
+		if !ok || n.set || m.size() != n.size() {
 			return false
 		}
-		for i := range x.items {
-			if !javaEquals(x.items[i], y.items[i]) {
+		for _, e := range m.ordered() {
+			if f := n.find(e.Key); f == nil || !javaEquals(e.Value, f.Value) {
 				return false
 			}
 		}
 		return true
-	case *Map:
-		y, ok := b.Value.(*Map)
-		if !ok || x.set != y.set || len(x.entries) != len(y.entries) {
-			return false
-		}
-		for _, e := range x.entries {
-			if f := y.find(e.Key); f == nil || !javaEquals(e.Value, f.Value) {
+	}
+	other, ok := b.(collection)
+	if !ok {
+		return false
+	}
+	x, y := a.all(), other.all()
+	switch {
+	case len(x) != len(y):
+		return false
+	case isList(a) && isList(b):
+		return slices.EqualFunc(x, y, javaEquals)
+	case isSet(a) && isSet(b):
+		for _, o := range x {
+			if indexOf(y, o) < 0 {
 				return false
 			}
 		}
@@ -370,11 +421,26 @@ func javaEquals(a, b *Object) bool {
 	return false
 }
 
+// javaValue is a payload of its own with equals, hashCode and toString.
+type javaValue interface {
+	javaKind
+	javaText(vm *VM) string
+	javaHash(vm *VM) int32
+	javaEqual(other any) bool
+}
+
 // HashString is String.hashCode.
 func HashString(s string) int32 {
 	var h int32
-	for _, u := range utf16.Encode([]rune(s)) {
-		h = 31*h + int32(u)
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			h = 0
+			for _, u := range JavaChars(s) {
+				h = 31*h + int32(u)
+			}
+			return h
+		}
+		h = 31*h + int32(s[i])
 	}
 	return h
 }
@@ -422,18 +488,24 @@ func (vm *VM) hash(o *Object) int32 {
 		return hashLong(v.high() ^ v.low())
 	case *Entry:
 		return vm.hash(v.Key) ^ vm.hash(v.Value)
-	case *List:
-		h := int32(1)
-		for _, i := range v.items {
-			h = 31*h + vm.hash(i)
-		}
-		return h
 	case *Map:
 		var h int32
-		for _, e := range v.entries {
+		for _, e := range v.ordered() {
 			h += vm.hash(e.Key) ^ vm.hash(e.Value)
 		}
 		return h
+	case collection:
+		if isList(v) {
+			return vm.hashItems(v.all())
+		} else if isSet(v) {
+			var h int32
+			for _, o := range v.all() {
+				h += vm.hash(o)
+			}
+			return h
+		}
+	case javaValue:
+		return v.javaHash(vm)
 	}
 	return vm.identityHash(o)
 }
@@ -472,7 +544,7 @@ func (vm *VM) text(o *Object) string {
 	case int32, int64, int16, int8, bool:
 		return fmt.Sprint(v)
 	case uint16:
-		return string(utf16.Decode([]uint16{v}))
+		return JavaString([]uint16{v})
 	case float32:
 		return javaFloat(float64(v), 32)
 	case float64:
@@ -491,7 +563,9 @@ func (vm *VM) text(o *Object) string {
 	case *Entry:
 		return vm.text(v.Key) + "=" + vm.text(v.Value)
 	case *List:
-		return list(v.items)
+		return list(v.all())
+	case *View:
+		return list(v.all())
 	case *Map:
 		if v.set {
 			return list(v.keys())
@@ -510,7 +584,22 @@ func (vm *VM) text(o *Object) string {
 			return strings.ReplaceAll(o.Class.Name, "/", ".")
 		}
 		return strings.ReplaceAll(o.Class.Name, "/", ".") + ": " + v.Message
+	case Enum:
+		return v.name
+	case *Matcher:
+		if !v.frozen {
+			return v.text0()
+		}
+	case *atomicBox:
+		return vm.textOfValue(v.v)
+	case javaValue:
+		return v.javaText(vm)
 	}
+	return vm.identityText(o)
+}
+
+// identityText is Object.toString.
+func (vm *VM) identityText(o *Object) string {
 	name := "java.lang.Object"
 	if o.Class != nil {
 		name = strings.ReplaceAll(o.Class.Name, "/", ".")
@@ -519,6 +608,14 @@ func (vm *VM) text(o *Object) string {
 }
 
 // ---- java.lang.Object, Class, Throwable, System ----------------------------
+
+// isClassName says whether a class may have that name.
+func isClassName(s string) bool {
+	if s = strings.TrimLeft(s, "["); s == "" {
+		return false
+	}
+	return !strings.ContainsAny(s, " \t\r\n\\%&+=,!:@\"'()<>*?|") && !strings.HasPrefix(s, ".") && !strings.HasSuffix(s, ".") && !strings.Contains(s, "..") && !(s[0] >= '0' && s[0] <= '9')
+}
 
 func isPrimitiveName(s string) bool {
 	switch s {
@@ -588,7 +685,7 @@ func init() {
 			return nil
 		}
 		jni := strings.ReplaceAll(name, ".", "/")
-		if strings.Contains(name, "/") || isPrimitiveName(name) || c.vm.HasClass(jni) == Missing {
+		if strings.Contains(name, "/") || isPrimitiveName(name) || c.vm.HasClass(jni) == Missing || !isClassName(name) {
 			if c.vm.modern() && strings.Contains(name, "/") {
 				name = "Invalid name: " + name
 			}

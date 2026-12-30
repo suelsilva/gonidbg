@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"math/bits"
 	"strconv"
 	"strings"
 )
@@ -304,5 +305,212 @@ func init() {
 		},
 		"intValue()I":  func(c *call) any { return int32(low(c)) },
 		"longValue()J": func(c *call) any { return low(c) },
+	})
+}
+
+// randomBig is new BigInteger(bits, random).
+func randomBig(bits int, fill func([]byte)) *big.Int {
+	b := make([]byte, (bits+7)/8)
+	fill(b)
+	if len(b) > 0 {
+		b[0] &= 1<<(8-(8*len(b)-bits)) - 1
+	}
+	return new(big.Int).SetBytes(b)
+}
+
+func init() {
+	const (
+		B   = "Ljava/math/BigInteger;"
+		R   = "Ljava/util/Random;"
+		cls = "java/math/BigInteger"
+	)
+	self := func(c *call) *big.Int { return c.recv.Value.(*big.Int) }
+	give := func(c *call, x *big.Int) any { return c.vm.object(cls, x) }
+	region := func(c *call, i int) []byte {
+		b, off, n := c.bytes(i), c.int(i+1), c.int(i+2)
+		if c.threw() {
+			return nil
+		}
+		if off < 0 || n < 0 || off > len(b)-n {
+			c.throwf("java/lang/IndexOutOfBoundsException", "Range [%d, %d + %d) out of bounds for length %d", off, off, n, len(b))
+			return nil
+		}
+		return b[off : off+n]
+	}
+	prime := func(c *call, bits int, i int) any {
+		fill := c.random(i)
+		if c.threw() {
+			return nil
+		}
+		if bits < 2 {
+			return c.throwf("java/lang/ArithmeticException", "bitLength < 2")
+		}
+		for {
+			x := randomBig(bits, fill)
+			x.SetBit(x, bits-1, 1)
+			if bits > 2 {
+				x.SetBit(x, 0, 1)
+			}
+			if x.ProbablyPrime(20) {
+				return give(c, x)
+			}
+		}
+	}
+	defineStatic(cls, map[string]javaFunc{
+		"<init>([BII)V": func(c *call) any {
+			b := region(c, 0)
+			if c.threw() {
+				return nil
+			}
+			if len(b) == 0 {
+				return c.throwf(badNumberClass, "Zero length BigInteger")
+			}
+			return bigFromBytes(b)
+		},
+		"<init>(I[BII)V": func(c *call) any {
+			sign := c.int(0)
+			if sign < -1 || sign > 1 {
+				return c.throwf(badNumberClass, "Invalid signum value")
+			}
+			x := new(big.Int).SetBytes(region(c, 1))
+			if c.threw() {
+				return nil
+			}
+			if sign == 0 && x.Sign() != 0 {
+				return c.throwf(badNumberClass, "signum-magnitude mismatch")
+			}
+			if sign < 0 {
+				x.Neg(x)
+			}
+			return x
+		},
+		"<init>(I" + R + ")V": func(c *call) any {
+			n := c.int(0)
+			if n < 0 {
+				return c.throwf("java/lang/IllegalArgumentException", "numBits must be non-negative")
+			}
+			fill := c.random(1)
+			if c.threw() {
+				return nil
+			}
+			return randomBig(n, fill)
+		},
+		"<init>(II" + R + ")V":          func(c *call) any { return prime(c, c.int(0), 2) },
+		"probablePrime(I" + R + ")" + B: func(c *call) any { return prime(c, c.int(0), 1) },
+	})
+	bit := func(f func(x *big.Int, n int) *big.Int) javaFunc {
+		return func(c *call) any {
+			n := c.int(0)
+			if n < 0 {
+				return c.throwf("java/lang/ArithmeticException", "Negative bit address")
+			}
+			if c.unknown = n > maxBigBits; c.unknown {
+				return nil
+			}
+			return give(c, f(self(c), n))
+		}
+	}
+	pick := func(sign int) javaFunc {
+		return func(c *call) any {
+			if x := c.big(0); !c.threw() && self(c).Cmp(x)*sign > 0 {
+				return c.recv
+			}
+			return c.obj(0)
+		}
+	}
+	exact := func(size int, name string) javaFunc {
+		return func(c *call) any {
+			x := self(c)
+			if x.BitLen() >= size && !(x.Sign() < 0 && new(big.Int).Not(x).BitLen() < size) {
+				return c.throwf("java/lang/ArithmeticException", "BigInteger out of %s range", name)
+			}
+			return map[int]any{8: int8(x.Int64()), 16: int16(x.Int64()), 32: int32(x.Int64()), 64: x.Int64()}[size]
+		}
+	}
+	root := func(c *call) (r *big.Int, ok bool) {
+		if self(c).Sign() < 0 {
+			c.throwf("java/lang/ArithmeticException", "Negative BigInteger")
+			return nil, false
+		}
+		return new(big.Int).Sqrt(self(c)), true
+	}
+	define("BigInteger", map[string]javaFunc{
+		"parallelMultiply(" + B + ")" + B: func(c *call) any { return give(c, new(big.Int).Mul(self(c), c.big(0))) },
+		"divideAndRemainder(" + B + ")[" + B: func(c *call) any {
+			y := c.big(0)
+			if c.threw() {
+				return nil
+			}
+			if y.Sign() == 0 {
+				return c.throwf("java/lang/ArithmeticException", "%s", map[bool]string{true: "BigInteger divide by zero", false: "divide by zero"}[c.vm.modern()])
+			}
+			q, r := new(big.Int).QuoRem(self(c), y, new(big.Int))
+			return c.vm.object("["+B, []*Object{c.vm.object(cls, q), c.vm.object(cls, r)})
+		},
+		"sqrt()" + B: func(c *call) any {
+			if r, ok := root(c); ok {
+				return give(c, r)
+			}
+			return nil
+		},
+		"sqrtAndRemainder()[" + B: func(c *call) any {
+			r, ok := root(c)
+			if !ok {
+				return nil
+			}
+			rest := new(big.Int).Sub(self(c), new(big.Int).Mul(r, r))
+			return c.vm.object("["+B, []*Object{c.vm.object(cls, r), c.vm.object(cls, rest)})
+		},
+		"not()" + B: func(c *call) any { return give(c, new(big.Int).Not(self(c))) },
+		"andNot(" + B + ")" + B: func(c *call) any {
+			y := c.big(0)
+			return give(c, new(big.Int).AndNot(self(c), y))
+		},
+		"setBit(I)" + B:   bit(func(x *big.Int, n int) *big.Int { return new(big.Int).SetBit(x, n, 1) }),
+		"clearBit(I)" + B: bit(func(x *big.Int, n int) *big.Int { return new(big.Int).SetBit(x, n, 0) }),
+		"flipBit(I)" + B:  bit(func(x *big.Int, n int) *big.Int { return new(big.Int).SetBit(x, n, x.Bit(n)^1) }),
+		"getLowestSetBit()I": func(c *call) any {
+			if self(c).Sign() == 0 {
+				return int32(-1)
+			}
+			return int32(self(c).TrailingZeroBits())
+		},
+		"bitCount()I": func(c *call) any { // of those that differ from the sign
+			x := self(c)
+			if x.Sign() < 0 {
+				x = new(big.Int).Not(x)
+			}
+			n := 0
+			for _, w := range x.Bits() {
+				n += bits.OnesCount(uint(w))
+			}
+			return int32(n)
+		},
+		"isProbablePrime(I)Z": func(c *call) any {
+			if c.int(0) <= 0 {
+				return true
+			}
+			return new(big.Int).Abs(self(c)).ProbablyPrime(20)
+		},
+		"nextProbablePrime()" + B: func(c *call) any {
+			x := new(big.Int).Set(self(c))
+			if x.Sign() < 0 {
+				return c.throwf("java/lang/ArithmeticException", "start < 0: %s", x)
+			}
+			for x.Add(x, big.NewInt(1)); !x.ProbablyPrime(20); {
+				x.Add(x, big.NewInt(1))
+			}
+			return give(c, x)
+		},
+		"min(" + B + ")" + B: pick(-1),
+		"max(" + B + ")" + B: pick(1),
+		"longValueExact()J":  exact(64, "long"),
+		"intValueExact()I":   exact(32, "int"),
+		"shortValueExact()S": exact(16, "short"),
+		"byteValueExact()B":  exact(8, "byte"),
+		"doubleValue()D":     func(c *call) any { v, _ := strconv.ParseFloat(self(c).String(), 64); return v },
+		"floatValue()F":      func(c *call) any { v, _ := strconv.ParseFloat(self(c).String(), 32); return float32(v) },
+		"shortValue()S":      func(c *call) any { return int16(lowBits(self(c))) },
+		"byteValue()B":       func(c *call) any { return int8(lowBits(self(c))) },
 	})
 }

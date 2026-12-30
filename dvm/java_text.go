@@ -3,16 +3,16 @@ package dvm
 import (
 	"fmt"
 	"math"
-	"regexp"
-	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 	"unicode/utf8"
 )
 
 // Text is the payload of a StringBuilder or StringBuffer.
-type Text struct{ s string }
+type Text struct {
+	s    string
+	room int // capacity, once it was asked for or set
+}
 
 func (t *Text) cloneWith(cloner) any { c := *t; return &c }
 
@@ -54,7 +54,7 @@ func encodeCharset(name, s string) ([]byte, bool) {
 		if strings.EqualFold(name, "UTF-16") && s != "" {
 			b = []byte{0xfe, 0xff}
 		}
-		for _, u := range utf16.Encode([]rune(s)) {
+		for _, u := range units(s) {
 			if strings.EqualFold(name, "UTF-16LE") {
 				b = append(b, byte(u), byte(u>>8))
 			} else {
@@ -66,7 +66,7 @@ func encodeCharset(name, s string) ([]byte, bool) {
 		return nil, false
 	}
 	b := make([]byte, 0, len(s))
-	for _, u := range utf16.Encode([]rune(s)) { // one "?" for each unit, unlike on a PC
+	for _, u := range units(s) { // one "?" for each unit, unlike on a PC
 		if rune(u) > limit {
 			u = '?'
 		}
@@ -95,7 +95,7 @@ func decodeCharset(name string, b []byte, modern bool) (string, bool) {
 				u[i] = u[i]<<8 | u[i]>>8
 			}
 		}
-		return string(utf16.Decode(u)), true
+		return JavaString(u), true
 	default:
 		return "", false
 	}
@@ -160,7 +160,10 @@ func badPrefix(b []byte, modern bool) int {
 // Charset is the payload of a java.nio.charset.Charset.
 type Charset string
 
-func (Charset) javaKind() string { return "Charset" }
+func (Charset) javaKind() string       { return "Charset" }
+func (s Charset) javaText(*VM) string  { return string(s) }
+func (s Charset) javaHash(*VM) int32   { return HashString(string(s)) }
+func (s Charset) javaEqual(o any) bool { return s == o }
 
 func (c *call) charset(i int) string {
 	o := c.obj(i)
@@ -190,6 +193,28 @@ func (c *call) newString(b []byte, charset string) any {
 	return c.vm.str(s)
 }
 
+// stringRegion is region for the constructors of String.
+func (c *call) stringRegion() []byte {
+	b, off, n := c.bytes(0), c.int(1), c.int(2)
+	if c.args.Len() > 3 { // the charset is looked up first
+		if _, ok := encodeCharset(c.charset(3), ""); !ok && !c.threw() {
+			return nil
+		}
+	}
+	if c.threw() {
+		return nil
+	}
+	if off < 0 || n < 0 || off > len(b)-n {
+		if c.vm.modern() {
+			c.throwf("java/lang/StringIndexOutOfBoundsException", "offset %d, count %d, length %d", off, n, len(b))
+		} else {
+			c.throwf("java/lang/StringIndexOutOfBoundsException", "length=%d; regionStart=%d; regionLength=%d", len(b), off, n)
+		}
+		return nil
+	}
+	return b[off : off+n]
+}
+
 func (c *call) getBytes(charset string) any {
 	if c.threw() {
 		return nil
@@ -213,8 +238,6 @@ func (c *call) chars(i int) []uint16 {
 	return u
 }
 
-func units(s string) []uint16 { return utf16.Encode([]rune(s)) }
-
 func (c *call) outOfRange(index, length int) any {
 	c.vm.Throw("java/lang/StringIndexOutOfBoundsException", fmt.Sprintf("length=%d; index=%d", length, index))
 	return nil
@@ -229,7 +252,7 @@ func (c *call) sub(s string, from, to int) any {
 	if from < 0 || to > len(u) || from > to {
 		return c.outOfRange(from, len(u))
 	}
-	return string(utf16.Decode(u[from:to]))
+	return JavaString(u[from:to])
 }
 
 // unitIndex converts a byte index into s to one in UTF-16 units.
@@ -237,7 +260,7 @@ func unitIndex(s string, at int) int32 {
 	if at < 0 {
 		return -1
 	}
-	return int32(len(units(s[:at])))
+	return int32(unitLen(s[:at]))
 }
 
 func compareUnits(a, b string) int32 {
@@ -248,73 +271,6 @@ func compareUnits(a, b string) int32 {
 		}
 	}
 	return int32(len(x) - len(y))
-}
-
-// regex compiles a Java pattern if RE2 can express it.
-func (c *call) regex(p string) *regexp.Regexp {
-	re, err := regexp.Compile(p)
-	if err != nil {
-		c.unknown = true
-		return nil
-	}
-	return re
-}
-
-// replacement converts Java's $1 and \$ to Go's ${1} and $$.
-func replacement(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		switch {
-		case s[i] == '\\' && i+1 < len(s):
-			i++
-			if s[i] == '$' {
-				b.WriteByte('$')
-			}
-			b.WriteByte(s[i])
-		case s[i] == '$' && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9':
-			i++
-			b.WriteString("${" + s[i:i+1] + "}")
-		default:
-			b.WriteByte(s[i])
-		}
-	}
-	return b.String()
-}
-
-func (c *call) split(limit int) any {
-	s, p := c.recv.Value.(string), c.str(0)
-	if c.threw() {
-		return nil
-	}
-	re := c.regex(p)
-	if re == nil {
-		return nil
-	}
-	var parts []string
-	last := 0
-	for _, m := range re.FindAllStringIndex(s, -1) {
-		if limit > 0 && len(parts) == limit-1 {
-			break
-		}
-		if m[1] == 0 { // no leading empty string for a zero-width match
-			continue
-		}
-		if m[0] == m[1] && m[0] == len(s) {
-			continue
-		}
-		parts = append(parts, s[last:m[0]])
-		last = m[1]
-	}
-	if last == 0 {
-		return c.vm.stringArray([]string{s})
-	}
-	parts = append(parts, s[last:])
-	if limit == 0 {
-		for len(parts) > 0 && parts[len(parts)-1] == "" {
-			parts = parts[:len(parts)-1]
-		}
-	}
-	return c.vm.stringArray(parts)
 }
 
 func trimJava(s string) string { return strings.TrimFunc(s, func(r rune) bool { return r <= ' ' }) }
@@ -333,9 +289,7 @@ func init() {
 	const S = "Ljava/lang/String;"
 	const CS = "Ljava/lang/CharSequence;"
 	define("String", map[string]javaFunc{
-		"length()I":      str(func(c *call, s string) any { return int32(len(units(s))) }),
 		"isEmpty()Z":     str(func(c *call, s string) any { return s == "" }),
-		"isBlank()Z":     str(func(c *call, s string) any { return strings.TrimSpace(s) == "" }),
 		"intern()" + S:   func(c *call) any { return c.recv },
 		"toString()" + S: func(c *call) any { return c.recv },
 		"charAt(I)C": str(func(c *call, s string) any {
@@ -349,37 +303,19 @@ func init() {
 		"getBytes(" + S + ")[B":                  func(c *call) any { return c.getBytes(c.charset(0)) },
 		"getBytes(Ljava/nio/charset/Charset;)[B": func(c *call) any { return c.getBytes(c.charset(0)) },
 		"toCharArray()[C":                        str(func(c *call, s string) any { return c.vm.object("[C", units(s)) }),
-		"toLowerCase()" + S:                      str(func(c *call, s string) any { return strings.ToLower(s) }),
-		"toUpperCase()" + S:                      str(func(c *call, s string) any { return strings.ToUpper(s) }),
-		"toLowerCase(Ljava/util/Locale;)" + S:    str(func(c *call, s string) any { return strings.ToLower(s) }),
-		"toUpperCase(Ljava/util/Locale;)" + S:    str(func(c *call, s string) any { return strings.ToUpper(s) }),
+		"toLowerCase()" + S:                      str(func(c *call, s string) any { return lowerString(s) }),
+		"toUpperCase()" + S:                      str(func(c *call, s string) any { return upperString(s) }),
+		"toLowerCase(Ljava/util/Locale;)" + S:    str(func(c *call, s string) any { return lowerString(s) }),
+		"toUpperCase(Ljava/util/Locale;)" + S:    str(func(c *call, s string) any { return upperString(s) }),
 		"trim()" + S:                             str(func(c *call, s string) any { return trimJava(s) }),
 		"concat(" + S + ")" + S:                  str(func(c *call, s string) any { return s + c.str(0) }),
 		"substring(I)" + S:                       str(func(c *call, s string) any { return c.sub(s, c.int(0), -1) }),
-		"substring(II)" + S: str(func(c *call, s string) any {
-			from, to, n := c.int(0), c.int(1), len(units(s))
-			if c.vm.modern() && (from < 0 || from > to || to > n) {
-				c.vm.Throw("java/lang/StringIndexOutOfBoundsException", fmt.Sprintf("begin %d, end %d, length %d", from, to, n))
-				return nil
-			}
-			return c.sub(s, from, max(to, -2))
-		}),
-		"startsWith(" + S + ")Z":  str(func(c *call, s string) any { return strings.HasPrefix(s, c.str(0)) }),
-		"endsWith(" + S + ")Z":    str(func(c *call, s string) any { return strings.HasSuffix(s, c.str(0)) }),
-		"contains(" + CS + ")Z":   str(func(c *call, s string) any { return strings.Contains(s, c.str(0)) }),
-		"indexOf(" + S + ")I":     str(func(c *call, s string) any { return unitIndex(s, strings.Index(s, c.str(0))) }),
-		"lastIndexOf(" + S + ")I": str(func(c *call, s string) any { return unitIndex(s, strings.LastIndex(s, c.str(0))) }),
-		"indexOf(I)I":             str(func(c *call, s string) any { return unitIndex(s, strings.IndexRune(s, rune(c.int(0)))) }),
-		"lastIndexOf(I)I":         str(func(c *call, s string) any { return unitIndex(s, strings.LastIndex(s, string(rune(c.int(0))))) }),
-		"compareTo(" + S + ")I":   str(func(c *call, s string) any { return compareUnits(s, c.str(0)) }),
-		"compareToIgnoreCase(" + S + ")I": str(func(c *call, s string) any {
-			return compareUnits(strings.ToLower(strings.ToUpper(s)), strings.ToLower(strings.ToUpper(c.str(0))))
-		}),
-		"equalsIgnoreCase(" + S + ")Z": str(func(c *call, s string) any {
-			return c.obj(0) != nil && strings.EqualFold(s, c.str(0))
-		}),
-		"contentEquals(" + CS + ")Z":   str(func(c *call, s string) any { return s == c.str(0) }),
-		"replace(" + CS + CS + ")" + S: str(func(c *call, s string) any { return strings.ReplaceAll(s, c.str(0), c.str(1)) }),
+		"startsWith(" + S + ")Z":                 str(func(c *call, s string) any { return strings.HasPrefix(s, c.str(0)) }),
+		"endsWith(" + S + ")Z":                   str(func(c *call, s string) any { return strings.HasSuffix(s, c.str(0)) }),
+		"contains(" + CS + ")Z":                  str(func(c *call, s string) any { return strings.Contains(s, c.str(0)) }),
+		"compareTo(" + S + ")I":                  str(func(c *call, s string) any { return compareUnits(s, c.str(0)) }),
+		"contentEquals(" + CS + ")Z":             str(func(c *call, s string) any { return s == c.str(0) }),
+		"replace(" + CS + CS + ")" + S:           str(func(c *call, s string) any { return strings.ReplaceAll(s, c.str(0), c.str(1)) }),
 		"replace(CC)" + S: str(func(c *call, s string) any {
 			u := units(s)
 			for i := range u {
@@ -387,28 +323,8 @@ func init() {
 					u[i] = uint16(c.int(1))
 				}
 			}
-			return string(utf16.Decode(u))
+			return JavaString(u)
 		}),
-		"replaceAll(" + S + S + ")" + S: str(func(c *call, s string) any {
-			p, r := c.str(0), c.str(1)
-			if c.threw() {
-				return nil
-			}
-			if re := c.regex(p); re != nil {
-				return re.ReplaceAllString(s, replacement(r))
-			}
-			return nil
-		}),
-		"matches(" + S + ")Z": str(func(c *call, s string) any {
-			if p := c.str(0); !c.threw() {
-				if re := c.regex("^(?:" + p + ")$"); re != nil {
-					return re.MatchString(s)
-				}
-			}
-			return nil
-		}),
-		"split(" + S + ")[" + S:  func(c *call) any { return c.split(0) },
-		"split(" + S + "I)[" + S: func(c *call) any { return c.split(c.int(1)) },
 	})
 
 	defineStatic("java/lang/String", map[string]javaFunc{
@@ -417,28 +333,16 @@ func init() {
 		"<init>([B)V":                             func(c *call) any { return c.newString(c.bytes(0), "UTF-8") },
 		"<init>([B" + S + ")V":                    func(c *call) any { return c.newString(c.bytes(0), c.charset(1)) },
 		"<init>([BLjava/nio/charset/Charset;)V":   func(c *call) any { return c.newString(c.bytes(0), c.charset(1)) },
-		"<init>([BII)V":                           func(c *call) any { return c.newString(c.region(0), "UTF-8") },
-		"<init>([BII" + S + ")V":                  func(c *call) any { return c.newString(c.region(0), c.charset(3)) },
-		"<init>([BIILjava/nio/charset/Charset;)V": func(c *call) any { return c.newString(c.region(0), c.charset(3)) },
-		"<init>([C)V":                             func(c *call) any { return c.vm.str(string(utf16.Decode(c.chars(0)))) },
-		"valueOf([C)" + S:                         func(c *call) any { return c.vm.str(string(utf16.Decode(c.chars(0)))) },
+		"<init>([BII)V":                           func(c *call) any { return c.newString(c.stringRegion(), "UTF-8") },
+		"<init>([BII" + S + ")V":                  func(c *call) any { return c.newString(c.stringRegion(), c.charset(3)) },
+		"<init>([BIILjava/nio/charset/Charset;)V": func(c *call) any { return c.newString(c.stringRegion(), c.charset(3)) },
+		"<init>([C)V":                             func(c *call) any { return c.vm.str(JavaString(c.chars(0))) },
+		"valueOf([C)" + S:                         func(c *call) any { return c.vm.str(JavaString(c.chars(0))) },
 		"valueOf(Ljava/lang/Object;)" + S:         func(c *call) any { return c.vm.str(c.vm.text(c.obj(0))) },
 	})
 
 	// valueOf, append and friends for every primitive.
-	prim := map[string]func(c *call, i int) any{
-		"I": func(c *call, i int) any { return c.args.GetIntArg(i) },
-		"J": func(c *call, i int) any { return c.args.GetLongArg(i) },
-		"Z": func(c *call, i int) any { return c.args.GetBooleanArg(i) },
-		"C": func(c *call, i int) any { return uint16(c.args.GetIntArg(i)) },
-		"S": func(c *call, i int) any { return int16(c.args.GetIntArg(i)) },
-		"B": func(c *call, i int) any { return int8(c.args.GetIntArg(i)) },
-		"F": func(c *call, i int) any { return c.args.GetFloatArg(i) },
-		"D": func(c *call, i int) any { return c.args.GetDoubleArg(i) },
-	}
-	boxText := func(vm *VM, v any) string { return vm.text(&Object{Value: v}) }
-	wrappers := map[string]string{"I": "Integer", "J": "Long", "Z": "Boolean", "C": "Character", "S": "Short", "B": "Byte", "F": "Float", "D": "Double"}
-	for p, get := range prim {
+	for p, get := range primitives {
 		cls := "java/lang/" + wrappers[p]
 		box := func(c *call) any { return c.vm.object(cls, get(c, 0)) }
 		defineStatic(cls, map[string]javaFunc{
@@ -479,6 +383,9 @@ func init() {
 		return func(c *call) any {
 			i, d, ok := number(c.recv)
 			c.unknown = !ok
+			if !ok {
+				return nil
+			}
 			return f(c.recv, i, d)
 		}
 	}
@@ -506,73 +413,6 @@ func init() {
 			return v
 		},
 	})
-	parse := func(bits int, conv func(int64) any, withRadix bool) javaFunc {
-		return func(c *call) any {
-			o, radix := c.obj(0), 10
-			if withRadix {
-				radix = c.int(1)
-			}
-			s := "null"
-			if o != nil {
-				s = c.str(0)
-			}
-			var why string
-			v, err := int64(0), error(nil)
-			if radix >= 2 && radix <= 36 { // 0 is something else in Go
-				v, err = strconv.ParseInt(s, radix, bits)
-			}
-			old := c.vm.host.API < 24 // Android had its own classes until then
-			switch {
-			case old && (radix < 2 || radix > 36):
-				why = fmt.Sprintf("Invalid radix: %d", radix)
-			case radix < 2:
-				why = fmt.Sprintf("radix %d less than Character.MIN_RADIX", radix)
-			case radix > 36:
-				why = fmt.Sprintf("radix %d greater than Character.MAX_RADIX", radix)
-			case o == nil && !old:
-				why = "s == null"
-			case err == nil && !strings.Contains(s, "_"):
-				return conv(v)
-			case old:
-				why = map[int]string{32: "Invalid int: ", 64: "Invalid long: "}[bits] + `"` + s + `"`
-			default:
-				why = c.vm.badNumber(s, radix)
-			}
-			c.vm.Throw("java/lang/NumberFormatException", why)
-			return nil
-		}
-	}
-	toInt, toLong := func(v int64) any { return int32(v) }, func(v int64) any { return v }
-	radix := func(f func(c *call) string) javaFunc { return func(c *call) any { return c.vm.str(f(c)) } }
-	defineStatic("java/lang/Integer", map[string]javaFunc{
-		"parseInt(" + S + ")I":  parse(32, toInt, false),
-		"parseInt(" + S + "I)I": parse(32, toInt, true),
-		"valueOf(" + S + ")Ljava/lang/Integer;": func(c *call) any {
-			if v, ok := parse(32, toInt, false)(c).(int32); ok {
-				return c.vm.object("java/lang/Integer", v)
-			}
-			return nil
-		},
-		"toHexString(I)" + S:    radix(func(c *call) string { return strconv.FormatUint(uint64(uint32(c.int(0))), 16) }),
-		"toBinaryString(I)" + S: radix(func(c *call) string { return strconv.FormatUint(uint64(uint32(c.int(0))), 2) }),
-		"toString(II)" + S:      radix(func(c *call) string { return strconv.FormatInt(int64(c.int(0)), c.radix(1)) }),
-	})
-	defineStatic("java/lang/Long", map[string]javaFunc{
-		"parseLong(" + S + ")J":  parse(64, toLong, false),
-		"parseLong(" + S + "I)J": parse(64, toLong, true),
-		"valueOf(" + S + ")Ljava/lang/Long;": func(c *call) any {
-			if v, ok := parse(64, toLong, false)(c).(int64); ok {
-				return c.vm.object("java/lang/Long", v)
-			}
-			return nil
-		},
-		"toHexString(J)" + S: radix(func(c *call) string { return strconv.FormatUint(uint64(c.args.GetLongArg(0)), 16) }),
-		"toString(JI)" + S:   radix(func(c *call) string { return strconv.FormatInt(c.args.GetLongArg(0), c.radix(1)) }),
-	})
-	defineStatic("java/lang/Boolean", map[string]javaFunc{
-		"parseBoolean(" + S + ")Z": func(c *call) any { return c.obj(0) != nil && strings.EqualFold(c.str(0), "true") },
-	})
-
 	for _, b := range []string{"StringBuilder", "StringBuffer"} {
 		cls := "java/lang/" + b
 		self := ")L" + cls + ";"
@@ -586,64 +426,25 @@ func init() {
 		}
 		orNull := func(c *call, i int) string { return c.vm.text(c.obj(i)) }
 		defineStatic(cls, map[string]javaFunc{
-			"<init>()V":           func(*call) any { return &Text{} },
-			"<init>(I)V":          func(*call) any { return &Text{} },
-			"<init>(" + S + ")V":  func(c *call) any { return &Text{c.str(0)} },
-			"<init>(" + CS + ")V": func(c *call) any { return &Text{c.str(0)} },
+			"<init>()V": func(*call) any { return &Text{room: 16} },
+			"<init>(I)V": func(c *call) any {
+				if n := c.int(0); n < 0 {
+					return c.throwf("java/lang/NegativeArraySizeException", "%d", n)
+				}
+				return &Text{room: c.int(0)}
+			},
+			"<init>(" + S + ")V":  func(c *call) any { return &Text{c.str(0), unitLen(c.str(0)) + 16} },
+			"<init>(" + CS + ")V": func(c *call) any { return &Text{c.str(0), unitLen(c.str(0)) + 16} },
 		})
 		define("Text", map[string]javaFunc{
 			"append(" + S + self:                     text(func(c *call, t *Text) { t.s += orNull(c, 0) }),
 			"append(" + CS + self:                    text(func(c *call, t *Text) { t.s += orNull(c, 0) }),
 			"append(Ljava/lang/Object;" + self:       text(func(c *call, t *Text) { t.s += orNull(c, 0) }),
 			"append(Ljava/lang/StringBuffer;" + self: text(func(c *call, t *Text) { t.s += orNull(c, 0) }),
-			"append([C" + self:                       text(func(c *call, t *Text) { t.s += string(utf16.Decode(c.chars(0))) }),
-			"append(" + CS + "II" + self: text(func(c *call, t *Text) {
-				if s, ok := c.sub(orNull(c, 0), c.int(1), c.int(2)).(string); ok {
-					t.s += s
-				}
-			}),
-			"insert(I" + S + self: text(func(c *call, t *Text) {
-				u, i := units(t.s), c.int(0)
-				if i < 0 || i > len(u) {
-					c.outOfRange(i, len(u))
-					return
-				}
-				t.s = string(utf16.Decode(slices.Insert(u, i, units(orNull(c, 1))...)))
-			}),
-			"deleteCharAt(I" + self: text(func(c *call, t *Text) {
-				u, i := units(t.s), c.int(0)
-				if i < 0 || i >= len(u) {
-					c.outOfRange(i, len(u))
-					return
-				}
-				t.s = string(utf16.Decode(slices.Delete(u, i, i+1)))
-			}),
-			"reverse(" + self: text(func(_ *call, t *Text) {
-				r := []rune(t.s)
-				slices.Reverse(r)
-				t.s = string(r)
-			}),
+			"append([C" + self:                       text(func(c *call, t *Text) { t.s += JavaString(c.chars(0)) }),
 		})
 	}
-	define("Text", map[string]javaFunc{
-		"length()I": func(c *call) any { return int32(len(units(c.recv.Value.(*Text).s))) },
-		"setLength(I)V": func(c *call) any {
-			t, n := c.recv.Value.(*Text), c.int(0)
-			if n < 0 {
-				return c.outOfRange(n, len(units(t.s)))
-			}
-			t.s = string(utf16.Decode(append(units(t.s), make([]uint16, n)...)[:n]))
-			return nil
-		},
-		"charAt(I)C": func(c *call) any {
-			u, i := units(c.recv.Value.(*Text).s), c.int(0)
-			if i < 0 || i >= len(u) {
-				return c.outOfRange(i, len(u))
-			}
-			return u[i]
-		},
-	})
-
+	statics["java/lang/Boolean->parseBoolean("+S+")Z"] = func(c *call) any { return c.obj(0) != nil && strings.EqualFold(c.str(0), "true") }
 	defineStatic("java/nio/charset/Charset", map[string]javaFunc{
 		"forName(" + S + ")Ljava/nio/charset/Charset;": func(c *call) any {
 			name := c.str(0)

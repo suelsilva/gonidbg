@@ -77,7 +77,7 @@ func init() {
 					list = append(list, o)
 				}
 			}
-			return c.vm.object("java/util/Collections$UnmodifiableRandomAccessList", &List{list})
+			return c.vm.object("java/util/Collections$UnmodifiableRandomAccessList", &List{items: list})
 		},
 		"getDynamicSensorList(I)Ljava/util/List;": func(c *call) any { return NewList(c.vm) },
 		"isDynamicSensorDiscoverySupported()Z":    func(*call) any { return false },

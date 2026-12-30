@@ -135,7 +135,7 @@ func (j java) refCase(name string) (got string, known bool) {
 		return j.show(j.call(m, "javax/crypto/Mac->doFinal([B)[B", refMessage(n))), true
 	case "cipher":
 		return j.refCipher(rest), true
-	case "map", "maphash", "mapcopy", "mapset":
+	case "map", "maphash", "mapcopy", "mapset", "mapputall", "maptable":
 		return j.refMap(kind, rest), true
 	}
 	switch id := kind[1:]; kind[0] {
@@ -305,6 +305,18 @@ func (j java) refMap(kind, rest string) string {
 		return j.show(j.call(m, tO+"->hashCode()I"))
 	case "mapcopy":
 		m = j.make("java/util/HashMap", "(Ljava/util/Map;)V", m)
+	case "maptable":
+		m = j.make("java/util/Hashtable", "(Ljava/util/Map;)V", m)
+	case "mapputall":
+		to := j.make("java/util/HashMap", "()V")
+		var seven, forty any = "seven", "forty"
+		if p[2] == "i" {
+			seven, forty = NewBox(j.vm, int32(7)), NewBox(j.vm, int32(40))
+		}
+		j.call(to, "java/util/Map->put("+tO+tO+")"+tO, seven, "x")
+		j.call(to, "java/util/Map->put("+tO+tO+")"+tO, forty, "y")
+		j.call(to, "java/util/Map->putAll(Ljava/util/Map;)V", m)
+		m = to
 	case "mapset":
 		m = j.make("java/util/HashSet", "(Ljava/util/Collection;)V", j.call(m, "java/util/Map->keySet()Ljava/util/Set;"))
 	}
@@ -325,7 +337,14 @@ func TestJavaLibraryAgainstJVM(t *testing.T) {
 }
 
 func againstJVM(t *testing.T, api int) {
-	f, err := os.Open("testdata/java_ref.txt")
+	againstReference(t, "java_ref.txt", api)
+	if api == 23 { // whose HashMap is another
+		againstReference(t, "java_ref_maps6.txt", api)
+	}
+}
+
+func againstReference(t *testing.T, file string, api int) {
+	f, err := os.Open("testdata/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,6 +353,9 @@ func againstJVM(t *testing.T, api int) {
 	j.vm.SetHost(Host{API: api})
 	for s := bufio.NewScanner(f); s.Scan(); {
 		name, want, _ := strings.Cut(s.Text(), "\t")
+		if api == 23 && file == "java_ref.txt" && strings.HasPrefix(name, "map") && !strings.HasPrefix(name, "maphash") {
+			continue
+		}
 		got, known := j.refCase(name)
 		if v, ok := androidRef[name]; ok {
 			want = v
@@ -350,7 +372,7 @@ func againstJVM(t *testing.T, api int) {
 		}
 		checked++
 	}
-	if checked < 1000 {
+	if checked < 300 {
 		t.Errorf("only %d cases", checked)
 	}
 }

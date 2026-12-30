@@ -107,6 +107,9 @@ func (c cloner) object(o *Object) *Object {
 	if cp, ok := c[o]; ok {
 		return cp
 	}
+	if _, constant := o.Value.(Enum); constant {
+		return o // there is only one
+	}
 	cp := &Object{Class: o.Class, identity: o.identity}
 	c[o] = cp // before descending: objects can refer to each other in a cycle
 	cp.Value = c.payload(o.Value)
@@ -236,6 +239,7 @@ type VM struct {
 	application *Object
 	loader      *Object
 	assets      *Object
+	constants   map[string]*Object // of enums
 }
 
 func NewVM() *VM {
