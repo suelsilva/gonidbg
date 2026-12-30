@@ -32,6 +32,7 @@ type Host struct {
 	Exists   func(path string) bool
 	Is32Bit  bool // the process runs 32-bit code, on a 64-bit device
 	API      int  // API level; 0: 23
+	Pid      func() int
 
 	Files  Files  // nil: there are no files
 	Memory Memory // nil: there are no direct buffers
@@ -226,7 +227,10 @@ func instanceMethod(sig string) javaFunc {
 	return nil
 }
 
-func staticMethod(sig string) javaFunc { return statics[sig] }
+func staticMethod(sig string) javaFunc {
+	withProviders()
+	return statics[sig]
+}
 
 func define(kind string, m map[string]javaFunc) {
 	for sig, fn := range m {
@@ -293,6 +297,9 @@ func (c *call) str(i int) string {
 	if o == nil {
 		c.null = true
 		return ""
+	}
+	if p, ok := o.Value.(provider); ok { // where its name would do
+		return string(p)
 	}
 	s, ok := textOf(o)
 	c.unknown = c.unknown || !ok

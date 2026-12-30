@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
-	"encoding/asn1"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -129,7 +128,7 @@ func (vm *VM) loadApp(apk []byte, z *zip.Reader) {
 	if app.Signatures, err = apkCertificates(apk, z); err != nil {
 		app.Err = fmt.Errorf("apk signature: %w", err)
 	}
-	vm.app = app
+	vm.app, vm.resources = app, nil
 }
 
 var errTruncated = errors.New("truncated")
@@ -396,31 +395,8 @@ func signingBlocks(apk []byte) (map[uint32][]byte, error) {
 
 // pkcs7Certificate returns the first certificate of a JAR signature file.
 func pkcs7Certificate(raw []byte) ([]byte, error) {
-	var info struct {
-		Type    asn1.ObjectIdentifier
-		Content asn1.RawValue `asn1:"explicit,tag:0"`
-	}
-	if _, err := asn1.Unmarshal(raw, &info); err != nil {
-		return nil, err
-	}
-	var signed asn1.RawValue
-	if _, err := asn1.Unmarshal(info.Content.Bytes, &signed); err != nil {
-		return nil, err
-	}
-	for rest := signed.Bytes; len(rest) > 0; {
-		var field asn1.RawValue
-		next, err := asn1.Unmarshal(rest, &field)
-		if err != nil {
-			return nil, err
-		}
-		if field.Class == asn1.ClassContextSpecific && field.Tag == 0 {
-			var cert asn1.RawValue
-			if _, err := asn1.Unmarshal(field.Bytes, &cert); err != nil {
-				return nil, err
-			}
-			return cert.FullBytes, nil
-		}
-		rest = next
+	if all := pkcs7Certificates(raw); len(all) > 0 {
+		return all[0], nil
 	}
 	return nil, errors.New("no certificate")
 }

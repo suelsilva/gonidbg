@@ -642,6 +642,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Memory:   hostMemory{e},
 		Is32Bit:  e.abi.ptr == 4,
 		API:      e.android.api,
+		Pid:      func() int { return e.kctx.Process.Pid },
 
 		Sensors:       e.appSensors,
 		Configuration: e.configuration,

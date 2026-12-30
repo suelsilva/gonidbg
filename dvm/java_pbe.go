@@ -57,8 +57,9 @@ var weakDES = [][]byte{
 
 // keyGenerator is the payload of a javax.crypto.KeyGenerator.
 type keyGenerator struct {
-	alg  string
-	bits int
+	provider string
+	alg      string
+	bits     int
 }
 
 func (*keyGenerator) javaKind() string       { return "KeyGenerator" }

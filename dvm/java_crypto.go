@@ -21,10 +21,11 @@ import (
 // Digest is the payload of a MessageDigest, or with a key of a Mac. It keeps the
 // input rather than the hash state, which is easy to snapshot.
 type Digest struct {
-	alg  string
-	mac  bool
-	key  []byte
-	data []byte
+	provider string // asked for by its name
+	alg      string
+	mac      bool
+	key      []byte
+	data     []byte
 }
 
 func (d *Digest) javaKind() string {
@@ -86,6 +87,7 @@ func (*IV) javaKind() string { return "IV" }
 
 // Cipher is the payload of a javax.crypto.Cipher.
 type Cipher struct {
+	provider        string // asked for by its name
 	name            string // as given to getInstance
 	alg, mode, pad  string
 	encrypt, inited bool

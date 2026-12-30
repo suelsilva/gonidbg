@@ -13,10 +13,11 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | C++ exceptions | done | |
 | Newer libc functions | done | `libcompat.so`, loaded when a library imports from it, and compared with Android 14's libc |
 | JNI | done | Every function of `JNINativeInterface`; missing classes and members follow the DEX |
-| Java library without a handler | part | Nine tenths of its methods: see [What is missing](#what-is-missing). `java.lang`, collections in Java's order, digests, AES/DES, Base64, streams, `Context`, `PackageManager` |
+| Java library without a handler | done | 93% of its methods and all constants: see [What is missing](#what-is-missing). `java.lang`, collections in the order of each Android, `java.io` and `java.nio` on the guest's files and memory, zip, regular expressions, JSON, `Properties`, `Context`, `PackageManager`, `SharedPreferences` in their file, and the resources of the APK |
 | Unanswered Java calls | done | `StrictJNI` stops as unidbg does; `JNIUnanswered` lists them |
 | RSA, `Signature`, keys | done | PKCS #1, OAEP, no padding; signatures of RSA (PKCS #1, PSS) and ECDSA on NIST's curves; `KeyFactory`, `KeyPairGenerator`, `BigInteger`, `SecureRandom`, the key of a certificate |
-| Other `Cipher`s, DSA, `KeyAgreement`, keys in hardware | no | Left to the handler |
+| Other ciphers and keys | done | Every mode of AES, DES, Blowfish and RC2, RC4, ChaCha20, wrapping, PBE and PBKDF2; DSA, DH, ECDH and X25519; certificates and the names in them; the providers as objects |
+| Keys in hardware | no | `AndroidKeyStore` is left to the handler |
 | APK | done | Manifest, v1/v2/v3 certificates, assets |
 | `libandroid`, `libjnigraphics` | done | Assets, bitmaps, looper, sensors, configuration and shared memory. Compared with a real Android line by line (`emulator/testdata/ndk.c`). The sensors are those of the device, and measure what a phone on a table would, or `Config.SensorReading`; Java's `SensorManager`, `DisplayMetrics` and `Configuration` agree. Windows, input, choreographer and hardware buffers are stubs |
 | Shared mappings | done | Of `memfd`, `ashmem` and files: one page at several addresses, each with its own protection, and code written at one runs at another. `read`, `write`, `ftruncate`, `mremap` and a private mapping see what Linux's do, line by line (`emulator/testdata/mappings.c`). Beyond the end of a file there are zeros, and not a `SIGBUS`. `interp` engine; on the others each mapping is a copy |
@@ -82,14 +83,12 @@ later comes in here.
 ### What a library may notice
 
 1. Done: `ptrace`.
-2. The rest of the Java library. unidbg hands these classes to the JVM that runs it, so it
-   has all of their methods. Here, of the 3971 that Android 14 has in them, about nine
-   tenths are answered, and compared call by call with a JVM (`dvm/testdata/record.sh`);
-   220 of the others take lambdas or streams, which native code does not make. Still
-   missing: `X509Certificate`, DSA, KeyAgreement, AlgorithmParameters, providers as
-   objects, loading and storing Properties, the MIME Base64, other charsets than UTF and
-   Latin-1, and some 26 methods of Android's own classes (SharedPreferences, `Process`,
-   `Binder`, `ServiceManager`).
+2. Done: the Java library. unidbg hands these classes to the JVM that runs it. Here, of the
+   3971 methods that Android 14 has in them, 3700 are answered (93%), and 220 of the others
+   take lambdas or streams, which native code does not make. Left to the handler: channels of
+   files, `CertPath` and lists of revoked certificates, `FileTime` of a `ZipEntry`,
+   encoders and decoders of charsets, charsets other than UTF and Latin-1, `AES/GCM-SIV`, new
+   parameters for DSA and DH, and `X509Certificate.toString`, which is OpenSSL's.
 3. Descriptors sent through a Unix socket (`SCM_RIGHTS`), and who sent them.
 4. Locks on files between processes (`fcntl`, `F_OFD_*`, `flock`). All are granted.
 5. Filters of system calls (`seccomp`), which a program may set up for itself.
@@ -136,6 +135,10 @@ later comes in here.
 - **Java library:** with a real JVM, `dvm/testdata/Ref.java`. Keys, RSA, signatures and
   `BigInteger`: `RefCrypto.java`, and Go's own. Where Android 6 is not as a PC (plain
   `"RSA"` has no padding, OAEP's mask, which exception comes when), with its source.
+  Ciphers, certificates, names, `Properties` and Base64: `RefCiphers.java`, `RefCerts.java` and
+  `RefMisc.java`; the names and `Properties` of Android 6 with its own code, run on a JVM. The
+  constants are read out of a JVM and of Android's SDK (`Constants.java`), and the resources
+  out of an APK that Android's `aapt2` made.
 - **APK certificates:** with `apksigner`'s.
 - **libc:** with what an Android 11 system prints, `emulator/testdata/libc.txt`.
 - **Threads, signals and system calls:** with what an Android 12 system answers,

@@ -581,9 +581,9 @@ func (vm *VM) formatDate(s formatSpec, arg *Object, badType func() (string, *fai
 		return badType()
 	}
 	t := time.UnixMilli(ms).In(vm.zone())
-	layouts := map[byte]string{'H': "15", 'I': "03", 'k': "15", 'l': "3", 'M': "04", 'S': "05", 'L': "000", 'N': "000000000", 'p': "pm", 'z': "-0700", 'Z': "MST",
+	layouts := map[byte]string{'H': "15", 'I': "03", 'k': "15", 'l': "3", 'M': "04", 'S': "05", 'L': "000", 'N': "000000000", 'p': "pm", 'z': "-0700",
 		'B': "January", 'b': "Jan", 'h': "Jan", 'A': "Monday", 'a': "Mon", 'Y': "2006", 'y': "06", 'm': "01", 'd': "02", 'e': "2",
-		'R': "15:04", 'T': "15:04:05", 'r': "03:04:05 PM", 'D': "01/02/06", 'F': "2006-01-02", 'c': "Mon Jan 02 15:04:05 MST 2006"}
+		'R': "15:04", 'T': "15:04:05", 'r': "03:04:05 PM", 'D': "01/02/06", 'F': "2006-01-02"}
 	switch s.date {
 	case 's':
 		return s.pad(strconv.FormatInt(floorDiv(ms, 1000), 10)), nil
@@ -597,6 +597,12 @@ func (vm *VM) formatDate(s formatSpec, arg *Object, badType func() (string, *fai
 		return s.pad(t.Format("." + layouts[s.date])[1:]), nil
 	case 'k':
 		return s.pad(strconv.Itoa(t.Hour())), nil
+	}
+	switch s.date {
+	case 'Z':
+		return s.pad(zoneName(t)), nil
+	case 'c':
+		return s.pad(Date(ms).javaText(vm)), nil
 	}
 	if layout := layouts[s.date]; layout != "" {
 		return s.pad(t.Format(layout)), nil

@@ -15,6 +15,7 @@ package dvm
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 )
 
@@ -240,6 +241,7 @@ type VM struct {
 	loader      *Object
 	assets      *Object
 	constants   map[string]*Object // of enums
+	resources   *resTable          // of the APK, once asked for
 }
 
 func NewVM() *VM {
@@ -324,6 +326,11 @@ func (vm *VM) Restore(st VMState) {
 	vm.identities = st.identities
 	vm.reply, vm.application, vm.loader, vm.assets = Reply{}, nil, nil, nil
 	vm.objs = make(cloner, len(st.objs)).table(st.objs)
+	for key := range vm.constants { // these are read again, from the files as they were
+		if strings.HasPrefix(key, "preferences ") {
+			delete(vm.constants, key)
+		}
+	}
 }
 
 // Deref resolves a handle back to its object (nil for 0/unknown).

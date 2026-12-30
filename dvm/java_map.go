@@ -73,10 +73,8 @@ func newMap(vm *VM, class string) *Map {
 		m.order = keyOrder
 	case strings.Contains(class, "/Concurrent"):
 		m.order = concurrentOrder
-	case strings.HasSuffix(class, "/Hashtable"), strings.HasSuffix(class, "/Properties") && !vm.modern():
+	case strings.HasSuffix(class, "/Hashtable"), strings.HasSuffix(class, "/Properties"): // not as a PC's, since Java 9
 		m.order = tableOrder
-	case strings.HasSuffix(class, "/Properties"):
-		m.order = concurrentOrder
 	}
 	return m
 }

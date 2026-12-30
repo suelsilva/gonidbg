@@ -602,8 +602,8 @@ func TestKeyExceptions(t *testing.T) {
 	thrown("before init", j.call(c, "javax/crypto/Cipher->doFinal([B)[B", []byte("a")), "java/lang/IllegalStateException")
 
 	for _, sig := range []string{"java/security/Signature->getInstance(" + tS + ")Ljava/security/Signature;", "java/security/KeyFactory->getInstance(" + tS + ")Ljava/security/KeyFactory;"} {
-		if _, ok := j.vm.CallJava(nil, sig, j.args([]any{"SHA1withDSA"})); ok {
-			t.Errorf("%s answers for DSA", sig)
+		if _, ok := j.vm.CallJava(nil, sig, j.args([]any{"SM3withSM2"})); ok {
+			t.Errorf("%s answers for SM2", sig)
 		}
 	}
 	const withProvider = "java/security/KeyPairGenerator->getInstance(" + tS + tS + ")Ljava/security/KeyPairGenerator;"

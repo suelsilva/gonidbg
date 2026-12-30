@@ -2,7 +2,6 @@ package dvm
 
 import (
 	"bytes"
-	"encoding/asn1"
 	"encoding/hex"
 	"math/big"
 	"path"
@@ -64,10 +63,6 @@ type Signature []byte
 
 func (Signature) javaKind() string { return "Signature" }
 
-type certificate []byte
-
-func (certificate) javaKind() string { return "Certificate" }
-
 var systemServices = map[string]string{"phone": "android/telephony/TelephonyManager", "wifi": "android/net/wifi/WifiManager",
 	"connectivity": "android/net/ConnectivityManager", "accessibility": "android/view/accessibility/AccessibilityManager",
 	"keyguard": "android/app/KeyguardManager", "activity": "android/app/ActivityManager", "location": "android/location/LocationManager",
@@ -84,19 +79,6 @@ var buildProperties = map[string]string{"BOARD": "ro.product.board", "BOOTLOADER
 
 var versionProperties = map[string]string{"RELEASE": "ro.build.version.release", "INCREMENTAL": "ro.build.version.incremental",
 	"CODENAME": "ro.build.version.codename", "SECURITY_PATCH": "ro.build.version.security_patch", "BASE_OS": "ro.build.version.base_os"}
-
-var intConstants = map[string]int32{
-	"android/content/pm/PackageManager->GET_ACTIVITIES": 1, "android/content/pm/PackageManager->GET_META_DATA": 128,
-	"android/content/pm/PackageManager->GET_PERMISSIONS": 4096, "android/content/pm/PackageManager->GET_SIGNATURES": 64,
-	"android/content/pm/PackageManager->GET_SIGNING_CERTIFICATES": 0x08000000,
-	"android/content/pm/PackageManager->PERMISSION_GRANTED":       0, "android/content/pm/PackageManager->PERMISSION_DENIED": -1,
-	"android/content/pm/ApplicationInfo->FLAG_DEBUGGABLE": 2, "android/content/Context->MODE_PRIVATE": 0,
-	"android/util/Base64->DEFAULT": 0, "android/util/Base64->NO_PADDING": b64NoPadding, "android/util/Base64->NO_WRAP": b64NoWrap,
-	"android/util/Base64->CRLF": b64CRLF, "android/util/Base64->URL_SAFE": b64URL,
-	"javax/crypto/Cipher->ENCRYPT_MODE": 1, "javax/crypto/Cipher->DECRYPT_MODE": 2, "javax/crypto/Cipher->WRAP_MODE": 3, "javax/crypto/Cipher->UNWRAP_MODE": 4,
-	"javax/crypto/Cipher->PUBLIC_KEY": 1, "javax/crypto/Cipher->PRIVATE_KEY": 2, "javax/crypto/Cipher->SECRET_KEY": 3,
-	"java/lang/Integer->MAX_VALUE": 1<<31 - 1, "java/lang/Integer->MIN_VALUE": -1 << 31,
-}
 
 // JavaField answers a field of the Java library, static if obj is nil. The result
 // is as CallJava's.
@@ -202,15 +184,8 @@ func (vm *VM) JavaField(obj *Object, sig string) (any, bool) {
 		if v, ok := map[string]int64{"F0": 3, "F4": 65537}[name]; ok {
 			return vm.bigInteger(big.NewInt(v)), true
 		}
-	case "java/io/File":
-		switch name {
-		case "separator":
-			return vm.str("/"), true
-		case "separatorChar":
-			return uint16('/'), true
-		}
 	case "java/util/Locale":
-		if l, ok := map[string]Locale{"US": {"en", "US"}, "ENGLISH": {"en", ""}, "ROOT": {}, "UK": {"en", "GB"}, "CHINA": {"zh", "CN"}}[name]; ok {
+		if l, ok := locales[name]; ok {
 			return vm.object("java/util/Locale", l), true
 		}
 	}
@@ -222,11 +197,13 @@ func (vm *VM) JavaField(obj *Object, sig string) (any, bool) {
 			return vm.object(class, name == "TRUE"), true
 		}
 	}
-	if v, ok := intConstants[class+"->"+name]; ok && typ == "I" {
-		return v, true
-	}
-	return nil, false
+	return vm.constantField(class, name)
 }
+
+var locales = map[string]Locale{"US": {"en", "US"}, "ENGLISH": {"en", ""}, "ROOT": {}, "UK": {"en", "GB"}, "CANADA": {"en", "CA"}, "CANADA_FRENCH": {"fr", "CA"},
+	"CHINA": {"zh", "CN"}, "PRC": {"zh", "CN"}, "TAIWAN": {"zh", "TW"}, "CHINESE": {"zh", ""}, "SIMPLIFIED_CHINESE": {"zh", "CN"}, "TRADITIONAL_CHINESE": {"zh", "TW"},
+	"FRANCE": {"fr", "FR"}, "FRENCH": {"fr", ""}, "GERMANY": {"de", "DE"}, "GERMAN": {"de", ""}, "ITALY": {"it", "IT"}, "ITALIAN": {"it", ""},
+	"JAPAN": {"ja", "JP"}, "JAPANESE": {"ja", ""}, "KOREA": {"ko", "KR"}, "KOREAN": {"ko", ""}}
 
 type packageInfo struct{ flags int }
 
@@ -359,8 +336,11 @@ func init() {
 				class = x
 			}
 			c.unknown = c.unknown || class == ""
-			if c.str(0) == "sensor" {
+			switch c.str(0) {
+			case "sensor":
 				return c.vm.object(class, android("SensorManager"))
+			case "accessibility":
+				return c.vm.object(class, android("AccessibilityManager"))
 			}
 			return c.vm.object(class, nil)
 		},
@@ -411,37 +391,6 @@ func init() {
 			return h
 		},
 	})
-	statics["java/security/cert/CertificateFactory->getInstance("+S+")Ljava/security/cert/CertificateFactory;"] = func(c *call) any {
-		if name := strings.ToUpper(c.str(0)); name != "X.509" && name != "X509" {
-			c.unknown = true
-		}
-		return c.vm.object("java/security/cert/CertificateFactory", android("CertificateFactory"))
-	}
-	define("CertificateFactory", map[string]javaFunc{
-		"generateCertificate(Ljava/io/InputStream;)Ljava/security/cert/Certificate;": func(c *call) any {
-			o := c.obj(0)
-			if o == nil {
-				c.null = true
-				return nil
-			}
-			in, ok := o.Value.(*Buffer)
-			if !ok {
-				c.unknown = true
-				return nil
-			}
-			var cert asn1.RawValue
-			rest, err := asn1.Unmarshal(in.data[in.at:], &cert)
-			if err != nil {
-				c.vm.Throw("java/security/cert/CertificateException", err.Error())
-				return nil
-			}
-			in.at = len(in.data) - len(rest)
-			return c.vm.object("java/security/cert/X509Certificate", certificate(cert.FullBytes))
-		},
-	})
-	methods["Certificate.getEncoded()[B"] = func(c *call) any {
-		return c.vm.byteArray(bytes.Clone(c.recv.Value.(certificate)))
-	}
 	methods["AssetManager.open("+S+")Ljava/io/InputStream;"] = func(c *call) any {
 		name := c.str(0)
 		if c.threw() || c.vm.app.APKPath == "" {

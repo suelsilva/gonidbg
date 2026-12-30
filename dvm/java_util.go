@@ -1,10 +1,12 @@
 package dvm
 
 import (
+	"cmp"
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -130,7 +132,40 @@ func init() {
 		"<init>()V":  func(c *call) any { return Date(c.vm.now().UnixMilli()) },
 		"<init>(J)V": func(c *call) any { return Date(c.args.GetLongArg(0)) },
 	})
-	define("Date", map[string]javaFunc{"getTime()J": func(c *call) any { return int64(c.recv.Value.(Date)) }})
+	date := func(c *call) Date { return c.recv.Value.(Date) }
+	other := func(c *call) Date {
+		o := c.obj(0)
+		if o == nil {
+			c.null = true
+			return 0
+		}
+		d, ok := o.Value.(Date)
+		c.unknown = !ok
+		return d
+	}
+	const DT = "Ljava/util/Date;"
+	define("Date", map[string]javaFunc{
+		"getTime()J":                func(c *call) any { return int64(date(c)) },
+		"setTime(J)V":               func(c *call) any { c.recv.Value = Date(c.long(0)); return nil },
+		"before(" + DT + ")Z":       func(c *call) any { return date(c) < other(c) },
+		"after(" + DT + ")Z":        func(c *call) any { return date(c) > other(c) },
+		"compareTo(" + DT + ")I":    func(c *call) any { return int32(cmp.Compare(date(c), other(c))) },
+		"clone()Ljava/lang/Object;": func(c *call) any { return c.vm.object("java/util/Date", date(c)) },
+		"getYear()I":                func(c *call) any { return int32(date(c).in(c.vm).Year() - 1900) },
+		"getMonth()I":               func(c *call) any { return int32(date(c).in(c.vm).Month() - 1) },
+		"getDate()I":                func(c *call) any { return int32(date(c).in(c.vm).Day()) },
+		"getDay()I":                 func(c *call) any { return int32(date(c).in(c.vm).Weekday()) },
+		"getHours()I":               func(c *call) any { return int32(date(c).in(c.vm).Hour()) },
+		"getMinutes()I":             func(c *call) any { return int32(date(c).in(c.vm).Minute()) },
+		"getSeconds()I":             func(c *call) any { return int32(date(c).in(c.vm).Second()) },
+		"getTimezoneOffset()I": func(c *call) any {
+			_, off := date(c).in(c.vm).Zone()
+			return int32(-off / 60)
+		},
+		"toGMTString()" + S: func(c *call) any {
+			return c.vm.str(time.UnixMilli(int64(date(c))).UTC().Format("2 Jan 2006 15:04:05") + " GMT")
+		},
+	})
 
 	defineStatic("java/util/Locale", map[string]javaFunc{
 		"getDefault()Ljava/util/Locale;": func(c *call) any { return c.vm.object("java/util/Locale", c.vm.locale()) },
@@ -168,26 +203,6 @@ func init() {
 		"decode(" + S + "I)[B":    func(c *call) any { return c.decodeBase64(c.str(0), c.int(1)) },
 		"decode([BI)[B":           func(c *call) any { return c.decodeBase64(string(c.bytes(0)), c.int(1)) },
 	})
-	enc := func(flags int) javaFunc {
-		return func(c *call) any { return c.vm.object("java/util/Base64$Encoder", base64Codec(flags)) }
-	}
-	dec := func(flags int) javaFunc {
-		return func(c *call) any { return c.vm.object("java/util/Base64$Decoder", base64Codec(flags)) }
-	}
-	defineStatic("java/util/Base64", map[string]javaFunc{
-		"getEncoder()Ljava/util/Base64$Encoder;":    enc(b64NoWrap),
-		"getUrlEncoder()Ljava/util/Base64$Encoder;": enc(b64NoWrap | b64URL),
-		"getDecoder()Ljava/util/Base64$Decoder;":    dec(0),
-		"getUrlDecoder()Ljava/util/Base64$Decoder;": dec(b64URL),
-	})
-	codec := func(c *call) int { return int(c.recv.Value.(base64Codec)) }
-	define("Base64", map[string]javaFunc{
-		"encodeToString([B)" + S: func(c *call) any { return c.vm.str(encodeBase64(c.bytes(0), codec(c))) },
-		"encode([B)[B":           func(c *call) any { return c.vm.byteArray([]byte(encodeBase64(c.bytes(0), codec(c)))) },
-		"decode(" + S + ")[B":    func(c *call) any { return c.decodeBase64(c.str(0), codec(c)) },
-		"decode([B)[B":           func(c *call) any { return c.decodeBase64(string(c.bytes(0)), codec(c)) },
-	})
-
 	defineStatic("java/util/zip/CRC32", map[string]javaFunc{"<init>()V": func(*call) any { return &Checksum{} }})
 	define("CRC32", map[string]javaFunc{
 		"getValue()J": func(c *call) any { return int64(c.recv.Value.(*Checksum).v) },
@@ -218,7 +233,27 @@ func mapASCII(s string, f func(rune) rune) string {
 // Date is the payload of a java.util.Date: milliseconds since 1970.
 type Date int64
 
-func (Date) javaKind() string { return "Date" }
+func (Date) javaKind() string       { return "Date" }
+func (d Date) in(vm *VM) time.Time  { return time.UnixMilli(int64(d)).In(vm.zone()) }
+func (d Date) javaHash(*VM) int32   { return int32(d) ^ int32(int64(d)>>32) }
+func (d Date) javaEqual(o any) bool { return d == o }
+func (d Date) javaText(vm *VM) string {
+	t := d.in(vm)
+	return t.Format("Mon Jan 02 15:04:05 ") + zoneName(t) + " " + strconv.Itoa(t.Year())
+}
+
+// zoneName is the short name of a time zone: that of its hours if it has none.
+func zoneName(t time.Time) string {
+	name, off := t.Zone()
+	if name == "" || name[0] == '+' || name[0] == '-' {
+		sign := '+'
+		if off < 0 {
+			sign, off = '-', -off
+		}
+		return fmt.Sprintf("GMT%c%02d:%02d", sign, off/3600, off/60%60)
+	}
+	return name
+}
 
 // NewDate makes a java.util.Date.
 func NewDate(vm *VM, t time.Time) *Object { return vm.object("java/util/Date", Date(t.UnixMilli())) }
@@ -249,10 +284,6 @@ type Checksum struct{ v uint32 }
 
 func (*Checksum) javaKind() string       { return "CRC32" }
 func (s *Checksum) cloneWith(cloner) any { c := *s; return &c }
-
-type base64Codec int
-
-func (base64Codec) javaKind() string { return "Base64" }
 
 // android.util.Base64 flags.
 const (
