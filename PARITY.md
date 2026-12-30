@@ -34,7 +34,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Properties | done | From the property area, as in unidbg, minus the serial number. `Config.Device` changes the whole device: properties, kernel, processor and memory |
 | Hooks, tracing, debugger | done | In Go, instead of HookZz, Dobby, Whale and xHook |
 | gdb and IDA servers | done | `Emulator.ServeGDB`, `-gdb` in the command: the remote protocol of gdb, which lldb and IDA ("Remote GDB debugger") speak too. Breakpoints, steps, watchpoints, threads, registers, memory, faults, the list of libraries and their files, and functions called from the debugger. Tried with LLDB 20 in both ABIs; not with gdb or IDA themselves. IDA's own `android_server` is not here |
-| Stack unwinder | no | |
+| Stack unwinder | done | `Emulator.Backtrace`, and `bt` in the debugger: by `.eh_frame` and `.ARM.exidx`, through signal handlers, and by what a function saves where it has no table. Compared with the calls that really happen, one by one: 34000 stacks in both ABIs |
 | 32-bit libraries (`armeabi-v7a`) | done | `interp` engine, ARMv7 to ARMv8.6. See [ARM32.md](ARM32.md) |
 | Other Android versions | part | 14 (API level 34) runs everything that 6 does: see [ANDROID14.md](ANDROID14.md). unidbg bundles 19, 23 and 36 |
 | iOS | no | |
@@ -113,7 +113,7 @@ later comes in here.
 ### Tools
 
 14. Done: a server for gdb, lldb and IDA.
-15. The unwinder by `.eh_frame` and `.ARM.exidx`.
+15. Done: the unwinder by `.eh_frame` and `.ARM.exidx`.
 16. An MCP server for the debugger, KernelTrace files, and writing a library to a file after
     it has decrypted itself.
 17. Frida's gadget, which takes 1 and 9.

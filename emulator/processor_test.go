@@ -116,7 +116,7 @@ func TestProcessorOfToday(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = e.be.RegWrite(emu.RegLR, signed), e.be.RegWrite(emu.RegFP, 0)
-	if got := (&Debugger{e: e}).frames(code); len(got) != 1 || got[0] != back {
+	if got := (&Debugger{e: e}).frames(); len(got) != 1 || got[0] != back {
 		t.Errorf("from a signed LR: %#x, want %#x", got, back)
 	}
 	// What a resolver of an IFUNC gets: both words of the features.

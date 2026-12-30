@@ -11,8 +11,8 @@ import (
 	"strings"
 
 	"github.com/sisi0318/gonidbg/internal/arm32"
-	"github.com/sisi0318/gonidbg/internal/arm64"
 	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/sisi0318/gonidbg/internal/unwind"
 )
 
 // Debugger is an interactive gdb/lldb-style console debugger for guest code, of
@@ -141,7 +141,7 @@ func (d *Debugger) repl(pc uint64) {
 			}
 			return
 		case "fin", "finish":
-			if back := d.frames(pc); len(back) == 0 {
+			if back := d.frames(); len(back) == 0 {
 				fmt.Fprintln(d.Out, "at top-level frame, or in a function without a frame record; continuing")
 			} else {
 				d.tempBPs[d.e.abi.plain(back[0])] = true
@@ -464,60 +464,26 @@ func (d *Debugger) printDisasm(curPC uint64, f []string) {
 	}
 }
 
-// frames walks the frame records: where the function at pc returns to, and those that
-// called it. LR goes first while it has not been used for another call. Nothing obliges
-// a function to keep a record, so some may be missing.
-func (d *Debugger) frames(pc uint64) (returns []uint64) {
-	e := d.e
-	// A return address is signed from the start of a function to its end, if the
-	// processor has signatures.
-	unsigned := func(p uint64) uint64 {
-		if e.abi.ptr == 8 {
-			return arm64.StripPAC(p)
+// frames says where the running function returns to, and those that called it. The Thumb
+// bit is there.
+func (d *Debugger) frames() (returns []uint64) {
+	first := true
+	d.e.unwindStack(func(s *unwind.State, _ bool) {
+		at := s.R[unwind.PC]
+		if s.Thumb {
+			at |= 1
 		}
-		return p
-	}
-	lr, _ := e.be.RegRead(emu.RegLR)
-	lr = unsigned(lr)
-	fpReg := emu.RegFP
-	if e.abi.ptr == 4 {
-		fpReg = framePointer32(e.codeState().Thumb)
-	}
-	fp, _ := e.be.RegRead(fpReg)
-	if m := e.ModuleAt(pc); m != nil && e.ModuleAt(lr) == m {
-		here, _ := m.Img.SymAt(pc - m.Base)
-		back, _ := m.Img.SymAt(e.abi.plain(lr) - m.Base)
-		if here == back && pc-m.Base != here.Offset { // from a call it made itself
-			lr = 0
+		if !first && d.e.ModuleAt(at) != nil {
+			returns = append(returns, at)
 		}
-	}
-	if lr == sentinel {
-		return nil
-	}
-	if e.ModuleAt(lr) != nil {
-		returns = append(returns, lr)
-	}
-	for depth := 0; depth < 30 && fp != 0 && fp&(e.abi.ptr-1) == 0; depth++ {
-		next, err1 := e.ReadPointer(fp)
-		ret, err2 := e.ReadPointer(fp + e.abi.ptr)
-		ret = unsigned(ret)
-		if err1 != nil || err2 != nil || e.ModuleAt(ret) == nil {
-			break
-		}
-		if depth != 0 || ret != lr {
-			returns = append(returns, ret)
-		}
-		if next <= fp {
-			break
-		}
-		fp = next
-	}
+		first = false
+	})
 	return returns
 }
 
 func (d *Debugger) printBacktrace(curPC uint64) {
 	fmt.Fprintf(d.Out, "#0  0x%08x  %s\n", curPC, d.e.NearestSym(curPC))
-	for i, ret := range d.frames(curPC) {
+	for i, ret := range d.frames() {
 		site := d.callSite(ret)
 		fmt.Fprintf(d.Out, "#%-2d 0x%08x  %s\n", i+1, site, d.e.NearestSym(site))
 	}

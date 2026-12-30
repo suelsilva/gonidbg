@@ -86,6 +86,9 @@ type Image struct {
 	// PT_ARM_EXIDX: the index of the exception tables, image-relative. 32 bits only.
 	ExidxAddr, ExidxSize uint64
 
+	// PT_GNU_EH_FRAME: the table that finds the entries of .eh_frame, image-relative.
+	EhFrameHdrAddr uint64
+
 	// PT_GNU_RELRO: what is only written while linking, image-relative.
 	RelroAddr, RelroEnd uint64
 
@@ -167,6 +170,9 @@ func ParseBytes(path string, raw []byte) (*Image, error) {
 		}
 		if p.Type == ptGNUProperty && f.Machine == elf.EM_AARCH64 {
 			img.GuardedCode = guardedCode(p)
+		}
+		if p.Type == elf.PT_GNU_EH_FRAME {
+			img.EhFrameHdrAddr = p.Vaddr
 		}
 		if p.Type == elf.PT_GNU_RELRO {
 			img.RelroAddr, img.RelroEnd = p.Vaddr, p.Vaddr+p.Memsz
