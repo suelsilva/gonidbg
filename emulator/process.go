@@ -126,7 +126,11 @@ func (e *Emulator) copySpace() *space {
 
 // clone services clone, fork and vfork.
 func (e *Emulator) clone(b emu.Backend, flags, stack, parentTID, tls, childTID uint64) {
-	fail := func(errno uint64) { _ = b.RegWrite(emu.RegX0, -errno) }
+	args := [6]uint64{flags, stack, parentTID, tls, childTID}
+	fail := func(errno uint64) {
+		e.kctx.LogCall(kernel.SYS_clone, args, -int64(errno))
+		_ = b.RegWrite(emu.RegX0, -errno)
+	}
 	flags &= 0xffffffff
 	if e.spaces() == nil {
 		fail(kernel.ENOSYS)
@@ -190,6 +194,7 @@ func (e *Emulator) clone(b emu.Backend, flags, stack, parentTID, tls, childTID u
 		e.enter(from)
 	}
 	e.logf("[process] %d makes %d (flags 0x%x)", e.kctx.Pid, tid, flags)
+	e.kctx.LogCall(kernel.SYS_clone, args, int64(tid))
 	_ = b.RegWrite(emu.RegX0, uint64(tid))
 	if flags&kernel.CloneVfork != 0 && e.canSuspend() {
 		e.slice.yield, e.slice.vfork = yieldVfork, f.proc // unless its tracer has it stop as well

@@ -816,6 +816,24 @@ var Names = map[uint64]string{
 	SYS_getrandom: "getrandom", SYS_statx: "statx",
 }
 
+func (c *Context) logCall(num uint64, args string, ret int64) {
+	if c.Strace == nil {
+		return
+	}
+	who := ""
+	if c.IsChild() {
+		who = fmt.Sprintf("[pid %d] ", c.Pid)
+	}
+	fmt.Fprintf(c.Strace, "[strace] %s%s(%s) = %s\n", who, Name(num), args, formatStraceRet(num, ret))
+}
+
+// LogCall writes to Strace a call that somebody else serviced.
+func (c *Context) LogCall(num uint64, args [6]uint64, ret int64) {
+	if c.Strace != nil {
+		c.logCall(num, c.formatStraceArgs(num, args), ret)
+	}
+}
+
 // Dispatch runs the handler of a system call, as Call gives it, and writes the
 // result to x0.
 func (c *Context) Dispatch(num uint64, args [6]uint64) {
@@ -850,13 +868,7 @@ func (c *Context) Dispatch(num uint64, args [6]uint64) {
 		c.came = arrival{}
 		c.lose(lost)
 	}
-	if c.Strace != nil {
-		who := ""
-		if c.IsChild() {
-			who = fmt.Sprintf("[pid %d] ", c.Pid)
-		}
-		fmt.Fprintf(c.Strace, "[strace] %s%s(%s) = %s\n", who, Name(num), straceArgs, formatStraceRet(num, ret))
-	}
+	c.logCall(num, straceArgs, ret)
 	_ = c.B.RegWrite(emu.RegX0, uint64(ret))
 }
 

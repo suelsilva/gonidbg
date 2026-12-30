@@ -1113,7 +1113,9 @@ func (e *Emulator) handleSchedSyscall(b emu.Backend, num uint64, args [6]uint64)
 		if e.spaces() == nil {
 			return false
 		}
-		_ = b.RegWrite(emu.RegX0, e.ptrace(b, args[0], args[1], args[2], args[3]))
+		ret := e.ptrace(b, args[0], args[1], args[2], args[3])
+		e.kctx.LogCall(num, args, int64(ret))
+		_ = b.RegWrite(emu.RegX0, ret)
 	case kernel.SYS_clone:
 		e.clone(b, args[0], args[1], args[2], args[3], args[4])
 	case sysNRschedYield:

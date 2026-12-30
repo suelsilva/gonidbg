@@ -1,6 +1,9 @@
 package emulator
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 var tracingLibs = []string{"tracing.so", "tracing-arm32.so"}
 
@@ -79,6 +82,33 @@ func TestTracingWhileAway(t *testing.T) {
 		}
 		if got := callText(t, e, "late_seen"); got != "0 19 1234 1 0 tracer 1" {
 			t.Errorf("%s: %s", lib, got)
+		}
+	}
+}
+
+// Those that the emulator services by itself, and not the kernel package, are in Strace too:
+// they are what a library that looks for a debugger does.
+func TestStraceOfProcesses(t *testing.T) {
+	for _, lib := range []string{"processes.so", "processes-arm32.so"} {
+		var out strings.Builder
+		e := bootNDK(t, lib, func(c *Config) { c.Strace = &out })
+		number := uint64(117)
+		if e.abi.ptr == 4 {
+			number = 26
+		}
+		if ret, err := e.CallSymbol("syscall", number, 0, 0, 0, 0); err != nil || ret != 0 {
+			t.Fatalf("%s: %#x, %v", lib, ret, err)
+		}
+		if _, err := e.CallSymbol("syscall", number, 0, 0, 0, 0); err != nil { // it is traced already
+			t.Fatal(err)
+		}
+		if _, err := e.CallSymbol("watch"); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"[strace] ptrace(0x0, 0x0, 0x0) = 0\n", "[strace] ptrace(0x0, 0x0, 0x0) = -1 (-EPERM)", "[strace] clone(0x"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s: no %q in\n%s", lib, want, out.String()[max(0, out.Len()-900):])
+			}
 		}
 	}
 }
