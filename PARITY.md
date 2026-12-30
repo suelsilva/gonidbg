@@ -13,7 +13,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | C++ exceptions | done | |
 | Newer libc functions | done | `libcompat.so`, loaded when a library imports from it, and compared with Android 14's libc |
 | JNI | done | Every function of `JNINativeInterface`; missing classes and members follow the DEX |
-| Java library without a handler | part | A quarter of its methods, the usual ones: see [What is missing](#what-is-missing). `java.lang`, collections in Java's order, digests, AES/DES, Base64, streams, `Context`, `PackageManager` |
+| Java library without a handler | part | Nine tenths of its methods: see [What is missing](#what-is-missing). `java.lang`, collections in Java's order, digests, AES/DES, Base64, streams, `Context`, `PackageManager` |
 | Unanswered Java calls | done | `StrictJNI` stops as unidbg does; `JNIUnanswered` lists them |
 | RSA, `Signature`, keys | done | PKCS #1, OAEP, no padding; signatures of RSA (PKCS #1, PSS) and ECDSA on NIST's curves; `KeyFactory`, `KeyPairGenerator`, `BigInteger`, `SecureRandom`, the key of a certificate |
 | Other `Cipher`s, DSA, `KeyAgreement`, keys in hardware | no | Left to the handler |
@@ -82,11 +82,14 @@ later comes in here.
 ### What a library may notice
 
 1. Done: `ptrace`.
-2. The Java library. unidbg hands these classes to the JVM that runs it, so it has all of
-   their methods. Here, of the 3971 that Android 14 has in them, 1039 are answered (26%).
-   Of `Math`, `StrictMath`, `Objects` and others, none. Also about 30 methods of Android's
-   own classes: preferences, the text and colours of the resources, an application's files.
-   The other `Cipher`s, DSA, `KeyAgreement` and PBE are part of this.
+2. The rest of the Java library. unidbg hands these classes to the JVM that runs it, so it
+   has all of their methods. Here, of the 3971 that Android 14 has in them, about nine
+   tenths are answered, and compared call by call with a JVM (`dvm/testdata/record.sh`);
+   220 of the others take lambdas or streams, which native code does not make. Still
+   missing: `X509Certificate`, DSA, KeyAgreement, AlgorithmParameters, providers as
+   objects, loading and storing Properties, the MIME Base64, other charsets than UTF and
+   Latin-1, and some 26 methods of Android's own classes (SharedPreferences, `Process`,
+   `Binder`, `ServiceManager`).
 3. Descriptors sent through a Unix socket (`SCM_RIGHTS`), and who sent them.
 4. Locks on files between processes (`fcntl`, `F_OFD_*`, `flock`). All are granted.
 5. Filters of system calls (`seccomp`), which a program may set up for itself.

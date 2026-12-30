@@ -68,6 +68,9 @@ func (d *Digest) sum() []byte {
 type Key struct {
 	alg  string
 	data []byte
+
+	pbe      bool // made of a password
+	password string
 }
 
 func (*Key) javaKind() string { return "Key" }
@@ -75,7 +78,8 @@ func (*Key) javaKind() string { return "Key" }
 // IV is the payload of an IvParameterSpec or GCMParameterSpec.
 type IV struct {
 	data    []byte
-	tagBits int // GCM
+	tagBits int    // GCM
+	counter uint32 // ChaCha20
 }
 
 func (*IV) javaKind() string { return "IV" }
@@ -93,6 +97,11 @@ type Cipher struct {
 	modern bool // of a version whose exceptions are those of java_conscrypt.go
 	spent  bool // in those, GCM encrypts once with a key and an IV
 	rsa    *rsaCipher
+
+	chain   chain  // between two updates
+	given   int    // of GCM, what update gave out already
+	counter uint32 // of ChaCha20
+	pbe     *pbeScheme
 }
 
 // rsaCipher is what a Cipher of RSA has instead. PKCS #1 and no padding are of
@@ -194,7 +203,7 @@ func (r *rsaCipher) finish(in []byte, encrypt bool, random func([]byte)) (out []
 func (*Cipher) javaKind() string { return "Cipher" }
 func (x *Cipher) cloneWith(cloner) any {
 	c := *x
-	c.data, c.aad = bytes.Clone(x.data), bytes.Clone(x.aad)
+	c.data, c.aad, c.chain = bytes.Clone(x.data), bytes.Clone(x.aad), x.chain.clone()
 	return &c
 }
 
@@ -203,7 +212,20 @@ func (x *Cipher) block() (cipher.Block, error) {
 	case "DES":
 		return des.NewCipher(x.key)
 	case "DESEDE":
+		if len(x.key) == 16 && !x.modern {
+			return des.NewTripleDESCipher(append(bytes.Clone(x.key), x.key[:8]...))
+		}
 		return des.NewTripleDESCipher(x.key)
+	case "BLOWFISH":
+		if len(x.key) == 0 || len(x.key) > 56 {
+			return nil, fmt.Errorf("Invalid key size %d", len(x.key))
+		}
+		return newBlowfish(x.key), nil
+	case "RC2":
+		if len(x.key) == 0 || len(x.key) > 128 {
+			return nil, fmt.Errorf("Invalid key size %d", len(x.key))
+		}
+		return newRC2(x.key, 8*len(x.key)), nil
 	}
 	return aes.NewCipher(x.key)
 }
@@ -235,7 +257,25 @@ func (x *Cipher) finish(random func([]byte)) (out []byte, class string, err erro
 	if x.rsa != nil {
 		return x.rsa.finish(in, x.encrypt, random)
 	}
-	defer func() { x.aad = nil }()
+	defer func() { x.aad, x.chain, x.given = nil, chain{}, 0 }()
+	switch x.mode {
+	case "STREAM":
+		return x.run(in), "", nil
+	case "POLY1305":
+		if x.encrypt {
+			x.spent = true
+			out = chacha(x.key, x.iv, 1, in)
+			return append(out, chachaTag(x.key, x.iv, x.aad, out)...), "", nil
+		}
+		n := len(in) - 16
+		if n < 0 {
+			return nil, exTag, errShort
+		}
+		if subtle.ConstantTimeCompare(chachaTag(x.key, x.iv, x.aad, in[:n]), in[n:]) == 0 {
+			return nil, exTag, errPadding
+		}
+		return chacha(x.key, x.iv, 1, in[:n]), "", nil
+	}
 	b, err := x.block()
 	if err != nil {
 		return nil, "java/security/InvalidKeyException", err
@@ -252,7 +292,7 @@ func (x *Cipher) finish(random func([]byte)) (out []byte, class string, err erro
 		if x.encrypt {
 			x.spent = true
 			out = g.Seal(nil, x.iv, in, x.aad)
-			return out[:len(in)+tag], "", nil
+			return out[x.given : len(in)+tag], "", nil
 		}
 		n := len(in) - tag
 		if n < 0 {
@@ -262,51 +302,89 @@ func (x *Cipher) finish(random func([]byte)) (out []byte, class string, err erro
 		if whole := g.Seal(nil, x.iv, out, x.aad); subtle.ConstantTimeCompare(whole[n:n+tag], in[n:]) == 0 {
 			return nil, exTag, errPadding
 		}
-		return out, "", nil
+		return out[min(x.given, n):], "", nil
 	}
 	size := b.BlockSize()
-	if x.modern && len(in) == 0 && !x.encrypt {
+	if x.mode == "WRAP" {
+		if x.encrypt {
+			if len(in)%8 != 0 || len(in) < 8 {
+				return nil, exBlockSize, errors.New("data not block size aligned")
+			}
+			return wrapKey(b, in), "", nil
+		}
+		if len(in)%8 != 0 || len(in) < 16 {
+			return nil, exBlockSize, errors.New("data not block size aligned")
+		}
+		out, ok := unwrapKey(b, in)
+		if !ok {
+			return nil, exPadding, errors.New("checksum failed")
+		}
+		return out, "", nil
+	}
+	if x.modern && len(in) == 0 && !x.encrypt && !x.streams() {
 		if x.symmetricBC() {
 			return nil, exBlockSize, errPadding
 		}
 		return []byte{}, "", nil
 	}
-	if x.mode == "CTR" {
-		out = make([]byte, len(in))
-		cipher.NewCTR(b, x.iv).XORKeyStream(out, in)
-		return out, "", nil
+	if x.streams() {
+		return x.run(in), "", nil
 	}
 	padded := x.pad != "NOPADDING"
 	if x.encrypt && padded {
-		n := size - len(in)%size
-		in = append(bytes.Clone(in), bytes.Repeat([]byte{byte(n)}, n)...)
+		in = x.padBlock(in, size, random)
 	}
 	if len(in)%size != 0 {
 		return nil, "javax/crypto/IllegalBlockSizeException", fmt.Errorf("data not multiple of block length")
 	}
-	out = make([]byte, len(in))
-	switch {
-	case x.mode == "ECB":
-		for i := 0; i < len(in); i += size {
-			if x.encrypt {
-				b.Encrypt(out[i:], in[i:])
-			} else {
-				b.Decrypt(out[i:], in[i:])
-			}
-		}
-	case x.encrypt:
-		cipher.NewCBCEncrypter(b, x.iv).CryptBlocks(out, in)
-	default:
-		cipher.NewCBCDecrypter(b, x.iv).CryptBlocks(out, in)
-	}
+	out = x.run(in)
 	if !x.encrypt && padded && len(out) > 0 {
-		n := int(out[len(out)-1])
-		if n == 0 || n > size || !bytes.Equal(out[len(out)-n:], bytes.Repeat([]byte{byte(n)}, n)) {
+		n, ok := x.padLength(out, size)
+		if !ok {
 			return nil, "javax/crypto/BadPaddingException", fmt.Errorf("pad block corrupted")
 		}
 		out = out[:len(out)-n]
 	}
 	return out, "", nil
+}
+
+// padBlock fills the last block, as the padding says.
+func (x *Cipher) padBlock(in []byte, size int, random func([]byte)) []byte {
+	n := size - len(in)%size
+	pad := bytes.Repeat([]byte{byte(n)}, n)
+	switch x.pad {
+	case "ZEROBYTEPADDING":
+		if n == size {
+			return in
+		}
+		clear(pad)
+	case "ISO7816-4PADDING", "ISO9797-1PADDING":
+		clear(pad)
+		pad[0] = 0x80
+	case "X923PADDING", "X9.23PADDING":
+		clear(pad[:n-1])
+	case "ISO10126PADDING", "ISO10126-2PADDING":
+		if random != nil {
+			random(pad[:n-1])
+		}
+	}
+	return append(bytes.Clone(in), pad...)
+}
+
+func (x *Cipher) padLength(out []byte, size int) (int, bool) {
+	last := out[len(out)-size:]
+	switch x.pad {
+	case "ZEROBYTEPADDING":
+		return size - len(bytes.TrimRight(last, "\x00")), true
+	case "ISO7816-4PADDING", "ISO9797-1PADDING":
+		n := len(bytes.TrimRight(last, "\x00"))
+		return size - n + 1, n > 0 && last[n-1] == 0x80
+	case "X923PADDING", "X9.23PADDING", "ISO10126PADDING", "ISO10126-2PADDING":
+		n := int(last[size-1])
+		return n, n > 0 && n <= size
+	}
+	n := int(last[size-1])
+	return n, n > 0 && n <= size && bytes.Equal(last[size-n:], bytes.Repeat([]byte{byte(n)}, n))
 }
 
 func init() {
@@ -432,22 +510,32 @@ func init() {
 			c.unknown = true
 			return nil
 		}
+		if x := otherCipher(name, p); x != nil {
+			x.modern = c.vm.modern()
+			return c.vm.object("javax/crypto/Cipher", x)
+		}
 		if len(p) == 1 {
 			p = append(p, "ECB", "PKCS5PADDING")
 		}
 		x := &Cipher{name: name, alg: p[0], tagBits: 128, modern: c.vm.modern()}
+		if x.alg == "TRIPLEDES" || x.alg == "TDEA" {
+			x.alg = "DESEDE"
+		}
 		if len(p) == 3 {
 			x.mode, x.pad = p[1], p[2]
 		}
-		known := x.alg == "AES" || x.alg == "DES" || x.alg == "DESEDE"
+		known := x.alg == "AES" || x.alg == "DES" || x.alg == "DESEDE" || x.alg == "BLOWFISH" || x.alg == "RC2"
 		switch x.mode {
-		case "ECB", "CBC", "CTR":
+		case "CFB128", "CFB64", "OFB128", "OFB64":
+			known = known && strings.HasSuffix(x.mode, "128") == (x.alg == "AES")
+			x.mode = x.mode[:3]
+		case "ECB", "CBC", "CTR", "CFB", "CFB8", "OFB":
 		case "GCM":
 			known = known && x.alg == "AES"
 		default:
 			known = false
 		}
-		if !known || x.pad != "NOPADDING" && x.pad != "PKCS5PADDING" && x.pad != "PKCS7PADDING" {
+		if !known || !paddings[x.pad] {
 			c.unknown = true // the handler's
 			return nil
 		}
@@ -463,6 +551,76 @@ func init() {
 			return nil
 		}
 		return getCipher(c, provider)
+	}
+	// startOther is init for what is neither RSA nor a mode of blocks with an IV.
+	startOther := func(c *call, x *Cipher, spec *Object) any {
+		k := key(c, 1)
+		if c.threw() {
+			return nil
+		}
+		x.encrypt, x.inited, x.key, x.data, x.aad, x.spent = x.opmode == 1 || x.opmode == 3, true, k.data, nil, nil, false
+		if x.pbe != nil {
+			if spec == nil {
+				c.vm.Throw(exKey, "PBE requires PBE parameters to be set.")
+				return nil
+			}
+			p, ok := spec.Value.(*pbeSpec)
+			if !ok {
+				c.vm.Throw(exParameter, "unknown parameter type.")
+				return nil
+			}
+			var iv []byte
+			if p.iv != nil {
+				iv = p.iv.Value.(*IV).data
+			} else if x.pbe.hmac {
+				if c.vm.host.Random == nil {
+					c.unknown = true
+					return nil
+				}
+				iv = make([]byte, 16)
+				c.vm.host.Random(iv)
+			}
+			password := k.password
+			if !k.pbe {
+				password, _ = decodeCharset("ISO-8859-1", k.data, true)
+			}
+			x.pbeStart(password, p.salt, p.count, iv)
+			return nil
+		}
+		switch x.alg {
+		case "ARC4":
+			if n := len(x.key); n < 5 || n > 256 {
+				c.vm.Throw(exKey, fmt.Sprintf("Invalid key size: %d", n))
+			}
+			return nil
+		case "CHACHA20":
+			if len(x.key) != 32 {
+				c.vm.Throw(exKey, fmt.Sprintf("Unsupported key size: %d bytes (must be 32)", len(x.key)))
+				return nil
+			}
+			x.iv, x.counter = nil, 0
+			if spec != nil {
+				iv, ok := spec.Value.(*IV)
+				if c.unknown = !ok; !ok {
+					return nil
+				}
+				x.iv, x.counter = iv.data, iv.counter
+			} else if c.vm.host.Random == nil {
+				c.unknown = true
+				return nil
+			} else if x.encrypt {
+				x.iv = make([]byte, 12)
+				c.vm.host.Random(x.iv)
+			}
+			if len(x.iv) != 12 {
+				c.vm.Throw(exParameter, fmt.Sprintf("Expected IV length of 12 but was %d", len(x.iv)))
+			}
+			return nil
+		}
+		if _, err := x.block(); err != nil { // wrapping
+			c.vm.Throw(exKey, err.Error())
+		}
+		return nil
 	}
 	startRSA := func(c *call, x *Cipher, key *RSAKey, withSpec bool) any {
 		spec := x.rsa.paddingSpec
@@ -495,7 +653,14 @@ func init() {
 	}
 	start := func(c *call, withIV bool) any {
 		x := c.recv.Value.(*Cipher)
-		x.opmode = c.int(0)
+		x.opmode, x.chain, x.given = c.int(0), chain{}, 0
+		if x.pbe != nil || x.mode == "STREAM" || x.mode == "WRAP" || x.mode == "POLY1305" {
+			var spec *Object
+			if withIV {
+				spec = c.obj(2)
+			}
+			return startOther(c, x, spec)
+		}
 		if x.rsa != nil {
 			o := c.obj(1)
 			if o == nil {
@@ -607,36 +772,129 @@ func init() {
 		}
 		return !c.threw()
 	}
-	onlyRSA := func(fn func(c *call, x *Cipher) any) javaFunc {
-		return func(c *call) any {
-			x := c.recv.Value.(*Cipher)
-			if c.unknown = x.rsa == nil && (x.inited || !x.modern); c.unknown {
-				return nil
-			}
-			if !x.inited {
-				c.vm.Throw("java/lang/IllegalStateException", "Cipher not initialized")
-			}
-			if c.threw() {
-				return nil
-			}
-			return fn(c, x)
+	update := func(c *call, b []byte) (out []byte, ok bool) {
+		x := c.recv.Value.(*Cipher)
+		if c.threw() {
+			return nil, false
 		}
+		if !x.inited || x.opmode > 2 {
+			why := "Cipher not initialized"
+			if x.inited {
+				why = "Cipher not initialized for encryption/decryption"
+			}
+			c.vm.Throw("java/lang/IllegalStateException", why)
+			return nil, false
+		}
+		if x.reused(c) {
+			return nil, false
+		}
+		if x.rsa == nil {
+			out = x.update(b)
+			if len(out) == 0 {
+				if out = nil; x.openSSL() {
+					out = []byte{}
+				}
+			}
+			return out, true
+		}
+		if x.data = append(x.data, b...); !x.rsa.bc {
+			return []byte{}, true
+		}
+		if len(x.data) > x.rsa.room(x.encrypt) {
+			c.vm.Throw("java/lang/ArrayIndexOutOfBoundsException", "too much data for RSA block")
+		}
+		return nil, true
 	}
-	update := func(region func(c *call) []byte) javaFunc {
-		return onlyRSA(func(c *call, x *Cipher) any {
-			b := region(c)
-			if c.threw() {
-				return nil
-			}
-			if x.data = append(x.data, b...); !x.rsa.bc {
-				return c.vm.byteArray(nil)
-			}
-			if len(x.data) > x.rsa.room(x.encrypt) {
-				c.vm.Throw("java/lang/ArrayIndexOutOfBoundsException", "too much data for RSA block")
+	updated := func(region func(c *call) []byte) javaFunc {
+		return func(c *call) any {
+			if out, _ := update(c, region(c)); out != nil {
+				return c.vm.byteArray(out)
 			}
 			return nil
-		})
+		}
 	}
+	// into puts what came out in an array or a buffer of the caller.
+	into := func(c *call, out []byte, to []byte, at int) any {
+		if c.threw() {
+			return nil
+		}
+		if at < 0 || at+len(out) > len(to) {
+			c.vm.Throw("javax/crypto/ShortBufferException", fmt.Sprintf("output buffer too small during write: %d < %d", len(to)-at, len(out)))
+			return nil
+		}
+		copy(to[at:], out)
+		return int32(len(out))
+	}
+	finals := func(c *call, b []byte) []byte {
+		o, _ := final(c, b).(*Object)
+		if o == nil || c.threw() {
+			return nil
+		}
+		return o.Value.([]byte)
+	}
+	buffers := func(done bool) javaFunc {
+		return func(c *call) any {
+			from, to := c.nio(0), c.nio(1)
+			if c.threw() {
+				return nil
+			}
+			if from == to {
+				c.vm.Throw(exIllegal, "Input and output buffers must not be the same object, consider using buffer.duplicate()")
+				return nil
+			}
+			if to.readOnly {
+				c.vm.Throw(exReadOnly, "")
+				return nil
+			}
+			in := c.takeBuffer(0)
+			var out []byte
+			if done {
+				out = finals(c, in)
+			} else {
+				out, _ = update(c, in)
+			}
+			if c.threw() {
+				return nil
+			}
+			if len(out) > to.limit-to.pos {
+				c.vm.Throw("javax/crypto/ShortBufferException", "output buffer too small")
+				return nil
+			}
+			to.setRaw(c.vm, to.pos, out)
+			to.pos += len(out)
+			return int32(len(out))
+		}
+	}
+	at := func(c *call, i int) int {
+		if c.args.Len() > i {
+			return c.int(i)
+		}
+		return 0
+	}
+	doFinalInto := func(c *call) any { in, to := c.region(0), c.bytes(3); return into(c, finals(c, in), to, at(c, 4)) }
+	updateInto := func(c *call) any {
+		in, to := c.region(0), c.bytes(3)
+		out, _ := update(c, in)
+		return into(c, out, to, at(c, 4))
+	}
+	aad := func(c *call, b []byte) any {
+		if x := c.recv.Value.(*Cipher); !c.threw() && !x.reused(c) {
+			x.aad = append(x.aad, b...)
+		}
+		return nil
+	}
+	const PB = "Ljava/nio/ByteBuffer;"
+	define("Cipher", map[string]javaFunc{
+		"update([BII[B)I":           updateInto,
+		"update([BII[BI)I":          updateInto,
+		"doFinal([BII[B)I":          doFinalInto,
+		"doFinal([BII[BI)I":         doFinalInto,
+		"doFinal([BI)I":             func(c *call) any { to := c.bytes(0); return into(c, finals(c, nil), to, c.int(1)) },
+		"update(" + PB + PB + ")I":  buffers(false),
+		"doFinal(" + PB + PB + ")I": buffers(true),
+		"updateAAD([BII)V":          func(c *call) any { return aad(c, c.region(0)) },
+		"updateAAD(" + PB + ")V":    func(c *call) any { return aad(c, c.takeBuffer(0)) },
+	})
 	define("Cipher", map[string]javaFunc{
 		"init(ILjava/security/Key;Ljava/security/SecureRandom;)V":                                            func(c *call) any { return start(c, false) },
 		"init(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;Ljava/security/SecureRandom;)V": func(c *call) any { return start(c, true) },
@@ -646,14 +904,22 @@ func init() {
 			}
 			return start(c, false)
 		},
-		"update([B)[B":   update(func(c *call) []byte { return c.bytes(0) }),
-		"update([BII)[B": update(func(c *call) []byte { return c.region(0) }),
-		"getOutputSize(I)I": onlyRSA(func(_ *call, x *Cipher) any {
-			if x.encrypt || x.rsa.pad == "" {
-				return int32(x.rsa.key.size())
+		"update([B)[B":   updated(func(c *call) []byte { return c.bytes(0) }),
+		"update([BII)[B": updated(func(c *call) []byte { return c.region(0) }),
+		"getOutputSize(I)I": func(c *call) any {
+			x := c.recv.Value.(*Cipher)
+			if !x.inited {
+				c.vm.Throw("java/lang/IllegalStateException", "Cipher not initialized")
+				return nil
 			}
-			return int32(x.rsa.room(true))
-		}),
+			if x.rsa != nil {
+				if x.encrypt || x.rsa.pad == "" {
+					return int32(x.rsa.key.size())
+				}
+				return int32(x.rsa.room(true))
+			}
+			return int32(x.outputSize(c.int(0)))
+		},
 		"wrap(Ljava/security/Key;)[B": func(c *call) any {
 			o := c.obj(0)
 			if o == nil {
@@ -721,6 +987,9 @@ func init() {
 				}
 				return int32(x.rsa.room(x.encrypt))
 			}
+			if x.mode == "STREAM" || x.mode == "POLY1305" {
+				return int32(0)
+			}
 			return int32(map[bool]int{true: 16, false: 8}[x.alg == "AES"])
 		},
 		"getAlgorithm()" + S: func(c *call) any { return c.vm.str(c.recv.Value.(*Cipher).name) },
@@ -758,11 +1027,72 @@ func init() {
 	})
 }
 
+// outputSize is getOutputSize: the most that n more bytes and the end can give.
+func (x *Cipher) outputSize(n int) int {
+	total := len(x.data) + n
+	switch {
+	case x.streams():
+		return total
+	case x.aead():
+		tag := x.tagBits / 8
+		if x.mode == "POLY1305" {
+			tag = 16
+		}
+		if x.encrypt {
+			return total + tag
+		} else if x.openSSL() {
+			return total
+		}
+		return max(total-tag, 0)
+	case x.mode == "WRAP":
+		return total + 8
+	case x.pad == "NOPADDING":
+		return total
+	}
+	b, err := x.block()
+	if err != nil {
+		return total
+	}
+	size := b.BlockSize()
+	if total%size == 0 && !x.encrypt {
+		return total
+	}
+	return total/size*size + size
+}
+
+var paddings = map[string]bool{"NOPADDING": true, "PKCS5PADDING": true, "PKCS7PADDING": true, "ISO10126PADDING": true, "ISO10126-2PADDING": true,
+	"ZEROBYTEPADDING": true, "ISO7816-4PADDING": true, "ISO9797-1PADDING": true, "X923PADDING": true, "X9.23PADDING": true}
+
+// otherCipher are those that are no mode of a block cipher.
+func otherCipher(name string, p []string) *Cipher {
+	x := &Cipher{name: name, pad: "NOPADDING", tagBits: 128}
+	if len(p) > 1 && (len(p) != 3 || p[2] != "NOPADDING") {
+		return nil
+	}
+	switch p[0] {
+	case "ARC4", "RC4", "ARCFOUR":
+		x.alg, x.mode = "ARC4", "STREAM"
+	case "CHACHA20", "CHACHA20-POLY1305":
+		if x.alg, x.mode = "CHACHA20", "STREAM"; p[0] != "CHACHA20" || len(p) > 1 && p[1] == "POLY1305" {
+			x.mode = "POLY1305"
+		}
+	case "AESWRAP", "AESWRAP_128", "AESWRAP_192", "AESWRAP_256":
+		x.alg, x.mode = "AES", "WRAP"
+	default:
+		s, ok := pbeSchemes[p[0]]
+		if !ok || s.alg == "" || len(p) > 1 {
+			return nil
+		}
+		x.alg, x.mode, x.pbe, x.pad = s.alg, s.mode, &s, "PKCS5PADDING"
+	}
+	return x
+}
+
 func newKey(c *call, b []byte, alg string) any {
 	if !c.threw() && len(b) == 0 {
 		c.vm.Throw("java/lang/IllegalArgumentException", "Empty key")
 	}
-	return &Key{alg, bytes.Clone(b)}
+	return &Key{alg: alg, data: bytes.Clone(b)}
 }
 
 // Buffer is the payload of a ByteArrayInputStream or ByteArrayOutputStream.

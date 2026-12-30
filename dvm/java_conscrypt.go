@@ -152,7 +152,13 @@ func (r *rsaCipher) ofBC(name string) bool {
 }
 
 // symmetricBC reports whether BouncyCastle does a symmetric cipher.
-func (x *Cipher) symmetricBC() bool { return !strings.Contains(x.name, "/") || x.alg == "DES" }
+func (x *Cipher) symmetricBC() bool {
+	if x.alg == "ARC4" || x.alg == "CHACHA20" {
+		return false
+	}
+	return !strings.Contains(x.name, "/") || x.alg != "AES" && !(x.alg == "DESEDE" && x.mode == "CBC") || x.mode != "ECB" && x.mode != "CBC" && x.mode != "CTR" && x.mode != "GCM" ||
+		x.pad != "NOPADDING" && x.pad != "PKCS5PADDING" && x.pad != "PKCS7PADDING"
+}
 
 // badData is the exception for an input that does not have the size of whole blocks, or
 // that does not end as it should.
@@ -243,7 +249,7 @@ func (x *Cipher) startModern(key *Object, spec *Object, random func([]byte)) *fa
 			return fail(exParameter, "Expected IV length of 12 but was %d", len(iv.data))
 		}
 		return boring("java/lang/RuntimeException", 0x1e000074, "TAG_TOO_LARGE")
-	case x.mode == "CBC" && len(iv.data) != size:
+	case x.mode != "ECB" && x.mode != "GCM" && x.mode != "CTR" && len(iv.data) != size:
 		return fail(exParameter, "expected IV length of %d but was %d", size, len(iv.data))
 	}
 	if x.iv = iv.data; x.mode == "CTR" { // with zeros up to its size
