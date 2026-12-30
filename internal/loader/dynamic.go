@@ -91,6 +91,20 @@ func (d *dynInfo) values(tag elf.DynTag) []uint64 {
 	return out
 }
 
+// all has the first value of each tag.
+func (d *dynInfo) all() map[elf.DynTag]uint64 {
+	out := map[elf.DynTag]uint64{}
+	for tag := elf.DynTag(1); tag < 48; tag++ {
+		if v := d.values(tag); len(v) > 0 {
+			out[tag] = v[0]
+		}
+	}
+	if v := d.value(elf.DT_GNU_HASH); v != 0 {
+		out[elf.DT_GNU_HASH] = v
+	}
+	return out
+}
+
 // value returns the first value for tag, or 0.
 func (d *dynInfo) value(tag elf.DynTag) uint64 {
 	if v := d.values(tag); len(v) > 0 {

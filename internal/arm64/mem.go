@@ -29,6 +29,7 @@ const (
 	ProtWrite = 2
 	ProtExec  = 4
 	ProtAll   = ProtRead | ProtWrite | ProtExec
+	ProtBTI   = 0x10 // indirect branches there have to find an instruction that is for them
 
 	vpnBits  = 48 - PageBits
 	tlbSize  = 256
@@ -51,6 +52,7 @@ const (
 	MemReadProt      = 23
 	MemFetchProt     = 24
 	MemWatch         = 25 // not an error: somebody waited for the access
+	MemUnaligned     = 26 // an access that has to be aligned, and is not
 )
 
 var zeroPage [PageSize]byte
@@ -64,6 +66,9 @@ type page struct {
 
 	shared *SharedPage // not nil if it can be at other addresses too; data is its
 	cow    bool        // the first write gets a copy, and shared ends
+	from   *SharedPage // the one that it was a copy of
+
+	guarded bool // ProtBTI
 }
 
 // CodePage is where a CPU of another package, running from this Memory, keeps
@@ -149,6 +154,8 @@ type Memory struct {
 	space     *AddressSpace   // whose are the pages above; nil while it is the only one
 	spaces    []*AddressSpace // all, once there is another
 	hasShared bool            // some page may have been given to more than one address
+
+	hasGuarded bool // some page may be guarded
 }
 
 // NewMemory returns an empty address space for a CPU of another package. pc is
@@ -263,16 +270,17 @@ func (m *Memory) Map(addr, size uint64, prot int) error {
 	if err != nil {
 		return err
 	}
-	if prot&^ProtAll != 0 {
+	if prot&^(ProtAll|ProtBTI) != 0 {
 		return fmt.Errorf("map 0x%x: bad prot %#x", addr, prot)
 	}
+	m.hasGuarded = m.hasGuarded || prot&ProtBTI != 0
 	for v := lo; v < hi; v++ {
 		if m.lookup(v) != nil {
 			return fmt.Errorf("map 0x%x+0x%x: overlaps mapped page 0x%x", addr, size, v<<PageBits)
 		}
 	}
 	for v := lo; v < hi; v++ {
-		p := &page{prot: uint8(prot)}
+		p := &page{prot: uint8(prot & ProtAll), guarded: prot&ProtBTI != 0}
 		if m.trackDirty {
 			p.dirty = true
 			m.dirtyVPNs = append(m.dirtyVPNs, v)
@@ -315,9 +323,10 @@ func (m *Memory) Unmap(addr, size uint64) error {
 
 // Protect changes the protection of [addr, addr+size), which must be mapped.
 func (m *Memory) Protect(addr, size uint64, prot int) error {
-	if prot&^ProtAll != 0 {
+	if prot&^(ProtAll|ProtBTI) != 0 {
 		return fmt.Errorf("protect 0x%x: bad prot %#x", addr, prot)
 	}
+	m.hasGuarded = m.hasGuarded || prot&ProtBTI != 0
 	lo, hi, err := m.checkMapped("protect", addr, size)
 	if err != nil {
 		return err
@@ -325,7 +334,7 @@ func (m *Memory) Protect(addr, size uint64, prot int) error {
 	for v := lo; v < hi; v++ {
 		p := m.lookup(v)
 		m.markDirty(v, p)
-		p.prot = uint8(prot)
+		p.prot, p.guarded = uint8(prot&ProtAll), prot&ProtBTI != 0
 	}
 	m.flushTLB()
 	return nil
@@ -462,8 +471,10 @@ type snapPage struct {
 	prot uint8
 	data *[PageSize]byte // nil = lazy zero page
 
-	shared *SharedPage
-	cow    bool
+	shared  *SharedPage
+	cow     bool
+	from    *SharedPage
+	guarded bool
 }
 
 // MemSnapshot is a page-granular image of the entire guest address space.
@@ -496,7 +507,7 @@ func (m *Memory) SnapshotPages() *MemSnapshot {
 					cp := *p.data
 					d = &cp
 				}
-				pages[vpn] = snapPage{prot: p.prot, data: d, shared: p.shared, cow: p.cow}
+				pages[vpn] = snapPage{prot: p.prot, data: d, shared: p.shared, cow: p.cow, from: p.from, guarded: p.guarded}
 				p.dirty = false
 			}
 		}
@@ -570,7 +581,7 @@ func (m *Memory) hostCheck(op string, addr, n uint64) error {
 		return fmt.Errorf("mem %s 0x%x+0x%x: wraps", op, addr, n)
 	}
 	for v := addr >> PageBits; v <= (addr+n-1)>>PageBits; v++ {
-		if m.lookup(v) == nil {
+		if p := m.lookup(v); p == nil || p.beyond() {
 			return fmt.Errorf("mem %s 0x%x+0x%x: unmapped at 0x%x", op, addr, n, max(v<<PageBits, addr))
 		}
 	}
@@ -601,6 +612,7 @@ type Fault struct {
 
 func (f *Fault) Error() string {
 	what := map[int]string{
+		MemUnaligned:    "unaligned access to",
 		MemReadUnmapped: "read from unmapped", MemWriteUnmapped: "write to unmapped",
 		MemFetchUnmapped: "fetch from unmapped", MemReadProt: "read from non-readable",
 		MemWriteProt: "write to non-writable", MemFetchProt: "fetch from non-executable", MemWatch: "access to watched",
@@ -630,6 +642,8 @@ func (m *Memory) guestPage(kind int, addr uint64, size int, value int64) *page {
 			fk = unmapped
 		case p.prot&need == 0:
 			fk = prot
+		case p.beyond():
+			fk = unmapped
 		default:
 			return p
 		}
@@ -645,6 +659,14 @@ func (m *Memory) guestPage(kind int, addr uint64, size int, value int64) *page {
 			panic(&Fault{Kind: fk, Addr: addr, Size: size, PC: *m.pc})
 		}
 	}
+}
+
+// Unaligned faults for an access that has to be aligned.
+func (m *Memory) Unaligned(addr uint64, size int) {
+	for _, h := range m.invalid {
+		h.fn(MemUnaligned, untag(addr), size, 0)
+	}
+	panic(&Fault{Kind: MemUnaligned, Addr: untag(addr), Size: size, PC: *m.pc})
 }
 
 // hooksCoverPage reports whether any hook in hs can fire for an address on

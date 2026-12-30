@@ -425,6 +425,9 @@ func sysIoctl(c *Context, a [6]uint64) int64 {
 	if f == nil && (fd < 0 || fd > 2) {
 		return -EBADF
 	}
+	if f != nil && f.kind == fkBinder {
+		return c.binderIoctl(f, uint32(a[1]), a[2])
+	}
 	const (
 		fionread = 0x541b
 		fionbio  = 0x5421

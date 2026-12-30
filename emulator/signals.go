@@ -384,9 +384,19 @@ func (e *Emulator) signalReturn(b emu.Backend) {
 }
 
 // memFault records an invalid access, for run to turn into a signal.
-func (e *Emulator) memFault(addr, pc uint64) {
+func (e *Emulator) memFault(typ int, addr, pc uint64) {
+	const adrAln, adrErr = 1, 2 // BUS_ADRALN, BUS_ADRERR
+	m, _ := e.be.(emu.SharedMapper)
+	switch {
+	case typ == arm64.MemUnaligned:
+		e.fault = &faultInfo{signo: kernel.SIGBUS, code: adrAln, addr: addr, pc: pc}
+		return
+	case m != nil && typ >= arm64.MemReadUnmapped && typ <= arm64.MemFetchUnmapped && m.Beyond(addr):
+		e.fault = &faultInfo{signo: kernel.SIGBUS, code: adrErr, addr: addr, pc: pc}
+		return
+	}
 	code := int32(segvMapErr)
-	if _, err := e.be.MemRead(addr, 1); err == nil {
+	if _, err := e.be.MemRead(addr, 1); err == nil || typ >= arm64.MemWriteProt && typ <= arm64.MemFetchProt {
 		code = segvAccErr
 	}
 	e.fault = &faultInfo{signo: kernel.SIGSEGV, code: code, addr: addr, pc: pc}

@@ -13,6 +13,7 @@ func (seen fileCopier) file(f *openFile) *openFile {
 	}
 	cp := *f
 	seen[f] = &cp
+	cp.binder = f.binder.clone()
 	if cp.sock = f.sock.clone(); cp.sock != nil {
 		for i := range cp.sock.inbox {
 			if w := cp.sock.inbox[i].with; w != nil {

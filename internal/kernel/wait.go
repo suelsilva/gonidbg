@@ -60,6 +60,12 @@ func (c *Context) WaitFor(num uint64, a [6]uint64) (w Wait, ok bool) {
 		}
 		w.Timeout = forever(f.sock.sendWithin)
 		ready, w.Restarts = func() bool { return c.connected(f) }, w.Timeout < 0
+	case SYS_ioctl:
+		f := c.fdTable()[int32(a[0])]
+		if f == nil || f.kind != fkBinder || uint32(a[1]) != binderWriteRead || !c.binderBlocks(f, a[2]) {
+			return w, false
+		}
+		ready = func() bool { return len(f.binder.pending[tid]) > 0 }
 	case SYS_flock, SYS_fcntl, arm32Call | 221:
 		if ready, ok = c.waitToLock(num, a); !ok {
 			return w, false

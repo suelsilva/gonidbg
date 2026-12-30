@@ -68,6 +68,7 @@ type Snapshot struct {
 type linkSnapshot struct {
 	gen                uint64
 	modules            []*Module
+	records            linkRecords
 	init               []initState // of each module
 	main               *Module
 	nextBase, nextStub uint64
@@ -86,6 +87,7 @@ func (e *Emulator) snapshotLink() linkSnapshot {
 	ls := linkSnapshot{
 		gen:         e.linkGen,
 		modules:     slices.Clone(e.modules),
+		records:     e.records.clone(),
 		init:        make([]initState, len(e.modules)),
 		main:        e.main,
 		nextBase:    e.nextBase,
@@ -113,6 +115,7 @@ func (e *Emulator) restoreLink(ls *linkSnapshot) {
 		return
 	}
 	e.modules = slices.Clone(ls.modules)
+	e.records = ls.records.clone()
 	for i, m := range e.modules {
 		m.init = ls.init[i]
 	}

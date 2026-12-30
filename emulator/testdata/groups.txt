@@ -1,0 +1,10 @@
+bind 0 twice -98 shared 0 to the group 0
+interface 0 nobody joined 5 a:-11 c:-11
+join 0 again -98 another 0 bad -22 short -22
+send 3 a:one from 127.0.0.1 b:one from 127.0.0.1 c:one from 127.0.0.1
+to the other 3 a:two from 127.0.0.1 b:two from 127.0.0.1 c:-11
+no loop 0 a:three from 127.0.0.1
+connected 0 4 a:four from 127.0.0.1 b:three from 127.0.0.1 c:three from 127.0.0.1
+leave 0 again -99 bad -99 a:-11 c:four from 127.0.0.1
+the newer way 0 a:six from 127.0.0.1 c:six from 127.0.0.1 leave 0
+a plain one c:-11

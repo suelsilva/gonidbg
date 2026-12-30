@@ -78,7 +78,7 @@ T int descriptors() {  // the lowest free number, close-on-exec
     CHECK(1, b == a + 1 && a >= 3 && a < 32);
     CHECK(2, fcntl(a, F_GETFD) == FD_CLOEXEC && fcntl(b, F_GETFD) == 0);
     close(a);
-    CHECK(3, open("/dev/zero", O_RDONLY) == a);
+    CHECK(3, open("/dev/zero", O_RDWR) == a);
     CHECK(4, fcntl(a, F_GETFD) == 0);
     struct flock l = {F_WRLCK, SEEK_SET, 0, 9, 0};
     CHECK(6, fcntl(a, F_SETLK, &l) == 0 && fcntl(a, F_GETLK, &l) == 0 && l.l_type == F_UNLCK && l.l_len == 9);

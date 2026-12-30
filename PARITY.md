@@ -9,7 +9,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | ARMv8.0 instructions | done | All of SIMD/FP checked against LLVM's disassembler: nothing missing, nothing extra |
 | ARMv8.1+ instructions | done | Those of the features in `internal/arm64/features.go`, which are all that the Motorola of Android 14 announces: atomics, half precision, dot product, complex numbers, BF16, I8MM, SHA-3, SHA-512, SM3, SM4, signed pointers and the rest. A device has those its `/proc/cpuinfo` says, in `getauxval` and the identification registers too, and to another they are undefined. Decoding checked against LLVM, results against QEMU 8.2. No SVE, MTE or MOPS |
 | Loading | done | `DT_NEEDED`, packed relocations, ELF TLS (the general-dynamic model is written but untested), libraries from the APK (`LoadAPKLibrary`) |
-| Names in several libraries | done | Searched in Android 6's order, by the linker and `dlsym` (`emulator/link.go`). Symbol versions are not compared |
+| Names in several libraries | done | Searched in Android 6's order, by the linker and `dlsym` (`emulator/link.go`), with the versions that they were linked with. `soinfo` and `r_debug` are in memory |
 | C++ exceptions | done | |
 | Newer libc functions | done | `libcompat.so`, loaded when a library imports from it, and compared with Android 14's libc |
 | JNI | done | Every function of `JNINativeInterface`; missing classes and members follow the DEX |
@@ -20,11 +20,13 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Keys in hardware | no | `AndroidKeyStore` is left to the handler |
 | APK | done | Manifest, v1/v2/v3 certificates, assets |
 | `libandroid`, `libjnigraphics` | done | Assets, bitmaps, looper, sensors, configuration and shared memory. Compared with a real Android line by line (`emulator/testdata/ndk.c`). The sensors are those of the device, and measure what a phone on a table would, or `Config.SensorReading`; Java's `SensorManager`, `DisplayMetrics` and `Configuration` agree. Windows, input, choreographer and hardware buffers are stubs |
-| Shared mappings | done | Of `memfd`, `ashmem` and files: one page at several addresses, each with its own protection, and code written at one runs at another. `read`, `write`, `ftruncate`, `mremap` and a private mapping see what Linux's do, line by line (`emulator/testdata/mappings.c`). Beyond the end of a file there are zeros, and not a `SIGBUS`. `interp` engine; on the others each mapping is a copy |
+| Shared mappings | done | Of `memfd`, `ashmem` and files: one page at several addresses, each with its own protection, and code written at one runs at another. `read`, `write`, `ftruncate`, `mremap` and a private mapping see what Linux's do, line by line (`emulator/testdata/mappings.c`). `interp` engine; on the others each mapping is a copy |
 | Between processes | done | Descriptors and credentials through Unix sockets; locks (`fcntl`, `F_OFD_*`, `flock`) with waiting and `EDEADLK`; `seccomp` filters, with every action and `PTRACE_EVENT_SECCOMP`; `setrlimit` kept, and obeyed for descriptors and the size of files. Compared with Linux line by line, in both ABIs (`emulator/testdata/sharing.c`) |
+| Accesses that a device refuses | done | After the end of a mapped file; atomic, and of 32 bits multiple, ones that are not aligned, by the rules of Armv8.0 or of 8.4 as the processor is; indirect branches to where there is no `BTI`, if it has it and the library says so. Compared with Linux and QEMU (`emulator/testdata/faults.c`) |
+| `/dev/binder` | done | The driver's protocol, and the service manager of each Android. A service is a function of the host (`Config.Services`); nobody calls the guest |
 | `libmediandk` | no | |
 | System calls | done | All that Android 14's libc makes. An application is refused the privileged ones, and hard links |
-| Network sockets | done | Off unless `Config.Network` says otherwise: `socket` fails with `EACCES`, as for an app without permission. See [Network](#network). TCP, UDP and Unix sockets, compared with Linux line by line (`emulator/testdata/network.c`). Out of the guest, only IPv4 and only what it starts. Descriptors sent through a Unix socket (`SCM_RIGHTS`) are lost |
+| Network sockets | done | Off unless `Config.Network` says otherwise: `socket` fails with `EACCES`, as for an app without permission. See [Network](#network). TCP, UDP and Unix sockets, compared with Linux line by line (`emulator/testdata/network.c`). Out of the guest, only what it starts, and IPv6 if it is given an address |
 | `fork`, `vfork`, `clone` | done | `interp` engine only. The child really runs, with its own memory, as in unidbg. See [Processes](#processes) |
 | `ptrace` | done | `interp` engine only. Threads and processes: stops for signals, system calls, single steps and events, memory, registers, `PTRACE_SEIZE`, hardware breakpoints and watchpoints. Compared with Linux line by line (`emulator/testdata/tracing.c`), except what only an ARM processor has |
 | Other programs (`execve`, `system`, `popen`) | part | There are none. `Config.Exec` says what each one writes and how it ends; without it, it is as if they did not exist |
@@ -43,7 +45,8 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 use the network of the machine that runs the emulator. **It is real**: a library that
 sends something sends it, from your address. That is why it is not on by itself.
 
-- What it reaches: public IPv4 addresses. Private ones (`192.168.0.0/16`, `10.0.0.0/8`,
+- What it reaches: public IPv4 addresses, and with `Address6`, which is the address that
+  the guest is told it has, IPv6 ones. Private ones (`192.168.0.0/16`, `10.0.0.0/8`,
   the metadata service of clouds and so on) only with `LAN`. `127.0.0.1` is the guest's own,
   never this machine's, and no port is ever opened for others.
 - `Allow` has the last word on each destination, `Log` is told of each, `Dial` puts
@@ -95,15 +98,14 @@ later comes in here.
 5. Done: filters of system calls that a program sets up for itself, but for the one that
    answers through a descriptor (`SECCOMP_FILTER_FLAG_NEW_LISTENER`).
 6. Done: the rest of `prctl`, the limits of a process, and the old calls of 32 bits.
-7. Reading a mapped file beyond its end gives zeros; a device sends `SIGBUS`.
-8. An atomic instruction on an address that is not aligned, and `BTI`, which is told of but
-   does not stop a jump to the wrong place.
-9. The linker's own list of libraries (`soinfo`, `r_debug`), for who looks at it in memory,
-   and the versions of symbols.
+7. Done: after the end of a mapped file there is `SIGBUS`, and `EFAULT` for system calls.
+8. Done: `SIGBUS` for what has to be aligned and is not, in both ABIs, and `BTI`.
+9. Done: the linker's list for debuggers (`r_debug`), Android 6's own (`soinfo`), and the
+   versions of symbols. The symbols of the linker itself are nowhere: its file is not here.
 10. `libmediandk`. `libandroid`'s windows, touches and frames, which unidbg does not have
     either.
-11. IPv6 beyond the guest, and groups of UDP.
-12. The answers of `/dev/binder` that native code asks for by itself.
+11. Done: IPv6 to the outside, with `Network.Address6`, and groups of UDP inside the device.
+12. Done: `/dev/binder`, with the service manager and `Config.Services` behind it.
 13. In 32 bits: half precision of ARMv8.2.
 
 ### Tools

@@ -1,5 +1,7 @@
 package arm64
 
+import "encoding/binary"
+
 import "math/bits"
 
 // decode fills in for the instruction raw at pc, leaving in.fn nil when the
@@ -420,16 +422,66 @@ func decodeBranchReg(in *inst, raw uint32) {
 	case 1:
 		in.fn = opBlr
 	case 2:
-		in.fn = opBr // RET
+		in.fn = opRet
 	}
 }
 
 // A misaligned target is caught by the run loop, which has to check every PC
 // anyway (see CPU.Run).
-func opBr(c *CPU, i *inst) { c.PC = c.R[i.rn] }
+func opRet(c *CPU, i *inst) { c.PC = c.R[i.rn] }
+
+func opBr(c *CPU, i *inst) {
+	if c.Mem.hasGuarded {
+		c.land(c.R[i.rn], c.jump(i.rn))
+	}
+	c.PC = c.R[i.rn]
+}
+
+// How a branch got somewhere, for FEAT_BTI: PSTATE.BTYPE.
+const (
+	byTail = 1 // BR by X16 or X17, or from a page that is not guarded
+	byCall = 2 // BLR
+	byJump = 3
+)
+
+// jump is the kind of a BR by a register.
+func (c *CPU) jump(rn uint8) int {
+	if p := c.Mem.lookup(c.PC >> PageBits); rn == 16 || rn == 17 || p == nil || !p.guarded {
+		return byTail
+	}
+	return byJump
+}
+
+// land checks that what an indirect branch finds in a guarded page is for it.
+func (c *CPU) land(to uint64, how int) {
+	p := c.Mem.lookup(to >> PageBits)
+	if p == nil || !p.guarded || c.features&HasBTI == 0 {
+		return
+	}
+	const hint = 0xd503201f
+	insn := binary.LittleEndian.Uint32(pageData(p)[to&pageMask&^3:])
+	switch {
+	case insn == hint|34<<5, insn == hint|25<<5, insn == hint|27<<5: // BTI c, PACIASP, PACIBSP
+		if how != byJump {
+			return
+		}
+	case insn == hint|36<<5: // BTI j
+		if how != byCall {
+			return
+		}
+	case insn == hint|38<<5, insn&0xffe0001f == 0xd4200000, insn&0xffe0001f == 0xd4400000: // BTI jc, BRK, HLT
+		return
+	}
+	c.PC = to
+	panic(&UndefinedError{PC: to, Insn: insn})
+}
 
 func opBlr(c *CPU, i *inst) {
 	t := c.R[i.rn]
+	if c.Mem.hasGuarded {
+		c.R[rLR] = c.PC + 4
+		c.land(t, byCall)
+	}
 	c.R[rLR] = c.PC + 4
 	c.PC = t
 }

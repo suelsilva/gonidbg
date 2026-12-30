@@ -1,0 +1,19 @@
+ldr      ....................
+ldp      ....................
+ldar     .bbbbbbb.bbbbbbb.bbb
+ldarh    .b.b.b.b.b.b.b.b.b.b
+ldar w   .bbb.bbb.bbb.bbb.bbb
+stlr     .bbbbbbb.bbbbbbb.bbb
+stlrh    .b.b.b.b.b.b.b.b.b.b
+ldxr     .bbbbbbb.bbbbbbb.bbb
+ldxrb    ....................
+ldaxr w  .bbb.bbb.bbb.bbb.bbb
+ldxp     .bbbbbbbbbbbbbbb.bbb
+ldxp w   .bbbbbbb.bbbbbbb.bbb
+cas      .bbbbbbb.bbbbbbb.bbb
+cas w    .bbb.bbb.bbb.bbb.bbb
+ldadd    .bbbbbbb.bbbbbbb.bbb
+ldaddh   .b.b.b.b.b.b.b.b.b.b
+swp      .bbbbbbb.bbbbbbb.bbb
+ldapr    .bbbbbbb.bbbbbbb.bbb
+casp     .bbbbbbbbbbbbbbb.bbb

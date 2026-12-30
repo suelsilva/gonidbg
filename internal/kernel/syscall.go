@@ -156,6 +156,7 @@ const (
 
 	ENOTEMPTY = 39
 	EMFILE    = 24
+	EBUSY     = 16
 	EDEADLK   = 35
 	EOVERFLOW = 75
 	ENOBUFS   = 105
@@ -212,6 +213,7 @@ const (
 	fkTaskName
 	fkPipeRW // a named pipe, open for both
 	fkInotify
+	fkBinder
 	fkPidfd
 	fkMem // /proc/self/mem
 )
@@ -241,6 +243,7 @@ type Context struct {
 	// Uptime is how long the device had been up when the emulator booted.
 	Uptime time.Duration
 	Arm32  bool // the guest is 32-bit code
+	HasBTI bool // the processor looks at where indirect branches go (PROT_BTI)
 	// HasThread reports whether tid is a live thread other than the main one.
 	HasThread func(tid int) bool
 	// Threads are those of the process that runs, but for the running one.
@@ -259,6 +262,11 @@ type Context struct {
 	// Sandboxed: a filter of system calls is in force, as for every application since
 	// Android 8. Only told, not done.
 	Sandboxed bool
+
+	// Services are those of the system that /dev/binder leads to, by name. AndroidAPI is the
+	// level of Android, which says how they are asked.
+	Services   map[string]Service
+	AndroidAPI int
 
 	// Net is what the sockets reach. nil: there is no network, not even inside.
 	Net *Network
@@ -290,6 +298,7 @@ type Context struct {
 	came       arrival           // and what came along with what one receives now
 	locks      []fileLock
 	whole      []wholeLock      // flock's
+	nowhere    *emu.SharedPage  // what is mapped after the end of a file
 	lockWaits  map[int]fileLock // what each process waits for, by pid
 	filters    map[int]*filter  // seccomp's, by tid
 	strict     map[int]bool     // those that only read, write and end, by tid
@@ -358,6 +367,7 @@ type openFile struct {
 	shutWr    bool
 	alone     bool         // fkPipeR: nobody has opened a named pipe to write yet
 	inotify   inotifyState // fkInotify
+	binder    *binderFile  // fkBinder
 	writable  bool         // backed by Context.wfiles[path]
 	// unlinkedFrom is the path this file had before it was unlinked while open
 	// (path is then an orphanPrefix key).
@@ -485,6 +495,9 @@ func (c *Context) Restore(st State) {
 	c.controls, c.locks, c.whole = files.controls(st.controls), files.locks(st.locks), files.whole(st.whole)
 	c.lockWaits, c.filters, c.strict = copyMap(st.lockWaits), copyMap(st.filters), copyMap(st.strict)
 	c.with, c.came = nil, arrival{}
+	for key := range c.shared {
+		c.extent(key)
+	}
 	c.Mem, c.CodeTouched, c.slot = mem, touched, nil
 	if st.slot >= 0 {
 		c.slot = c.others[st.slot]
@@ -955,7 +968,8 @@ func sysMmap(c *Context, a [6]uint64) int64 {
 
 	var backing []byte
 	var file memory.File
-	key := "" // the file's, if its pages can be in several places
+	beyond := uint64(0) // how much of it is after the end of a file whose pages are copies
+	key := ""           // the file's, if its pages can be in several places
 	if flags&mapAnon == 0 {
 		if offset&0xfff != 0 {
 			return -EINVAL
@@ -963,6 +977,9 @@ func sysMmap(c *Context, a [6]uint64) int64 {
 		f := c.fdTable()[fd]
 		if f == nil {
 			return -EBADF
+		}
+		if f.kind == fkBinder {
+			return c.mapBinder(f, length, prot)
 		}
 		file = f.mapped(flags&mapShared != 0, offset)
 		if f.flags&oWRONLY != 0 || flags&mapShared != 0 && prot&emu.ProtWrite != 0 && f.flags&oRDWR == 0 {
@@ -987,6 +1004,9 @@ func sysMmap(c *Context, a [6]uint64) int64 {
 			// offset+rawLen can wrap, so clamp the length instead of the end.
 			n := min(length, uint64(len(data))-offset)
 			backing = data[offset : offset+n]
+		}
+		if f.kind == fkNormal && !strings.HasPrefix(f.path, "/dev/") && key == "" && c.mapper() != nil {
+			beyond = length - pageUp(uint64(len(backing)))
 		}
 	}
 
@@ -1028,7 +1048,12 @@ func sysMmap(c *Context, a [6]uint64) int64 {
 		err = c.mapPages(key, addr, length, offset, prot|emu.ProtRead, flags&mapShared == 0)
 		backing = nil
 	} else {
-		err = c.B.MemMap(addr, length, prot|emu.ProtRead)
+		if beyond < length {
+			err = c.B.MemMap(addr, length-beyond, prot|emu.ProtRead)
+		}
+		if beyond > 0 && err == nil {
+			err = c.mapBeyond(addr+length-beyond, beyond, prot|emu.ProtRead)
+		}
 	}
 	if err != nil {
 		// Keep the allocator table in step with the engine: a region left
@@ -1606,6 +1631,8 @@ func (c *Context) open(p string, flags uint32) int64 {
 		return int64(c.allocFd(&openFile{path: p, flags: flags, kind: fkZero}))
 	case "/dev/urandom", "/dev/random":
 		return int64(c.allocFd(&openFile{path: p, flags: flags, kind: fkRandom}))
+	case "/dev/binder":
+		return int64(c.allocFd(c.openBinder(flags)))
 	case "/dev/ashmem":
 		// Every open is a new anonymous region: a nameless overlay file, which is
 		// zero-filled wherever it was not written and goes away with its last
@@ -2333,7 +2360,7 @@ func (c *Context) pathExists(p string) (size int64, isDir bool, mode uint32, ok 
 		return size, isDir, mode, ok
 	}
 	switch p {
-	case "/dev/null", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/ashmem":
+	case "/dev/null", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/ashmem", "/dev/binder":
 		return 0, false, 0x21b6, true // S_IFCHR|0666
 	}
 	if target, ok := c.links[p]; ok {
@@ -2852,6 +2879,18 @@ func (c *Context) unmapRange(addr, size uint64) {
 }
 
 func sysMprotect(c *Context, a [6]uint64) int64 {
+	const growsDown, growsUp = 0x01000000, 0x02000000
+	guarded := 0
+	if a[2]&emu.ProtBTI != 0 && c.HasBTI && !c.Arm32 {
+		guarded = emu.ProtBTI
+	}
+	switch rest := a[2] &^ uint64(emu.ProtAll|guarded); {
+	case a[0]&0xfff != 0, rest&^(growsDown|growsUp) != 0, rest == growsDown|growsUp:
+		return -EINVAL
+	case a[1] == 0:
+		return 0
+	}
+	a[2] &= emu.ProtAll
 	if a[2]&(emu.ProtWrite|emu.ProtExec) != 0 {
 		c.CodeTouched = true
 	}
@@ -2864,8 +2903,8 @@ func sysMprotect(c *Context, a [6]uint64) int64 {
 		}
 		_ = c.Mem.Protect(a[0], a[1], int(a[2]))
 	}
-	if err := c.B.MemProtect(a[0]&^0xfff, pageUp(a[1]), int(a[2])); err != nil {
-		return -EPERM
+	if err := c.B.MemProtect(a[0]&^0xfff, pageUp(a[1]), int(a[2])|guarded); err != nil {
+		return -ENOMEM
 	}
 	return 0
 }

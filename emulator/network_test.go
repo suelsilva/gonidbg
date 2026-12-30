@@ -535,3 +535,67 @@ func TestNetworkAnswersAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// Groups of UDP, against what Linux prints.
+func TestNetworkGroups(t *testing.T) {
+	for _, lib := range []string{"groups.so", "groups-arm32.so"} {
+		e := bootNDK(t, lib, func(c *Config) { c.Network = &Network{} })
+		b, err := os.ReadFile("testdata/groups.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := callText(t, e, "groups", 23456); got != string(b) {
+			t.Errorf("%s:\n%s\nwant\n%s", lib, got, b)
+		}
+	}
+}
+
+// With an IPv6 address there is a way to those outside, and a name's come first.
+func TestNetworkSix(t *testing.T) {
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "six") }))
+	defer web.Close()
+	dns, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dns.Close()
+	go func() {
+		b := make([]byte, 100)
+		for {
+			n, from, err := dns.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			_, _ = dns.WriteTo(append([]byte("I heard "), b[:n]...), from)
+		}
+	}()
+	for i, lib := range networkLibs {
+		six := func(n *Network) *Network { n.Address6 = netip.MustParseAddr("2804:14c::a:b"); return n }
+		servers := map[string]string{"tcp [2606:2800::1]:80": web.Listener.Addr().String(), "udp [2001:db8::5]:53": dns.LocalAddr().String()}
+		e := bootNDK(t, lib, func(c *Config) { c.Network = six(world(t, servers)) })
+		if page := callText(t, e, "fetch", "example.com", "80", 0); !strings.HasSuffix(page, "six") {
+			t.Errorf("%s: %q", lib, page)
+		}
+		other := []string{"groups.so", "groups-arm32.so"}[i]
+		e = bootNDK(t, other, func(c *Config) { c.Network = six(world(t, servers)) })
+		if got := callText(t, e, "ask6", "2001:db8::5", 53); got != "0 as 2804:14c::a:b 5 I heard hello" {
+			t.Errorf("%s: %q", other, got)
+		}
+		if got := callText(t, e, "ask6", "fe80::1", 53); got != "-101" {
+			t.Errorf("%s: in the network of this machine: %q", other, got)
+		}
+		addresses := strings.Split(callText(t, e, "six_addresses"), ";")
+		slices.Sort(addresses)
+		want := ";lo ::1;wlan0 2804:14c::a:b;wlan0 fe80::a:b"
+		if e.android.api < 24 { // which has no getifaddrs: libcompat's knows of the old ones
+			want = ";lo ::1"
+		}
+		if got := strings.Join(addresses, ";"); got != want {
+			t.Errorf("%s: %s", other, got)
+		}
+		e = bootNDK(t, other, func(c *Config) { c.Network = world(t, servers) })
+		if got := callText(t, e, "ask6", "2001:db8::5", 53); got != "-101" {
+			t.Errorf("%s: without an address: %q", other, got)
+		}
+	}
+}

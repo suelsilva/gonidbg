@@ -471,10 +471,10 @@ func decodeExclusive(in *inst, raw uint32) {
 		}
 		if l == 1 {
 			in.rd, in.cond, in.sh = xw(raw), modeOff, extZero
-			in.fn = opLoadOff
+			in.fn = opLoadAcquire
 		} else {
 			in.rd, in.cond = xr(raw), modeOff
-			in.fn = opStoreOff
+			in.fn = opStoreRelease
 		}
 	case o1 == 0: // LDXR/LDAXR, STXR/STLXR
 		if (raw>>10)&31 != 31 {
@@ -507,8 +507,27 @@ func decodeExclusive(in *inst, raw uint32) {
 	}
 }
 
+// aligned faults for an atomic access of n bytes that is not aligned to its size. Since
+// Armv8.4 (FEAT_LSE2) it is enough that it does not leave 16 bytes.
+func (c *CPU) aligned(addr uint64, n int) {
+	if addr&uint64(n-1) != 0 && (c.features&HasUSCAT == 0 || addr&15+uint64(n) > 16) {
+		c.Mem.Unaligned(addr, n)
+	}
+}
+
+func opLoadAcquire(c *CPU, i *inst) {
+	c.aligned(c.R[i.rn]+i.imm, int(i.sz))
+	opLoadOff(c, i)
+}
+
+func opStoreRelease(c *CPU, i *inst) {
+	c.aligned(c.R[i.rn]+i.imm, int(i.sz))
+	opStoreOff(c, i)
+}
+
 func opLdxr(c *CPU, i *inst) {
 	addr := c.R[i.rn]
+	c.aligned(addr, int(i.sz))
 	v := c.Mem.ReadN(addr, int(i.sz))
 	c.R[i.rd] = v
 	c.exclAddr, c.exclVal, c.exclSize, c.exclValid = addr, v, int(i.sz), true
@@ -518,6 +537,7 @@ func opLdxr(c *CPU, i *inst) {
 func opLdxp(c *CPU, i *inst) {
 	addr := c.R[i.rn]
 	n := int(i.sz)
+	c.aligned(addr, 2*n)
 	c.Mem.guestPage(MemRead, addr, 2*n, 0)
 	v1 := c.Mem.ReadN(addr, n)
 	v2 := c.Mem.ReadN(addr+uint64(n), n)
@@ -539,6 +559,7 @@ func (c *CPU) exclusiveOK(addr uint64, size int) bool {
 
 func opStxr(c *CPU, i *inst) {
 	addr := c.R[i.rn]
+	c.aligned(addr, int(i.sz))
 	if c.exclusiveOK(addr, int(i.sz)) {
 		c.Mem.WriteN(addr, int(i.sz), c.R[i.rd])
 		c.R[i.ra] = 0
@@ -551,6 +572,7 @@ func opStxr(c *CPU, i *inst) {
 func opStxp(c *CPU, i *inst) {
 	addr := c.R[i.rn]
 	n := int(i.sz)
+	c.aligned(addr, 2*n)
 	if c.exclusiveOK(addr, 2*n) {
 		c.Mem.CheckWrite(addr, 2*n)
 		c.Mem.WriteN(addr, n, c.R[i.rd])

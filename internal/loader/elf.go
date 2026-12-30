@@ -8,6 +8,7 @@ package loader
 import (
 	"bytes"
 	"debug/elf"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"sort"
@@ -33,10 +34,11 @@ type Reloc struct {
 
 // Sym is a dynamic symbol (imported when Undef, else exported).
 type Sym struct {
-	Name  string
-	Value uint64
-	Size  uint64
-	Undef bool
+	Version string // that it was linked with, or that it defines; "" if none
+	Name    string
+	Value   uint64
+	Size    uint64
+	Undef   bool
 	// Absolute marks SHN_ABS symbols, whose Value is a literal constant rather
 	// than an image-relative address — adding the load bias to one is wrong.
 	// Version pseudo-symbols ("LIBC", "LIBC_PRIVATE") are the common case.
@@ -86,6 +88,17 @@ type Image struct {
 
 	// PT_GNU_RELRO: what is only written while linking, image-relative.
 	RelroAddr, RelroEnd uint64
+
+	// Hidden has those of Exports that only who asks for their version may have.
+	Hidden      map[string]bool
+	versions    map[string]uint16 // the index of each version that it defines
+	definitions map[string][]definition
+
+	// The dynamic section and the program headers, image-relative.
+	Dynamic                  map[elf.DynTag]uint64 // the first of each tag
+	DynamicAddr, HeadersAddr uint64
+	HeadersCount             int
+	GuardedCode              bool // GNU_PROPERTY_AARCH64_FEATURE_1_BTI
 
 	raw []byte // cached file image to avoid re-reading on Map
 }
@@ -141,10 +154,19 @@ func ParseBytes(path string, raw []byte) (*Image, error) {
 		img.Soname = sn[0]
 	}
 
+	img.Dynamic = dynInfo.all()
+	img.HeadersAddr, img.HeadersCount = headersOf(raw, f)
+
 	var maxEnd uint64
 	for _, p := range f.Progs {
 		if p.Type == elf.PT_TLS {
 			img.TLSAddr, img.TLSFileSz, img.TLSMemSz, img.TLSAlign = p.Vaddr, p.Filesz, p.Memsz, max(p.Align, 1)
+		}
+		if p.Type == elf.PT_DYNAMIC {
+			img.DynamicAddr = p.Vaddr
+		}
+		if p.Type == ptGNUProperty && f.Machine == elf.EM_AARCH64 {
+			img.GuardedCode = guardedCode(p)
 		}
 		if p.Type == elf.PT_GNU_RELRO {
 			img.RelroAddr, img.RelroEnd = p.Vaddr, p.Vaddr+p.Memsz
@@ -219,6 +241,7 @@ func ParseBytes(path string, raw []byte) (*Image, error) {
 			img.AddrSyms = append(img.AddrSyms, addrSym(f, s))
 		}
 	}
+	img.readVersions(dynInfo)
 	img.AddrSyms = dedupeAddrSyms(img.AddrSyms)
 	for _, s := range img.AddrSyms {
 		img.widest = max(img.widest, s.Size)
@@ -287,6 +310,43 @@ func ParseBytes(path string, raw []byte) (*Image, error) {
 		}
 	}
 	return img, nil
+}
+
+const ptGNUProperty = elf.PT_LOOS + 0x474e553
+
+// guardedCode reports whether a note says that the code has BTI where branches land.
+func guardedCode(p *elf.Prog) bool {
+	b := make([]byte, min(p.Filesz, 4096))
+	if _, err := p.ReadAt(b, 0); err != nil || len(b) < 16 {
+		return false
+	}
+	le := binary.LittleEndian
+	const property, feature, bti = 5, 0xc0000000, 1
+	if le.Uint32(b) != 4 || le.Uint32(b[8:]) != property || string(b[12:16]) != "GNU\x00" {
+		return false
+	}
+	for b = b[16:min(len(b), 16+int(le.Uint32(b[4:])))]; len(b) >= 12; {
+		n := int(le.Uint32(b[4:]))
+		if le.Uint32(b) == feature && n == 4 {
+			return le.Uint32(b[8:])&bti != 0
+		}
+		b = b[min(len(b), 8+(n+7)&^7):]
+	}
+	return false
+}
+
+// headersOf is where the program headers are once the library is loaded.
+func headersOf(raw []byte, f *elf.File) (at uint64, n int) {
+	off := uint64(binary.LittleEndian.Uint32(raw[28:]))
+	if f.Class == elf.ELFCLASS64 {
+		off = binary.LittleEndian.Uint64(raw[32:])
+	}
+	for _, p := range f.Progs {
+		if p.Type == elf.PT_LOAD && off >= p.Off && off < p.Off+p.Filesz {
+			return p.Vaddr + off - p.Off, len(f.Progs)
+		}
+	}
+	return 0, len(f.Progs)
 }
 
 // ptARMExidx is PT_ARM_EXIDX. The number means something else in other machines.

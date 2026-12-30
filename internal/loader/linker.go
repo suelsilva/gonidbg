@@ -11,7 +11,7 @@ import (
 
 // Resolver maps an imported symbol name to a guest address (e.g. a bionic
 // export or an SVC trampoline). ok=false means unresolved.
-type Resolver func(name string, ref Ref) (addr uint64, ok bool)
+type Resolver func(s Sym, ref Ref) (addr uint64, ok bool)
 
 // Ref is why the linker asks for a symbol.
 type Ref int
@@ -247,7 +247,7 @@ func (l *linker) copyObject(r Reloc) error {
 		return nil
 	}
 	s := l.img.Syms[r.Sym]
-	src, ok := l.Resolve(s.Name, CopySource)
+	src, ok := l.Resolve(s, CopySource)
 	if s.Size == 0 || !ok || src == 0 {
 		return nil
 	}
@@ -283,7 +283,7 @@ func (img *Image) symValue(sym uint32, base uint64, with Linking) (uint64, error
 			return s.Value, nil // SHN_ABS: not relative to the load bias
 		}
 		if resolve != nil && !img.Symbolic && s.Name != "" && exportable(s.Bind, s.Type, false) {
-			if v, ok := resolve(s.Name, Defined); ok {
+			if v, ok := resolve(s, Defined); ok {
 				return v, nil
 			}
 		}
@@ -298,7 +298,7 @@ func (img *Image) symValue(sym uint32, base uint64, with Linking) (uint64, error
 		if weak {
 			ref = WeakImport
 		}
-		if v, ok := resolve(s.Name, ref); ok {
+		if v, ok := resolve(s, ref); ok {
 			return v, nil
 		}
 	}

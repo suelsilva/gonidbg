@@ -1,0 +1,29 @@
+ldr        ....................
+ldrh       ....................
+ldrd       .bbb.bbb.bbb.bbb.bbb
+strd       .bbb.bbb.bbb.bbb.bbb
+ldm        .bbb.bbb.bbb.bbb.bbb
+stm        .bbb.bbb.bbb.bbb.bbb
+ldm 1      .bbb.bbb.bbb.bbb.bbb
+ldrex      .bbb.bbb.bbb.bbb.bbb
+ldrexh     .b.b.b.b.b.b.b.b.b.b
+ldrexd     .bbbbbbb.bbbbbbb.bbb
+vldr d     .bbb.bbb.bbb.bbb.bbb
+vldr s     .bbb.bbb.bbb.bbb.bbb
+vstr d     .bbb.bbb.bbb.bbb.bbb
+vldm       .bbb.bbb.bbb.bbb.bbb
+vstm       .bbb.bbb.bbb.bbb.bbb
+vld1       ....................
+vld1:64    .bbbbbbb.bbbbbbb.bbb
+vld1:128   .bbbbbbbbbbbbbbb.bbb
+vst1:64    .bbbbbbb.bbbbbbb.bbb
+vld1 lane  ....................
+lane:32    .bbb.bbb.bbb.bbb.bbb
+lane:16    .b.b.b.b.b.b.b.b.b.b
+vld2 lane  .bbb.bbb.bbb.bbb.bbb
+vld4 lane  .bbbbbbbbbbbbbbb.bbb
+vld4 l64   .bbbbbbb.bbbbbbb.bbb
+all        .bbb.bbb.bbb.bbb.bbb
+all 2      .bbbbbbb.bbbbbbb.bbb
+all 4      .bbb.bbb.bbb.bbb.bbb
+all 4:128  .bbbbbbbbbbbbbbb.bbb

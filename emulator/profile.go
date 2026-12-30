@@ -284,6 +284,7 @@ func (e *Emulator) setupProfile() error {
 				f := d.features()
 				be.SetFeatures(f)
 				e.hwcap, e.hwcap2 = f.HWCap()
+				e.kctx.HasBTI = f&arm64.HasBTI != 0
 				e.fs.CPUFeatures = f.String()
 			}
 		}

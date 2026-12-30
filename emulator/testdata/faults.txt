@@ -1,0 +1,10 @@
+kind 1: in it ok ok ok after [7 2 +1000] [7 2 +2000] [7 2 +4fff]
+calls -14 -14 -14
+grown ok ok ok [7 2 +2000] written ok ok [7 2 +4000] says 120
+cut ok [7 2 +2000] [7 2 +3000] again 0 none left [11 2 +0] [7 2 +1000] protect 0 [7 2 +0] unmapped [11 1 +0]
+kind 2: in it ok ok ok after [7 2 +1000] [7 2 +2000] [7 2 +4fff]
+calls -14 -14 -14
+grown ok ok ok [7 2 +2000] written ok ok [7 2 +4000] says 120
+cut ok [7 2 +2000] [7 2 +3000] again 0 none left [11 2 +0] [7 2 +1000] protect 0 [7 2 +0] unmapped [11 1 +0]
+only to read ok [7 2 +1000] all of it after [7 2 +0] [7 2 +1000] unlinked [7 2 +0] zeros ok
+mprotect -22 0 -22 -12

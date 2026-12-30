@@ -40,6 +40,7 @@ type netSocket struct {
 	reset       bool       // the peer has gone, leaving something undone
 
 	inbox   []datagram // of a socket of datagrams
+	groups  []netip.Addr
 	options map[[2]uint64][]byte
 
 	receiveWithin, sendWithin time.Duration // 0: any time
@@ -265,6 +266,9 @@ func (c *Context) putAddress(at, size uint64, b []byte) int64 {
 // here reports whether ip is this device.
 func (c *Context) here(ip netip.Addr) bool {
 	ip = ip.Unmap()
+	if own, ok := c.Net.address6(); ok && ip == own {
+		return true
+	}
 	return ip.IsLoopback() || ip.IsUnspecified() || ip == c.Net.address()
 }
 
@@ -407,14 +411,14 @@ func (c *Context) bind(f *openFile, at, size uint64) int64 {
 		s.local, s.bound = a, true
 		return 0
 	}
-	if !c.here(a.Addr()) {
+	if !c.here(a.Addr()) && !(a.Addr().Unmap().IsMulticast() && f.sockType == sockDgram) {
 		return -EADDRNOTAVAIL
 	}
 	if a.Port() != 0 && a.Port() < 1024 {
 		return -EACCES
 	}
 	if a.Port() != 0 {
-		if other := c.at(f.sockType, a, nil); other != nil && (other.sock.listening || f.sockType == sockDgram || !s.flag(solSocket, soReuseAddr) || !other.sock.flag(solSocket, soReuseAddr)) &&
+		if other := c.at(f.sockType, a, nil); other != nil && (other.sock.listening || !s.flag(solSocket, soReuseAddr) || !other.sock.flag(solSocket, soReuseAddr)) &&
 			!(s.flag(solSocket, soReusePort) && other.sock.flag(solSocket, soReusePort)) {
 			return -EADDRINUSE
 		}
@@ -513,17 +517,21 @@ func (c *Context) connect(f *openFile, at, size uint64) int64 {
 	}
 	dest := netip.AddrPortFrom(to.Addr().Unmap(), to.Port())
 	if f.sockType == sockDgram {
-		if err := c.Net.refuses("udp", dest); err != 0 {
+		if err := c.Net.refuses("udp", dest); err != 0 && !dest.Addr().IsMulticast() {
 			return err
 		}
-		c.ensureBound(f, c.ownAddress(s))
+		own := c.ownAddress(s, to.Addr())
+		if dest.Addr().IsMulticast() {
+			own = c.sourceFor(s, dest.Addr())
+		}
+		c.ensureBound(f, own)
 		s.peer, s.connected = to, true
 		return 0
 	}
 	if err := c.Net.refuses("tcp", dest); err != 0 {
 		return err
 	}
-	c.ensureBound(f, c.ownAddress(s))
+	c.ensureBound(f, c.ownAddress(s, to.Addr()))
 	if s.out != nil {
 		s.out.close() // of a try that failed
 	}
@@ -539,8 +547,12 @@ func loopbackOf(ip netip.Addr) netip.Addr {
 	return netip.IPv6Loopback()
 }
 
-// ownAddress is that of the device, as a socket of a family shows it.
-func (c *Context) ownAddress(s *netSocket) netip.Addr {
+// ownAddress is that of the device from which it reaches another, as a socket of a family
+// shows it.
+func (c *Context) ownAddress(s *netSocket, to netip.Addr) netip.Addr {
+	if own, ok := c.Net.address6(); ok && !to.Unmap().Is4() {
+		return own
+	}
 	if s.family == afInet6 {
 		return netip.AddrFrom16(c.Net.address().As16())
 	}
@@ -754,14 +766,14 @@ func (c *Context) sendDatagram(f *openFile, d []byte, to *address) int64 {
 		if ip := dest.Addr(); ip.IsUnspecified() {
 			dest.AddrPort = netip.AddrPortFrom(loopbackOf(ip), dest.Port())
 		}
+		if dest.Addr().Unmap().IsMulticast() {
+			c.ensureBound(f, anyOf(s))
+			return c.sendToGroup(f, d, dest)
+		}
 		if !c.here(dest.Addr()) {
 			return c.sendOutside(f, d, netip.AddrPortFrom(dest.Addr().Unmap(), dest.Port()))
 		}
-		any := netip.IPv4Unspecified()
-		if s.family == afInet6 {
-			any = netip.IPv6Unspecified()
-		}
-		c.ensureBound(f, any)
+		c.ensureBound(f, anyOf(s))
 	}
 	other := c.at(sockDgram, dest, s)
 	if other == nil {
@@ -779,19 +791,32 @@ func (c *Context) sendDatagram(f *openFile, d []byte, to *address) int64 {
 			from.AddrPort = netip.AddrPortFrom(loopbackOf(dest.Addr()), from.Port())
 		}
 	}
+	if !c.deliver(other, from, f, d) && s.family == afUnixFamily {
+		return -EAGAIN
+	}
+	return int64(len(d)) // or it is lost
+}
+
+// deliver leaves a datagram from f for another socket. It reports false if it has too many.
+func (c *Context) deliver(to *openFile, from address, f *openFile, d []byte) bool {
 	held := 0
-	for _, x := range other.sock.inbox {
+	for _, x := range to.sock.inbox {
 		held += len(x.data)
 	}
 	if held+len(d) > 212992 {
-		if s.family == afUnixFamily {
-			return -EAGAIN
-		}
-		return int64(len(d)) // lost
+		return false
 	}
-	other.sock.inbox = append(slices.Clone(other.sock.inbox), datagram{from, f.pipeID, slices.Clone(d), c.takeWith(f, other.passCred)})
-	c.wrote(other.pipeID)
-	return int64(len(d))
+	to.sock.inbox = append(slices.Clone(to.sock.inbox), datagram{from, f.pipeID, slices.Clone(d), c.takeWith(f, to.passCred)})
+	c.wrote(to.pipeID)
+	return true
+}
+
+// anyOf is the address of a socket that has none.
+func anyOf(s *netSocket) netip.Addr {
+	if s.family == afInet6 {
+		return netip.IPv6Unspecified()
+	}
+	return netip.IPv4Unspecified()
 }
 
 func (c *Context) sendOutside(f *openFile, d []byte, to netip.AddrPort) int64 {
@@ -799,7 +824,7 @@ func (c *Context) sendOutside(f *openFile, d []byte, to netip.AddrPort) int64 {
 	if err := c.Net.refuses("udp", to); err != 0 {
 		return err
 	}
-	c.ensureBound(f, c.ownAddress(s))
+	c.ensureBound(f, c.ownAddress(s, to.Addr()))
 	o := s.outs[to]
 	if o == nil {
 		o = newOutside(c.netWake(), true, func(ctx context.Context) (net.Conn, error) { return c.Net.dial(ctx, "udp", to.String()) })
@@ -1023,6 +1048,9 @@ func (c *Context) setOption(f *openFile, level, name, at, size uint64) int64 {
 	b, err := c.B.MemRead(at, min(size, 256))
 	if err != nil {
 		return -EFAULT
+	}
+	if err, ok := c.groupOption(s, f.sockType, level, name, b); ok {
+		return err
 	}
 	const last = 82 // of the options that sockets of every kind have
 	switch {

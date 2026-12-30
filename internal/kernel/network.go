@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// Network is what the sockets of the guest reach outside of it. Only IPv4, and only what
-// the guest starts: no port is ever opened for others. 127.0.0.1 and Unix sockets are
+// Network is what the sockets of the guest reach outside of it. IPv6 only if it has an
+// address of it, and only what the guest starts: no port is ever opened for others. 127.0.0.1 and Unix sockets are
 // always the guest's own, and never this machine's.
 type Network struct {
 	// LAN lets the guest reach private addresses too: the network this machine is in.
@@ -28,6 +28,9 @@ type Network struct {
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	// Address is what the guest is told that its own address is; not valid: DeviceAddress.
 	Address netip.Addr
+	// Address6 is what the guest is told that its IPv6 address is. Not valid: it has none,
+	// and is in a network without IPv6.
+	Address6 netip.Addr
 	// Patience is how long a wait takes real time with nothing arriving, before the
 	// emulator goes back to skipping over it. 0: 30 seconds.
 	Patience time.Duration
@@ -46,6 +49,14 @@ func (n *Network) address() netip.Addr {
 	return DeviceAddress
 }
 
+// address6 is the IPv6 address of the device, if it has one.
+func (n *Network) address6() (netip.Addr, bool) {
+	if n == nil || !n.Address6.Is6() || n.Address6.Is4In6() {
+		return netip.Addr{}, false
+	}
+	return n.Address6, true
+}
+
 var (
 	carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
 	thisHost   = netip.MustParsePrefix("0.0.0.0/8")
@@ -55,8 +66,11 @@ var (
 // refuses gives the error for a destination that the guest may not reach, or 0.
 func (n *Network) refuses(network string, to netip.AddrPort) int64 {
 	ip := to.Addr()
+	_, six := n.address6()
 	switch {
-	case !ip.Is4(), thisHost.Contains(ip), reserved.Contains(ip), ip.IsLoopback(), ip.IsMulticast():
+	case ip.Is6() && (!six || ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast()), !n.LAN && ip.Is6() && !ip.IsGlobalUnicast():
+		return -ENETUNREACH
+	case thisHost.Contains(ip), reserved.Contains(ip), ip.IsLoopback(), ip.IsMulticast():
 		return -ENETUNREACH
 	case !n.LAN && (ip.IsPrivate() || ip.IsLinkLocalUnicast() || carrierNAT.Contains(ip)):
 		return -ENETUNREACH
@@ -70,7 +84,11 @@ func (n *Network) dial(ctx context.Context, network, address string) (net.Conn, 
 	dial := n.Dial
 	if dial == nil {
 		dial = (&net.Dialer{Timeout: 127 * time.Second}).DialContext // as many tries as Linux makes
-		network += "4"
+		if to, err := netip.ParseAddrPort(address); err == nil && to.Addr().Is6() {
+			network += "6"
+		} else {
+			network += "4"
+		}
 	}
 	conn, err := dial(ctx, network, address)
 	if n.Log != nil {

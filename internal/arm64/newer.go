@@ -45,7 +45,7 @@ func decodeNewerLdSt(in *inst, raw uint32) Features {
 		return HasATOMICS
 	case raw&0x3ffffc00 == 0x38bfc000: // LDAPR
 		in.cond, in.sh = modeOff, extZero
-		in.fn = opLoadOff
+		in.fn = opLoadAcquire
 		return HasLRCPC
 	case raw&0x3f208c00 == 0x38200000: // LDADD and the rest
 		in.sh = uint8(raw >> 12 & 7)
@@ -62,9 +62,9 @@ func decodeNewerLdSt(in *inst, raw uint32) Features {
 		}
 		in.sz, in.sh, in.cond = uint8(bytes), ext, modeOff
 		in.imm = sext(uint64(raw>>12&0x1ff), 9)
-		in.fn = opLoadOff
+		in.fn = opLoadAcquire
 		if !load {
-			in.rd, in.fn = xr(raw), opStoreOff
+			in.rd, in.fn = xr(raw), opStoreRelease
 		}
 		return HasILRCPC
 	case raw&0xff200400 == 0xf8200400: // LDRAA, LDRAB
@@ -79,6 +79,7 @@ func decodeNewerLdSt(in *inst, raw uint32) Features {
 
 func opCas(c *CPU, i *inst) {
 	addr := c.R[i.rn]
+	c.aligned(addr, int(i.sz))
 	old := c.Mem.ReadN(addr, int(i.sz))
 	if old == c.R[i.rm]&mask(uint(i.sz)*8) {
 		c.Mem.WriteN(addr, int(i.sz), c.R[i.rd])
@@ -90,6 +91,7 @@ func opCas(c *CPU, i *inst) {
 func opCasp(c *CPU, i *inst) {
 	addr, n := c.R[i.rn], int(i.sz)
 	m := mask(uint(n) * 8)
+	c.aligned(addr, 2*n)
 	c.Mem.guestPage(MemRead, addr, 2*n, 0)
 	lo, hi := c.Mem.ReadN(addr, n), c.Mem.ReadN(addr+uint64(n), n)
 	if lo == c.R[i.rm]&m && hi == c.R[i.rm+1]&m { // R[31] is XZR
@@ -103,6 +105,7 @@ func opCasp(c *CPU, i *inst) {
 
 func opSwp(c *CPU, i *inst) {
 	addr := c.R[i.rn]
+	c.aligned(addr, int(i.sz))
 	old := c.Mem.ReadN(addr, int(i.sz))
 	c.Mem.WriteN(addr, int(i.sz), c.R[i.rm])
 	c.R[i.rd] = old
@@ -112,6 +115,7 @@ func opSwp(c *CPU, i *inst) {
 func opLdAtomic(c *CPU, i *inst) {
 	addr := c.R[i.rn]
 	n := uint(i.sz) * 8
+	c.aligned(addr, int(i.sz))
 	old := c.Mem.ReadN(addr, int(i.sz))
 	s := c.R[i.rm]
 	v := old
@@ -247,7 +251,7 @@ func (c *CPU) decodeNewerSys(in *inst, raw uint32) Features {
 			if raw>>5&31 != 31 {
 				return 0
 			}
-			in.rn, in.rm = rLR, rSP
+			in.rn, in.rm, in.imm = rLR, rSP, 1 // a return may land anywhere
 		}
 		in.fn = opBra
 		if link {
@@ -418,12 +422,21 @@ func opPacga(c *CPU, i *inst) {
 	c.PC += 4
 }
 
-func opBra(c *CPU, i *inst) { c.PC = c.authenticate(c.R[i.rn], c.R[i.rm], i.sh) }
+func opBra(c *CPU, i *inst) {
+	to := c.authenticate(c.R[i.rn], c.R[i.rm], i.sh)
+	if c.Mem.hasGuarded && i.imm == 0 {
+		c.land(to, c.jump(i.rn))
+	}
+	c.PC = to
+}
 
 func opBlra(c *CPU, i *inst) {
-	t := c.authenticate(c.R[i.rn], c.R[i.rm], i.sh)
+	to := c.authenticate(c.R[i.rn], c.R[i.rm], i.sh)
 	c.R[rLR] = c.PC + 4
-	c.PC = t
+	if c.Mem.hasGuarded {
+		c.land(to, byCall)
+	}
+	c.PC = to
 }
 
 func opLdra(c *CPU, i *inst) {

@@ -39,17 +39,17 @@ func TestAndroidsLibrariesKeepToThemselves(t *testing.T) {
 		}
 		crypto, ssl := e.FindModule("libcrypto.so"), e.FindModule("libssl.so")
 		want, _ := crypto.Sym("SHA1_Init")
-		if got, ok := e.resolver(ssl)("SHA1_Init", loader.Import); !ok || got != want {
+		if got, ok := e.resolver(ssl)(loader.Sym{Name: "SHA1_Init"}, loader.Import); !ok || got != want {
 			t.Errorf("libssl uses the SHA1_Init at 0x%x, and libcrypto's is at 0x%x", got, want)
 		}
 		for name, ref := range map[string]loader.Ref{"SHA1_Init": loader.Defined, "nobody_has_it": loader.WeakImport} {
-			if got, ok := e.resolver(crypto)(name, ref); ok {
+			if got, ok := e.resolver(crypto)(loader.Sym{Name: name}, ref); ok {
 				t.Errorf("libcrypto was given another %s, at 0x%x", name, got)
 			}
 		}
 		root := e.MainModule()
 		own, _ := root.Sym("shared")
-		if got, ok := e.resolver(root)("shared", loader.CopySource); !ok || got == own || e.ModuleAt(got) != e.FindModule("libfirst.so") {
+		if got, ok := e.resolver(root)(loader.Sym{Name: "shared"}, loader.CopySource); !ok || got == own || e.ModuleAt(got) != e.FindModule("libfirst.so") {
 			t.Errorf("a COPY relocation of root's would take the variable at 0x%x", got)
 		}
 	})

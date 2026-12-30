@@ -63,7 +63,7 @@ func (e *Emulator) libraryOpen(caller *Module, name string, flags uint64) (handl
 	base, dir := path.Base(name), path.Dir(name)
 	system := isSystemLibPath(name)
 	if m := e.FindModule(base); m != nil && !m.sysLib && !system {
-		return m.Base, ""
+		return e.handleOf(m), ""
 	}
 	notFound := fmt.Sprintf("dlopen failed: library %q not found", name)
 	switch {
@@ -91,7 +91,7 @@ func (e *Emulator) libraryOpen(caller *Module, name string, flags uint64) (handl
 			}
 			if m, err := e.loadBytes(data, base, false); err == nil {
 				_ = e.RunInit(m)
-				return m.Base, ""
+				return e.handleOf(m), ""
 			}
 			return 0, notFound
 		}
@@ -101,7 +101,7 @@ func (e *Emulator) libraryOpen(caller *Module, name string, flags uint64) (handl
 	if host, sysLib := e.locateNeeded(base, caller.path); host != "" && !sysLib {
 		if m, err := e.loadModuleInternal(host, base, false); err == nil {
 			_ = e.RunInit(m)
-			return m.Base, ""
+			return e.handleOf(m), ""
 		}
 	}
 	return 0, notFound
@@ -111,12 +111,12 @@ func (e *Emulator) libraryOpen(caller *Module, name string, flags uint64) (handl
 // well, since every device has them, but nothing is found in them.
 func (e *Emulator) openPublic(base string) (handle uint64, message string) {
 	if m := e.FindModule(base); m != nil {
-		return m.Base, ""
+		return e.handleOf(m), ""
 	}
 	if host, sysLib := e.locateNeeded(base, ""); host != "" && sysLib {
 		if m, err := e.loadModuleInternal(host, base, true); err == nil {
 			_ = e.RunInit(m)
-			return m.Base, ""
+			return e.handleOf(m), ""
 		}
 	}
 	return dlNDKHandle, ""
@@ -160,7 +160,7 @@ func (e *Emulator) librarySym(caller *Module, handle uint64, name string) (addr 
 		return 0, undefined
 	}
 	for _, m := range e.modules {
-		if m.Base != handle {
+		if !e.isHandle(m, handle) {
 			continue
 		}
 		if a, ok := e.symIn(breadthFirst(m), name); ok {
@@ -175,7 +175,7 @@ func (e *Emulator) librarySym(caller *Module, handle uint64, name string) (addr 
 }
 
 func (e *Emulator) knownHandle(h uint64) bool {
-	return h == 0 || h == dlGlobalHandle || h == dlNDKHandle || slices.ContainsFunc(e.modules, func(m *Module) bool { return m.Base == h })
+	return h == 0 || h == dlGlobalHandle || h == dlNDKHandle || slices.ContainsFunc(e.modules, func(m *Module) bool { return e.isHandle(m, h) })
 }
 
 // hostDlclose keeps every library: nothing here is unloaded.
@@ -190,10 +190,24 @@ func hostDlclose(e *Emulator, b emu.Backend) {
 }
 
 // hostDlvsym is dlsym with a version. The ones of the system's libraries are LIBC,
-// LIBC_N and so on, and nothing here has two.
+// LIBC_N and so on, and none of them has two of a symbol.
 func hostDlvsym(e *Emulator, b emu.Backend) {
 	name, _ := e.ReadCStr(e.arg(b, 1))
 	version, _ := e.ReadCStr(e.arg(b, 2))
+	if handle := e.arg(b, 0); handle != 0 {
+		for _, m := range e.modules {
+			if !e.isHandle(m, handle) {
+				continue
+			}
+			for _, o := range breadthFirst(m) { // those that say which versions they have
+				if a, ok := e.symVersion(o, name, version); ok && !o.sysLib {
+					e.dlErr = ""
+					_ = b.RegWrite(emu.RegX0, a)
+					return
+				}
+			}
+		}
+	}
 	if !strings.HasPrefix(version, "LIBC") && version != "LIBLOG" {
 		e.dlErr = fmt.Sprintf("undefined symbol: %s, version %s", name, version)
 		_ = b.RegWrite(emu.RegX0, 0)

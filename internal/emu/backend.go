@@ -35,6 +35,7 @@ const (
 	ProtWrite = 2
 	ProtExec  = 4
 	ProtAll   = ProtRead | ProtWrite | ProtExec
+	ProtBTI   = 0x10 // PROT_BTI, of arm64
 )
 
 // Reg is an abstract ARM64 register id. Each backend translates it to its own
@@ -284,6 +285,10 @@ type SharedMapper interface {
 	SharedMapped(*SharedPage) bool
 	// WriteShared changes a page, wherever it is.
 	WriteShared(p *SharedPage, off int, src []byte) error
+	// SetBeyond says whether a page is after the end of its file, where nobody can use
+	// it, and Beyond whether the one at addr is.
+	SetBeyond(p *SharedPage, beyond bool)
+	Beyond(addr uint64) bool
 }
 
 // Space is an address space.

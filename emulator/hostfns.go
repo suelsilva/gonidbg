@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"cmp"
 	"encoding/binary"
 	"fmt"
 	"path/filepath"
@@ -114,7 +115,7 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 		handle, message := e.libraryOpen(caller, rawName, uint64(uint32(flags)))
 		const rtldGlobal = 0x100
 		for _, m := range e.modules {
-			if m.Base == handle && flags&rtldGlobal != 0 {
+			if e.isHandle(m, handle) && flags&rtldGlobal != 0 {
 				for _, dep := range breadthFirst(m) {
 					dep.global = true
 				}
@@ -127,7 +128,7 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 	base := filepath.Base(rawName)
 	if m := e.FindModule(base); m != nil {
 		e.dlErr = ""
-		_ = b.RegWrite(emu.RegX0, m.Base)
+		_ = b.RegWrite(emu.RegX0, e.handleOf(m))
 		return
 	}
 
@@ -158,7 +159,7 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 		if lerr == nil {
 			_ = e.RunInit(m)
 			e.dlErr = ""
-			_ = b.RegWrite(emu.RegX0, m.Base)
+			_ = b.RegWrite(emu.RegX0, e.handleOf(m))
 			return
 		}
 	}
@@ -177,7 +178,7 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 				m.init.done = true
 			}
 			e.dlErr = ""
-			_ = b.RegWrite(emu.RegX0, m.Base)
+			_ = b.RegWrite(emu.RegX0, e.handleOf(m))
 			return
 		}
 	}
@@ -187,6 +188,14 @@ func hostDlopen(e *Emulator, b emu.Backend) {
 		fmt.Printf("[dlopen] %s -> NULL (%s)\n", rawName, e.dlErr)
 	}
 	_ = b.RegWrite(emu.RegX0, 0)
+}
+
+// handleOf is what dlopen returns for a library: on Android 6 its soinfo, in which programs
+// of the time look.
+func (e *Emulator) handleOf(m *Module) uint64 { return cmp.Or(e.soinfo(m), m.Base) }
+
+func (e *Emulator) isHandle(m *Module, h uint64) bool {
+	return h != 0 && (h == m.Base || h == e.soinfo(m))
 }
 
 func isSystemLibPath(guestPath string) bool {
@@ -270,7 +279,7 @@ func (e *Emulator) dlsym(handle uint64, name string) (uint64, bool) {
 		return a, ok
 	default: // what dlopen returned: that library and its dependencies
 		for _, m := range e.modules {
-			if m.Base == handle {
+			if e.isHandle(m, handle) {
 				if a, ok := e.symIn(breadthFirst(m), name); ok {
 					return a, true
 				}

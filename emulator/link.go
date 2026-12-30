@@ -2,6 +2,7 @@ package emulator
 
 import (
 	"cmp"
+	"debug/elf"
 	"errors"
 	"fmt"
 	"os"
@@ -22,7 +23,7 @@ import (
 // Three things are looser than on a device. Android's libraries only look at each
 // other, as if they had been loaded before the app. What the search does not find is
 // taken from any other library, and then answered by a stub, where a device would
-// refuse to load. And symbol versions are not compared.
+// refuse to load. And Android's libraries give what they have whatever its version.
 
 // LoadModuleBytes maps + links an in-memory ELF shared object and records its
 // exports (without running DT_INIT/init_array).
@@ -239,6 +240,13 @@ func (e *Emulator) link(g *linkGroup, root *Module) (failed *Module, err error) 
 		if lo, hi := m.Base+m.Img.RelroAddr&^0xfff, m.Base+m.Img.RelroEnd&^0xfff; hi > lo {
 			m.relro = e.be.MemProtect(lo, hi-lo, emu.ProtRead) == nil
 		}
+		if m.Img.GuardedCode && e.kctx.HasBTI && e.android.api >= 30 {
+			for _, s := range m.Img.Segments {
+				if lo, hi := m.Base+pageDown(s.Vaddr), m.Base+pageUp(s.Vaddr+s.MemSz); s.Flags&elf.PF_X != 0 {
+					_ = e.be.MemProtect(lo, hi-lo, emu.ProtRead|emu.ProtExec|emu.ProtBTI)
+				}
+			}
+		}
 		m.Img.DropLinkData()
 		if e.cfg.Verbose {
 			fmt.Printf("[load] %-20s base=0x%x span=0x%x exports=%d needed=%v\n",
@@ -251,12 +259,13 @@ func (e *Emulator) link(g *linkGroup, root *Module) (failed *Module, err error) 
 				continue
 			}
 			for name, off := range m.Img.Exports {
-				if _, exists := e.syms[name]; !exists {
+				if _, exists := e.syms[name]; !exists && (sysLib || !m.Img.Hidden[name]) {
 					e.syms[name] = m.Base + off
 				}
 			}
 		}
 	}
+	e.publish()
 	return nil, e.be.FlushCache()
 }
 
@@ -290,6 +299,7 @@ func (e *Emulator) unload(g *linkGroup) {
 	for _, m := range g.modules {
 		e.unmapModule(m)
 	}
+	e.publish()
 }
 
 func (e *Emulator) unmapModule(m *Module) {
@@ -344,8 +354,26 @@ func (e *Emulator) settleIFunc(m *Module, name string) {
 	delete(m.Img.IFuncs, name)
 }
 
+// symVersion is symOf for who asks for a version of the symbol. Android's own libraries
+// here are of one version, and give what they have.
+func (e *Emulator) symVersion(m *Module, name, version string) (uint64, bool) {
+	if !m.sysLib && m.Img != nil {
+		off, usual, ok := m.Img.Find(name, version)
+		if !ok {
+			return 0, false
+		}
+		if !usual {
+			return m.Base + off, true
+		}
+	}
+	return e.symOf(m, name)
+}
+
 // symOf is the address m gives to others for a symbol of its own.
 func (e *Emulator) symOf(m *Module, name string) (uint64, bool) {
+	if !m.sysLib && m.Img != nil && m.Img.Hidden[name] {
+		return 0, false
+	}
 	if m.Img.IFuncs[name] {
 		e.settleIFunc(m, name)
 	}
@@ -369,7 +397,8 @@ func (e *Emulator) symIn(modules []*Module, name string) (uint64, bool) {
 
 // resolver looks up what the relocations of m refer to.
 func (e *Emulator) resolver(m *Module) loader.Resolver {
-	return func(name string, ref loader.Ref) (uint64, bool) {
+	return func(s loader.Sym, ref loader.Ref) (uint64, bool) {
+		name := s.Name
 		if m.sysLib {
 			if ref == loader.Defined {
 				return 0, false
@@ -388,7 +417,7 @@ func (e *Emulator) resolver(m *Module) loader.Resolver {
 				}
 				continue
 			}
-			if a, ok := e.symOf(o, name); ok {
+			if a, ok := e.symVersion(o, name, s.Version); ok {
 				return a, true
 			}
 		}

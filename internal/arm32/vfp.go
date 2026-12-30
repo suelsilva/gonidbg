@@ -565,12 +565,16 @@ func opVstrD(c *CPU, i *inst) {
 }
 
 func opVldrS(c *CPU, i *inst) {
-	c.setS(i.rd, uint64(c.Mem.Read32(uint64(c.R[i.rn]+i.imm))))
+	at := c.R[i.rn] + i.imm
+	c.aligned(at, 4)
+	c.setS(i.rd, uint64(c.Mem.Read32(uint64(at))))
 	c.PC += uint64(i.n)
 }
 
 func opVstrS(c *CPU, i *inst) {
-	c.Mem.Write32(uint64(c.R[i.rn]+i.imm), uint32(c.s(i.rd)))
+	at := c.R[i.rn] + i.imm
+	c.aligned(at, 4)
+	c.Mem.Write32(uint64(at), uint32(c.s(i.rd)))
 	c.PC += uint64(i.n)
 }
 
@@ -579,6 +583,7 @@ func opVldm(c *CPU, i *inst) {
 	var got [64]uint32
 	at := c.R[i.rn] + i.imm
 	n := int(i.ra & 63)
+	c.aligned(at, 4)
 	for k := range n {
 		got[k] = c.Mem.Read32(uint64(at + uint32(k)*4))
 	}
@@ -598,6 +603,7 @@ func opVldm(c *CPU, i *inst) {
 func opVstm(c *CPU, i *inst) {
 	at := c.R[i.rn] + i.imm
 	n := int(i.ra)
+	c.aligned(at, 4)
 	if n > 0 {
 		c.Mem.CheckWrite(uint64(at), 4)
 		c.Mem.CheckWrite(uint64(at+uint32(n-1)*4), 4)

@@ -1,0 +1,8 @@
+protect 0
+c        blr ok br ok br x16 ok from inside [4 2 +0] by x16 ok ret ok
+j        blr [4 2 +10] br ok br x16 ok from inside ok by x16 ok ret ok
+jc       blr ok br ok br x16 ok from inside ok by x16 ok ret ok
+none     blr [4 2 +30] br [4 2 +30] br x16 [4 2 +30] from inside [4 2 +30] by x16 [4 2 +30] ret ok
+paciasp  blr ok br ok br x16 ok from inside [4 2 +40] by x16 ok ret ok
+nop      blr [4 2 +50] br [4 2 +50] br x16 [4 2 +50] from inside [4 2 +50] by x16 [4 2 +50] ret ok
+brk      blr [5 1 +60] br [5 1 +60] br x16 [5 1 +60] from inside [5 1 +60] by x16 [5 1 +60] ret [5 1 +60]

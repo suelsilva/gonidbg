@@ -76,7 +76,7 @@ func (m *Memory) Copy(from *AddressSpace) *AddressSpace {
 	var last3 *ptL3
 	at := noVPN
 	eachPage(l1, func(vpn uint64, p *page) {
-		q := &page{prot: p.prot, shared: p.shared, cow: p.cow}
+		q := &page{prot: p.prot, shared: p.shared, cow: p.cow, from: p.from, guarded: p.guarded}
 		switch s := p.shared; {
 		case s != nil:
 			q.data, to.hasShared = s.data, true

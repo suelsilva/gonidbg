@@ -79,6 +79,9 @@ func decodeNEONMem(in *inst, raw uint32) handler {
 	in.amt = 8 << size
 	in.ra = uint8(count * regs * 8)
 	in.imm2 = how | count<<elemCount | regs<<elemRegs
+	if align != 0 {
+		in.imm = 4 << align
+	}
 	return opElements
 }
 
@@ -86,6 +89,7 @@ func decodeNEONLane(in *inst, raw, how uint32) handler {
 	count := raw>>8&3 + 1
 	size, ia := raw>>10&3, raw>>4&15
 	step := false
+	align := uint32(0)
 	if size == 3 { // to all lanes
 		if how&elemStore != 0 {
 			return nil
@@ -118,6 +122,12 @@ func decodeNEONLane(in *inst, raw, how uint32) handler {
 		}
 		step = wide && count > 1
 		how |= elemAll
+		if aligned {
+			align = min(count<<(raw>>6&3), 8)
+			if raw>>6&3 == 3 {
+				align = 16
+			}
+		}
 	} else {
 		in.imm = ia >> (size + 1)
 		if size != 0 {
@@ -138,6 +148,14 @@ func decodeNEONLane(in *inst, raw, how uint32) handler {
 			return nil
 		}
 		how |= elemLane
+		switch {
+		case count == 1 && (size == 1 && ia&1 != 0 || size == 2 && ia&3 == 3), count == 2 && ia&1 != 0:
+			align = count << size
+		case count == 4 && size == 2 && ia&3 != 0:
+			align = 4 << (ia & 3)
+		case count == 4 && size != 2 && ia&1 != 0:
+			align = 4 << size
+		}
 	}
 	last := uint32(in.rd) + count - 1
 	if step {
@@ -153,6 +171,7 @@ func decodeNEONLane(in *inst, raw, how uint32) handler {
 	in.amt = 8 << size
 	in.ra = uint8(count << size)
 	in.imm2 = how | count<<elemCount
+	in.imm |= align << 8
 	return opElement
 }
 
@@ -169,6 +188,9 @@ func (c *CPU) elemBase(i *inst, base uint32) {
 // opElements moves whole registers. Nothing changes if part of it faults.
 func opElements(c *CPU, i *inst) {
 	base := c.R[i.rn]
+	if i.imm != 0 {
+		c.aligned(base, i.imm)
+	}
 	how, store := i.imm2, i.imm2&elemStore != 0
 	count, regs := uint8(how>>elemCount&15), uint8(how>>elemRegs&15)
 	if count == 1 && c.wholeRegisters(i, base, regs, store) {
@@ -189,9 +211,9 @@ func opElements(c *CPU, i *inst) {
 			at := uint64(base + 8*uint32(k))
 			if store {
 				v := c.D[(i.rd+k)&31]
-				c.writePair(at, uint32(v), uint32(v>>32))
+				c.writeTwo(at, uint32(v), uint32(v>>32))
 			} else {
-				got[k&3] = c.readPair(at)
+				got[k&3] = c.readTwo(at)
 			}
 		}
 		if !store {
@@ -256,6 +278,9 @@ func (c *CPU) wholeRegisters(i *inst, base uint32, regs uint8, store bool) bool 
 // opElement moves one structure, to or from a lane, or to all of them.
 func opElement(c *CPU, i *inst) {
 	base := c.R[i.rn]
+	if n := i.imm >> 8; n != 0 {
+		c.aligned(base, n)
+	}
 	how := i.imm2
 	count, step := uint8(how>>elemCount&15), uint8(1)
 	if how&elemStep != 0 {

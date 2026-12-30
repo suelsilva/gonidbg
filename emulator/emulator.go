@@ -144,6 +144,10 @@ type Config struct {
 	// fields limit it, or put something else in the place of the world. nil: there is no
 	// network, as for an application without the permission INTERNET.
 	Network *Network
+	// Services are the system's that native code finds through /dev/binder, by name, as
+	// "android.system.keystore2.IKeystoreService/default". The service manager itself is
+	// always there. Java code does not come by here: see JNI.
+	Services map[string]Service
 	// Exec, if not nil, is asked what comes of a program that the guest runs (execve, which
 	// system and popen come down to): there are none here. It fills in what the program
 	// writes and the number it ends with, and returns true; or false, for one that there
@@ -163,6 +167,11 @@ type Config struct {
 
 // Network is what the guest's sockets reach. See Config.Network.
 type Network = kernel.Network
+
+// Service answers one call of a service of the system: the code of the method and the parcel
+// as it came, with the name of the interface at its beginning. status is 0 or one of
+// Android's errors, as -74 for a method that there is not; then there is no reply.
+type Service = kernel.Service
 
 const defaultPid = 28859
 
@@ -294,6 +303,7 @@ type Emulator struct {
 	threadExit  uint64            // where a start routine returns to
 	compatTried bool              // compatLib was loaded, or could not be
 	auxv        map[uint64]uint64 // AT_ number -> value
+	records     linkRecords       // what the linker keeps about the libraries
 	unanswered  map[string]int    // JNIUnanswered
 	strictErr   error             // StrictJNI: what stopped the call
 	propInfos   map[string]uint64 // property name -> guest prop_info
@@ -664,6 +674,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 	}
 	e.kctx.Elapsed() // starts the clock
 	e.kctx.Net, e.kctx.Exec, e.kctx.Enter = cfg.Network, cfg.Exec, e.enterOf
+	e.kctx.Services, e.kctx.AndroidAPI = cfg.Services, e.android.api
 	e.fs.Others, e.fs.Tracer, e.fs.State = e.kctx.Processes, e.kctx.TracerOf, e.threadState
 	e.kctx.Skipped = func() time.Duration { return e.schedNow - e.waited }
 	e.kctx.HasThread = func(tid int) bool {
@@ -727,7 +738,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 	// Diagnose unmapped/protected accesses during bring-up.
 	if _, err := be.HookMemInvalid(func(b emu.Backend, typ int, addr uint64, size int, val int64) bool {
 		pc, _ := b.RegRead(emu.RegPC)
-		e.memFault(addr, pc)
+		e.memFault(typ, addr, pc)
 		if e.cfg.Verbose {
 			fmt.Printf("[mem] INVALID access type=%d addr=0x%x size=%d value=0x%x pc=0x%x (%s)\n",
 				typ, addr, size, uint64(val), pc, e.NearestSym(pc))
@@ -772,6 +783,7 @@ func (e *Emulator) boot() error {
 	e.threadExit = e.afterStartRoutine(e.modules[0])
 
 	progname, environ := e.setupDevice()
+	e.programImage()
 	e.registerMainThread(e.modules[0])
 	if e.android.startsItself() {
 		if err := e.startLibc(progname, environ); err != nil {

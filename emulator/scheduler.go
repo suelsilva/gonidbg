@@ -1070,7 +1070,7 @@ func isWaitSyscall(num uint64) bool {
 	case kernel.SYS_ppoll, kernel.SYS_pselect6, kernel.SYS_epoll_pwait, kernel.SYS_read, kernel.SYS_readv, kernel.SYS_recvfrom,
 		kernel.SYS_recvmsg, kernel.SYS_recvmmsg, kernel.SYS_connect, kernel.SYS_accept, kernel.SYS_accept4, kernel.SYS_write, kernel.SYS_writev,
 		kernel.SYS_wait4, kernel.SYS_waitid, kernel.SYS_sendto, kernel.SYS_sendmsg, kernel.SYS_sendmmsg, kernel.SYS_rt_sigtimedwait, kernel.SYS_rt_sigsuspend, kernel.SYS_splice, kernel.SYS_tee,
-		kernel.SYS_flock, kernel.SYS_fcntl, kernel.ARM32fcntl64, kernel.ARM32sigsuspend:
+		kernel.SYS_flock, kernel.SYS_fcntl, kernel.SYS_ioctl, kernel.ARM32fcntl64, kernel.ARM32sigsuspend:
 		return true
 	}
 	return false

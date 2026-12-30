@@ -35,6 +35,9 @@ func (b interpMemory) WriteShared(p *SharedPage, off int, src []byte) error {
 	return b.mem.WriteShared(p, off, src)
 }
 
+func (b interpMemory) SetBeyond(p *SharedPage, beyond bool) { b.mem.SetBeyond(p, beyond) }
+func (b interpMemory) Beyond(addr uint64) bool              { return b.mem.Beyond(addr) }
+
 func (b interpMemory) MemUnmap(addr, size uint64) error { return b.mem.Unmap(addr, size) }
 
 func (b interpMemory) MemProtect(addr, size uint64, prot int) error {

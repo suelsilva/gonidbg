@@ -62,7 +62,7 @@ func TestWeakUndefResolvesToZero(t *testing.T) {
 		{Name: "normal", Value: 0x40, Bind: elf.STB_GLOBAL},
 	}}
 	const base = 0x12340000
-	noResolve := func(string, Ref) (uint64, bool) { return 0, false }
+	noResolve := func(Sym, Ref) (uint64, bool) { return 0, false }
 
 	if v, err := img.symValue(1, base, Linking{Resolve: noResolve}); err != nil || v != 0 {
 		t.Errorf("weak undef: got (%#x, %v), want (0, nil)", v, err)
@@ -80,7 +80,7 @@ func TestWeakUndefResolvesToZero(t *testing.T) {
 	// One of another library may come before the library's own, but not before one
 	// that is local, a constant, or in a library linked with -Bsymbolic.
 	img.Syms = append(img.Syms, Sym{Name: "local", Value: 0x80, Bind: elf.STB_LOCAL})
-	other := func(_ string, ref Ref) (uint64, bool) { return 0x7000, ref == Defined }
+	other := func(_ Sym, ref Ref) (uint64, bool) { return 0x7000, ref == Defined }
 	for sym, want := range map[uint32]uint64{3: 0x1234, 4: 0x7000, 5: base + 0x80} {
 		if v, err := img.symValue(sym, base, Linking{Resolve: other}); err != nil || v != want {
 			t.Errorf("%s: got (%#x, %v), want (%#x, nil)", img.Syms[sym].Name, v, err, want)
@@ -109,7 +109,7 @@ func TestCopyAsksForAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := linker{img: &Image{Syms: []Sym{{}, {Name: "v", Size: 8, Bind: elf.STB_GLOBAL}}}, be: be, base: 0x1000,
-		Linking: Linking{Resolve: func(_ string, ref Ref) (uint64, bool) { return 0x9000, ref == CopySource }}}
+		Linking: Linking{Resolve: func(_ Sym, ref Ref) (uint64, bool) { return 0x9000, ref == CopySource }}}
 	if err := l.arm64(Reloc{Offset: 0x20, Type: uint32(elf.R_AARCH64_COPY), Sym: 1}); err != nil {
 		t.Fatal(err)
 	}

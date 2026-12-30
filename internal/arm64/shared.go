@@ -11,7 +11,45 @@ import (
 type SharedPage struct {
 	data *[PageSize]byte // nil until first written, like that of a page
 	at   []uint64        // the page numbers it was given; some may have another page by now
+
+	beyond bool     // it is after the end of the file: nobody can use it
+	copied []uint64 // where a private mapping had it, and has a copy of its own
 }
+
+// Beyond reports whether the page is after the end of its file.
+func (s *SharedPage) Beyond() bool { return s.beyond }
+
+// SetBeyond says that a page is after the end of its file, or no longer. Then nothing is
+// left in it, nor in the copies that private mappings have made of it.
+func (m *Memory) SetBeyond(s *SharedPage, beyond bool) {
+	if s.beyond == beyond {
+		return
+	}
+	s.beyond = beyond
+	if beyond {
+		for _, vpn := range s.copied {
+			if p := m.lookup(vpn); p != nil && p.from == s {
+				m.markDirty(vpn, p)
+				p.shared, p.cow, p.from, p.data = s, true, nil, s.data
+				s.isAt(vpn)
+			}
+		}
+		s.copied = nil
+		if s.data != nil {
+			clear(m.writableShared(s)[:])
+		}
+	}
+	m.sharers(s, func(vpn uint64, p *page) { m.dropCode(vpn, p) })
+	m.flushTLB()
+}
+
+// Beyond reports whether an access to addr is of a page after the end of a file.
+func (m *Memory) Beyond(addr uint64) bool {
+	p := m.lookup(untag(addr) >> PageBits)
+	return p != nil && p.beyond()
+}
+
+func (p *page) beyond() bool { return p.shared != nil && p.shared.beyond }
 
 // Read copies what the page has from off on.
 func (s *SharedPage) Read(off int, dst []byte) {
@@ -62,6 +100,8 @@ func (m *Memory) unshare(vpn uint64, p *page) {
 		own := *p.data
 		p.data = &own
 	}
+	p.from = p.shared
+	p.from.copied = append(p.from.copied, vpn)
 	p.shared, p.cow = nil, false
 	if e := &m.rtlb[vpn&tlbMask]; e.vpn == vpn {
 		e.vpn = noVPN

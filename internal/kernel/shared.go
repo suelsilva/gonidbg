@@ -36,6 +36,7 @@ func (c *Context) mapPages(key string, addr, length, offset uint64, prot int, pr
 	if have == nil {
 		have = filePages{}
 	}
+	c.extent(key)
 	data := c.wfiles[key]
 	pages := make([]*emu.SharedPage, 0, length/pageSize)
 	for n := offset / pageSize; n < (offset+length)/pageSize; n++ {
@@ -43,6 +44,7 @@ func (c *Context) mapPages(key string, addr, length, offset uint64, prot int, pr
 		if p == nil {
 			p = &emu.SharedPage{}
 			have[n] = p
+			c.mapper().SetBeyond(p, n*pageSize >= uint64(len(data)))
 			if at := n * pageSize; at < uint64(len(data)) {
 				if err := c.mapper().WriteShared(p, 0, data[at:min(at+pageSize, uint64(len(data)))]); err != nil {
 					return err
@@ -61,6 +63,28 @@ func (c *Context) mapPages(key string, addr, length, offset uint64, prot int, pr
 	return nil
 }
 
+// extent marks the mapped pages that are after the end of a file, which a program that uses
+// them is told with SIGBUS, and those that no longer are.
+func (c *Context) extent(key string) {
+	size := uint64(len(c.wfiles[key]))
+	for n, p := range c.shared[key] {
+		c.mapper().SetBeyond(p, n*pageSize >= size)
+	}
+}
+
+// mapBeyond maps what a private mapping of a file has after its end.
+func (c *Context) mapBeyond(addr, length uint64, prot int) error {
+	if c.nowhere == nil {
+		c.nowhere = &emu.SharedPage{}
+		c.mapper().SetBeyond(c.nowhere, true)
+	}
+	pages := make([]*emu.SharedPage, length/pageSize)
+	for i := range pages {
+		pages[i] = c.nowhere
+	}
+	return c.mapper().MapShared(addr, prot, pages, true)
+}
+
 // pull brings to the bytes of a file what was written through its mappings. What is
 // beyond the end of the file is of nobody.
 func (c *Context) pull(key string) {
@@ -75,6 +99,9 @@ func (c *Context) pull(key string) {
 // push takes to the mappings of a file its bytes from one position to another. There are
 // zeros after its end.
 func (c *Context) push(key string, from, to int64) {
+	if len(c.shared[key]) > 0 {
+		c.extent(key)
+	}
 	data := c.wfiles[key]
 	for n, p := range c.shared[key] {
 		lo, hi := max(from, int64(n*pageSize)), min(to, int64(n+1)*pageSize)

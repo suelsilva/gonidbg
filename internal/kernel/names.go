@@ -81,13 +81,13 @@ func (n *Network) names(conn net.Conn) {
 		if list := n.addrinfo(ctx, word[1], word[2], number(3), number(4), number(5), number(6)); list != nil {
 			answer = append([]byte("222\x00"), list...)
 		}
-	case len(word) >= 4 && word[0] == "gethostbyname" && number(3) == afInet:
-		if ips := n.lookup(ctx, word[2]); len(ips) > 0 {
+	case len(word) >= 4 && word[0] == "gethostbyname" && (number(3) == afInet || number(3) == afInet6):
+		if ips := n.lookup(ctx, word[2], number(3)); len(ips) > 0 {
 			answer = append([]byte("222\x00"), hostent(word[2], ips)...)
 		}
 	case len(word) >= 5 && word[0] == "gethostbyaddr" && n.Resolve == nil:
 		ip, err := netip.ParseAddr(word[1])
-		if err != nil || !ip.Is4() {
+		if _, six := n.address6(); err != nil || !ip.Is4() && !six {
 			break
 		}
 		if names, err := net.DefaultResolver.LookupAddr(ctx, ip.String()); err == nil && len(names) > 0 {
@@ -97,9 +97,17 @@ func (n *Network) names(conn net.Conn) {
 	_, _ = conn.Write(answer)
 }
 
-// lookup gives the IPv4 addresses of a name: there is no other route.
-func (n *Network) lookup(ctx context.Context, host string) []netip.Addr {
+// lookup gives the addresses of a name that there is a route to, of a family if it is not 0.
+// Those of IPv6 come first, as RFC 6724 has them.
+func (n *Network) lookup(ctx context.Context, host string, family int) []netip.Addr {
+	_, six := n.address6()
+	if family == afInet6 && !six {
+		return nil
+	}
 	if strings.EqualFold(host, "localhost") {
+		if family == afInet6 {
+			return []netip.Addr{netip.IPv6Loopback()}
+		}
 		return []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1})}
 	}
 	var all []netip.Addr
@@ -107,18 +115,21 @@ func (n *Network) lookup(ctx context.Context, host string) []netip.Addr {
 	if n.Resolve != nil {
 		all, err = n.Resolve(ctx, host)
 	} else {
-		all, err = net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
+		all, err = net.DefaultResolver.LookupNetIP(ctx, map[bool]string{true: "ip", false: "ip4"}[six], host)
 	}
 	if n.Log != nil {
 		n.Log("dns", host, err)
 	}
-	var ips []netip.Addr
+	var ips, old []netip.Addr
 	for _, ip := range all {
-		if ip = ip.Unmap(); ip.Is4() {
+		switch ip = ip.Unmap(); {
+		case ip.Is4() && family != afInet6:
+			old = append(old, ip)
+		case ip.Is6() && six && family != afInet:
 			ips = append(ips, ip)
 		}
 	}
-	return ips
+	return append(ips, old...)
 }
 
 func (n *Network) addrinfo(ctx context.Context, host, service string, flags, family, kind, proto int) []byte {
@@ -126,11 +137,11 @@ func (n *Network) addrinfo(ctx context.Context, host, service string, flags, fam
 	if flags == -1 && family == -1 { // no hints
 		flags, family, kind, proto = 0, 0, 0, 0
 	}
-	if family != 0 && family != afInet {
+	if family != 0 && family != afInet && family != afInet6 {
 		return nil
 	}
 	var ips []netip.Addr
-	if ips = n.lookup(ctx, host); len(ips) == 0 {
+	if ips = n.lookup(ctx, host, family); len(ips) == 0 {
 		return nil
 	}
 	be := binary.BigEndian
@@ -155,8 +166,12 @@ func (n *Network) addrinfo(ctx context.Context, host, service string, flags, fam
 			x[1] = proto
 		}
 		for i, ip := range ips {
-			sockaddr := address{AddrPort: netip.AddrPortFrom(ip, uint16(port))}.bytes(afInet)
-			for _, v := range []int{1, flags, afInet, x[0], x[1], len(sockaddr)} {
+			of := afInet
+			if ip.Is6() {
+				of = afInet6
+			}
+			sockaddr := address{AddrPort: netip.AddrPortFrom(ip, uint16(port))}.bytes(of)
+			for _, v := range []int{1, flags, of, x[0], x[1], len(sockaddr)} {
 				b = be.AppendUint32(b, uint32(v))
 			}
 			b = append(b, sockaddr...)
@@ -176,9 +191,13 @@ func (n *Network) addrinfo(ctx context.Context, host, service string, flags, fam
 func hostent(name string, ips []netip.Addr) []byte {
 	be := binary.BigEndian
 	b := append(be.AppendUint32(nil, uint32(len(name)+1)), name+"\x00"...)
-	b = be.AppendUint32(be.AppendUint32(be.AppendUint32(b, 0), afInet), 4) // no aliases; the type and length of an address
+	family, size := uint32(afInet), 4
+	if len(ips) > 0 && ips[0].Is6() {
+		family, size = afInet6, 16
+	}
+	b = be.AppendUint32(be.AppendUint32(be.AppendUint32(b, 0), family), uint32(size)) // no aliases; the type and length of an address
 	for _, ip := range ips {
-		b = append(append(be.AppendUint32(b, 16), ip.AsSlice()...), make([]byte, 12)...) // each in the space of the longest
+		b = append(append(be.AppendUint32(b, 16), ip.AsSlice()...), make([]byte, 16-size)...) // each in the space of the longest
 	}
 	return be.AppendUint32(b, 0)
 }

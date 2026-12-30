@@ -130,6 +130,18 @@ func (c *Context) request(f *openFile, d []byte) int64 {
 			}
 			if family == 0 || family == afInet6 {
 				message(rtmNewAddr, nlMulti, attribute([]byte{afInet6, 128, permanent, host, 1, 0, 0, 0}, 1, append(make([]byte, 15), 1)))
+				if own, ok := c.Net.address6(); ok {
+					const global, link = 0, 253
+					local := own.As16() // with the same end, as when it was made of it
+					copy(local[:], []byte{0xfe, 0x80, 0, 0, 0, 0, 0, 0})
+					for _, x := range []struct {
+						ip    [16]byte
+						scope byte
+					}{{own.As16(), global}, {local, link}} {
+						b := attribute([]byte{afInet6, 64, 0, x.scope, wlanIndex, 0, 0, 0}, 1, x.ip[:])
+						message(rtmNewAddr, nlMulti, attribute(b, 8, le.AppendUint32(nil, permanent)))
+					}
+				}
 			}
 		}
 		push := func(b []byte) {

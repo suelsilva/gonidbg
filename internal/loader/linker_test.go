@@ -87,7 +87,7 @@ func TestLinkerAppliesRealSo(t *testing.T) {
 	be := newMemBE()
 	const base = uint64(0x12340000)
 	stub := uint64(0xee0000)
-	resolve := func(name string, ref Ref) (uint64, bool) {
+	resolve := func(sym Sym, ref Ref) (uint64, bool) {
 		if ref == Defined {
 			return 0, false
 		}

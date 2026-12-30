@@ -159,6 +159,16 @@ func opMem(c *CPU, i *inst) {
 // Pairs are two accesses of a word, as memory hooks see them on a device, except
 // that the second one wraps at 4 GiB.
 func (c *CPU) readPair(at uint64) uint64 {
+	c.aligned(uint32(at), 4)
+	return c.readTwo(at)
+}
+
+func (c *CPU) writePair(at uint64, lo, hi uint32) {
+	c.aligned(uint32(at), 4)
+	c.writeTwo(at, lo, hi)
+}
+
+func (c *CPU) readTwo(at uint64) uint64 {
 	if b := c.Mem.Readable(at, 8); b != nil {
 		return binary.LittleEndian.Uint64(b)
 	}
@@ -166,7 +176,7 @@ func (c *CPU) readPair(at uint64) uint64 {
 	return uint64(lo) | uint64(c.Mem.Read32(uint64(uint32(at)+4)))<<32
 }
 
-func (c *CPU) writePair(at uint64, lo, hi uint32) {
+func (c *CPU) writeTwo(at uint64, lo, hi uint32) {
 	if b := c.Mem.Writable(at, 8); b != nil {
 		binary.LittleEndian.PutUint64(b, uint64(lo)|uint64(hi)<<32)
 		return
@@ -209,6 +219,7 @@ func decodeMulti(in *inst, list uint32, load, up, before, wback bool) (handler, 
 func opLdm(c *CPU, i *inst) {
 	base := c.R[i.rn]
 	at := base + i.imm2
+	c.aligned(at, 4)
 	var got [16]uint32
 	if b := c.Mem.Readable(uint64(at), 4*uint32(bits.OnesCount32(i.imm))); b != nil {
 		for list := i.imm; list != 0 && len(b) >= 4; list &= list - 1 {
@@ -238,6 +249,7 @@ func opLdm(c *CPU, i *inst) {
 func opStm(c *CPU, i *inst) {
 	base := c.R[i.rn]
 	at := base + i.imm2
+	c.aligned(at, 4)
 	n := uint32(bits.OnesCount32(i.imm))
 	if b := c.Mem.Writable(uint64(at), 4*n); b != nil {
 		for list := i.imm; list != 0 && len(b) >= 4; list &= list - 1 {
@@ -260,8 +272,16 @@ func opStm(c *CPU, i *inst) {
 
 // ---- exclusive accesses. amt is the size in bytes.
 
+// aligned faults for an access that has to be aligned to n bytes, and is not.
+func (c *CPU) aligned(at uint32, n uint32) {
+	if at&(n-1) != 0 {
+		c.Mem.Unaligned(uint64(at), int(n))
+	}
+}
+
 func opLdrex(c *CPU, i *inst) {
 	at := c.R[i.rn] + i.imm
+	c.aligned(at, uint32(i.amt))
 	var v uint64
 	if i.amt == 8 {
 		v = c.Mem.Read64(uint64(at))
@@ -278,6 +298,7 @@ func opLdrex(c *CPU, i *inst) {
 func opStrex(c *CPU, i *inst) {
 	at := c.R[i.rn] + i.imm
 	fail := uint32(1)
+	c.aligned(at, uint32(i.amt))
 	c.Mem.CheckWrite(uint64(at), int(i.amt))
 	if c.excl.size == int(i.amt) && c.excl.addr == at && c.Mem.ReadN(uint64(at), int(i.amt)) == c.excl.val {
 		c.Mem.WriteN(uint64(at), int(i.amt), uint64(c.R[i.ra])<<32|uint64(c.R[i.rd]))
@@ -290,6 +311,7 @@ func opStrex(c *CPU, i *inst) {
 
 func opSwp(c *CPU, i *inst) {
 	at := uint64(c.R[i.rn])
+	c.aligned(uint32(at), uint32(i.amt))
 	v := c.Mem.ReadN(at, int(i.amt))
 	c.Mem.WriteN(at, int(i.amt), uint64(c.R[i.rm]))
 	c.R[i.rd] = uint32(v)
