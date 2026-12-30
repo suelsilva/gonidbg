@@ -358,12 +358,15 @@ func init() {
 	}
 	defineStatic(cls, map[string]javaFunc{
 		"<init>([BII)V": func(c *call) any {
+			if b := c.bytes(0); !c.threw() && len(b) == 0 {
+				return c.throwf(badNumberClass, "Zero length BigInteger")
+			}
 			b := region(c, 0)
 			if c.threw() {
 				return nil
 			}
 			if len(b) == 0 {
-				return c.throwf(badNumberClass, "Zero length BigInteger")
+				return new(big.Int)
 			}
 			return bigFromBytes(b)
 		},

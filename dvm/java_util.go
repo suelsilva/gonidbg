@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
-	"hash/crc32"
 	"strings"
 	"time"
 )
@@ -91,6 +90,39 @@ func init() {
 		},
 	})
 	define("UUID", map[string]javaFunc{
+		"version()I": func(c *call) any { return int32(c.recv.Value.(UUID)[6] >> 4) },
+		"variant()I": func(c *call) any {
+			switch v := c.recv.Value.(UUID)[8]; {
+			case v < 0x80:
+				return int32(0)
+			case v < 0xc0:
+				return int32(2)
+			default:
+				return int32(v >> 5)
+			}
+		},
+		"timestamp()J": func(c *call) any {
+			u := c.recv.Value.(UUID)
+			if u[6]>>4 != 1 {
+				return c.throwf(exUnsupported, "Not a time-based UUID")
+			}
+			h := uint64(u.high())
+			return int64(h&0xfff<<48 | h>>16&0xffff<<32 | h>>32)
+		},
+		"clockSequence()I": func(c *call) any {
+			u := c.recv.Value.(UUID)
+			if u[6]>>4 != 1 {
+				return c.throwf(exUnsupported, "Not a time-based UUID")
+			}
+			return int32(u[8]&0x3f)<<8 | int32(u[9])
+		},
+		"node()J": func(c *call) any {
+			u := c.recv.Value.(UUID)
+			if u[6]>>4 != 1 {
+				return c.throwf(exUnsupported, "Not a time-based UUID")
+			}
+			return u.low() & (1<<48 - 1)
+		},
 		"getMostSignificantBits()J":  func(c *call) any { return c.recv.Value.(UUID).high() },
 		"getLeastSignificantBits()J": func(c *call) any { return c.recv.Value.(UUID).low() },
 	})
@@ -103,6 +135,23 @@ func init() {
 	defineStatic("java/util/Locale", map[string]javaFunc{
 		"getDefault()Ljava/util/Locale;": func(c *call) any { return c.vm.object("java/util/Locale", c.vm.locale()) },
 	})
+	newLocale := func(c *call) any {
+		var p [3]string
+		for i := range c.args.Len() {
+			if p[i] = c.str(i); c.threw() {
+				return nil
+			}
+		}
+		l := Locale{Language: mapASCII(p[0], toLower), Country: mapASCII(p[1], toUpper)}
+		c.unknown = p[2] != ""
+		if old := map[string]string{"he": "iw", "yi": "ji", "id": "in"}[l.Language]; old != "" && !c.vm.modern() {
+			l.Language = old
+		} else if now := map[string]string{"iw": "he", "ji": "yi", "in": "id"}[l.Language]; now != "" && c.vm.host.API >= 34 {
+			l.Language = now
+		}
+		return l
+	}
+	defineStatic("java/util/Locale", map[string]javaFunc{"<init>(" + S + ")V": newLocale, "<init>(" + S + S + ")V": newLocale, "<init>(" + S + S + S + ")V": newLocale})
 	loc := func(f func(l Locale) string) javaFunc {
 		return func(c *call) any { return c.vm.str(f(c.recv.Value.(Locale))) }
 	}
@@ -140,17 +189,9 @@ func init() {
 	})
 
 	defineStatic("java/util/zip/CRC32", map[string]javaFunc{"<init>()V": func(*call) any { return &Checksum{} }})
-	sum := func(c *call, b []byte) any {
-		s := c.recv.Value.(*Checksum)
-		s.v = crc32.Update(s.v, crc32.IEEETable, b)
-		return nil
-	}
 	define("CRC32", map[string]javaFunc{
-		"update([B)V":   func(c *call) any { return sum(c, c.bytes(0)) },
-		"update([BII)V": func(c *call) any { return sum(c, c.region(0)) },
-		"update(I)V":    func(c *call) any { return sum(c, []byte{byte(c.int(0))}) },
-		"getValue()J":   func(c *call) any { return int64(c.recv.Value.(*Checksum).v) },
-		"reset()V":      func(c *call) any { c.recv.Value.(*Checksum).v = 0; return nil },
+		"getValue()J": func(c *call) any { return int64(c.recv.Value.(*Checksum).v) },
+		"reset()V":    func(c *call) any { c.recv.Value.(*Checksum).v = 0; return nil },
 	})
 }
 
@@ -164,6 +205,16 @@ func (u UUID) String() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", u[:4], u[4:6], u[6:8], u[8:10], u[10:])
 }
 
+// mapASCII changes the case of the letters of ASCII only.
+func mapASCII(s string, f func(rune) rune) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x80 {
+			return f(r)
+		}
+		return r
+	}, s)
+}
+
 // Date is the payload of a java.util.Date: milliseconds since 1970.
 type Date int64
 
@@ -175,7 +226,12 @@ func NewDate(vm *VM, t time.Time) *Object { return vm.object("java/util/Date", D
 // Locale is the payload of a java.util.Locale.
 type Locale struct{ Language, Country string }
 
-func (Locale) javaKind() string { return "Locale" }
+func (Locale) javaKind() string       { return "Locale" }
+func (l Locale) javaText(*VM) string  { return strings.TrimSuffix(l.Language+"_"+l.Country, "_") }
+func (l Locale) javaEqual(o any) bool { return l == o }
+func (l Locale) javaHash(vm *VM) int32 {
+	return (HashString(l.Language)*31*31*31 + HashString(l.Country)*31) // of nothing but these two
+}
 
 // Locale is the language and the country that the device is set to.
 func (vm *VM) Locale() (language, country string) {

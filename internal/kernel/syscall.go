@@ -2546,18 +2546,25 @@ func sysFstatfs(c *Context, a [6]uint64) int64 {
 	return c.statfs(p, a[1])
 }
 
+// The disk: 16 GiB, half of it free.
+const (
+	diskBlockSize = 4096
+	diskBlocks    = 16 << 30 / diskBlockSize
+	diskFree      = 8 << 30 / diskBlockSize
+)
+
 func (c *Context) statfs(p string, at uint64) int64 {
 	var st [120]byte
 	put := func(off int, v uint64) { binary.LittleEndian.PutUint64(st[off:], v) }
 	put(0, fileSystem(p))
-	put(8, 4096)         // f_bsize
-	put(16, 16*1024*256) // f_blocks (16 GiB)
-	put(24, 8*1024*256)  // f_bfree  (8 GiB)
-	put(32, 8*1024*256)  // f_bavail (8 GiB)
-	put(40, 1000000)     // f_files
-	put(48, 900000)      // f_ffree
-	put(64, 255)         // f_namelen
-	put(72, 4096)        // f_frsize
+	put(8, diskBlockSize)  // f_bsize
+	put(16, diskBlocks)    // f_blocks
+	put(24, diskFree)      // f_bfree
+	put(32, diskFree)      // f_bavail
+	put(40, 1000000)       // f_files
+	put(48, 900000)        // f_ffree
+	put(64, 255)           // f_namelen
+	put(72, diskBlockSize) // f_frsize
 	if err := c.B.MemWrite(at, st[:]); err != nil {
 		return -EFAULT
 	}

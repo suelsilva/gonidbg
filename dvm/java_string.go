@@ -448,7 +448,7 @@ func init() {
 		if i < 0 || i > len(v) {
 			return c.throwf("java/lang/StringIndexOutOfBoundsException", "offset %d, length %d", i, len(v))
 		}
-		t(c).s = JavaString(slices.Insert(v, i, units(s)...))
+		t(c).set(JavaString(slices.Insert(v, i, units(s)...)))
 		return c.recv
 	}
 	// insertSeq puts a CharSequence in. One that is the builder itself is read while its
@@ -462,7 +462,7 @@ func init() {
 		for k := range n {
 			w[i+k] = w[from+k]
 		}
-		t(c).s = JavaString(w)
+		t(c).set(JavaString(w))
 		return c.recv
 	}
 	charRange := func(c *call, i int) (string, bool) {
@@ -471,7 +471,11 @@ func init() {
 			return "", false
 		}
 		if from < 0 || n < 0 || from > len(v)-n {
-			c.throwf("java/lang/IndexOutOfBoundsException", "Range [%d, %d + %d) out of bounds for length %d", from, from, n, len(v))
+			class := exBounds
+			if i == 1 { // insert
+				class = "java/lang/StringIndexOutOfBoundsException"
+			}
+			c.throwf(class, "Range [%d, %d + %d) out of bounds for length %d", from, from, n, len(v))
 			return "", false
 		}
 		return JavaString(v[from : from+n]), true
@@ -554,7 +558,7 @@ func init() {
 			if to = min(to, len(v)); !c.bounds(from, to, len(v)) {
 				return nil
 			}
-			t(c).s = JavaString(slices.Delete(v, from, to))
+			t(c).set(JavaString(slices.Delete(v, from, to)))
 			return c.recv
 		},
 		"replace(II" + S + self: func(c *call) any {
@@ -566,7 +570,7 @@ func init() {
 			if c.threw() {
 				return nil
 			}
-			t(c).s = JavaString(slices.Concat(v[:from], w, v[to:]))
+			t(c).set(JavaString(slices.Concat(v[:from], w, v[to:])))
 			return c.recv
 		},
 		"deleteCharAt(I" + self: func(c *call) any {
@@ -574,7 +578,7 @@ func init() {
 			if i < 0 || i >= len(v) {
 				return badBuilderIndex(c, i, len(v))
 			}
-			t(c).s = JavaString(slices.Delete(v, i, i+1))
+			t(c).set(JavaString(slices.Delete(v, i, i+1)))
 			return c.recv
 		},
 		"reverse(" + self: func(c *call) any {
@@ -585,7 +589,7 @@ func init() {
 				out = appendRune(out, r)
 				i -= charCount(r)
 			}
-			t(c).s = JavaString(units(string(out)))
+			t(c).set(JavaString(units(string(out))))
 			return c.recv
 		},
 		"repeat(II" + self: func(c *call) any {
@@ -620,7 +624,7 @@ func init() {
 				return badBuilderIndex(c, i, len(v))
 			}
 			v[i] = uint16(c.int(1))
-			t(c).s = JavaString(v)
+			t(c).set(JavaString(v))
 			return nil
 		},
 		"setLength(I)V": func(c *call) any {
@@ -631,7 +635,7 @@ func init() {
 			if c.unknown = n > maxBigBits; c.unknown {
 				return nil
 			}
-			t(c).s = JavaString(append(v, make([]uint16, n)...)[:n])
+			t(c).set(JavaString(append(v, make([]uint16, n)...)[:n]))
 			t(c).ensure(n)
 			return nil
 		},
@@ -751,7 +755,12 @@ func (c *call) strOrEmpty(i int) string {
 	return c.str(i)
 }
 
-func (t *Text) add(s string) { t.s += s }
+func (t *Text) add(s string) { t.set(t.s + s) }
+
+func (t *Text) set(s string) {
+	t.s = s
+	t.ensure(unitLen(s))
+}
 
 // ensure makes room for n characters, as much as Java's builder would make.
 func (t *Text) ensure(n int) {

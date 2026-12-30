@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,8 @@ type recording struct {
 	objs map[int]*Object
 	made map[int]string // which method returned it
 	line int            // of the session
+	at   int            // of the file
+	bad  map[int]bool   // the lines that do not agree
 
 	checked    int
 	unanswered map[string]int
@@ -161,6 +164,13 @@ func (r *recording) show(v any) string {
 			[]byte, []bool, []uint16, []int16, []int32, []int64, []float32, []float64:
 			return r.show(y)
 		}
+		if b := nioOf(x); b != nil {
+			s := fmt.Sprintf("N%d/%d/%d", b.pos, b.limit, b.cap)
+			for i := 0; b.cap <= 64 && i < b.cap; i++ {
+				s += "," + r.show(b.get(r.vm, i))
+			}
+			return s
+		}
 		return "~" + escape(r.vm.text(x))
 	}
 	return fmt.Sprintf("<%T>", v)
@@ -195,9 +205,10 @@ func (r *recording) do(line string) {
 	r.line++
 	r.made[at] = sig
 	bad := func(format string, a ...any) {
+		r.bad[r.at] = true
 		if recvName != "-" {
 			n, _ := strconv.Atoi(recvName[1:])
-			format += " {of " + strings.ReplaceAll(r.made[n], "%", "%%") + "}"
+			format = "line " + strconv.Itoa(r.at) + " " + format + " {of " + strings.ReplaceAll(r.made[n], "%", "%%") + "}"
 		}
 		r.wrong[sig] = append(r.wrong[sig], fmt.Sprintf(format, a...))
 	}
@@ -272,7 +283,7 @@ func (r *recording) do(line string) {
 		return
 	case want == "V":
 	case want == "this":
-		if result != any(recv) {
+		if result != any(recv) && !(strings.HasPrefix(sig, "java/math/") && r.show(result) == r.show(recv)) {
 			bad("(%s) = %s, want the object itself", argText, r.show(result))
 		}
 	case want[0] == '#':
@@ -372,10 +383,11 @@ func replayCalls(t *testing.T, name string, api int) *recording {
 			t.Fatal(err)
 		}
 	}
-	r := &recording{unanswered: map[string]int{}, wrong: map[string][]string{}, total: map[string]int{}}
+	r := &recording{bad: map[int]bool{}, unanswered: map[string]int{}, wrong: map[string][]string{}, total: map[string]int{}}
 	s := bufio.NewScanner(in)
 	s.Buffer(nil, 1<<20)
 	for s.Scan() {
+		r.at++
 		if s.Text() == "=" {
 			r.vm, r.objs, r.made, r.line = NewVM(), map[int]*Object{}, map[int]string{}, 0
 			r.vm.SetHost(Host{API: api})
@@ -411,6 +423,49 @@ func (r *recording) report(t *testing.T, each int) {
 		}
 	}
 	t.Logf("%d calls agree, %d do not; %d methods answer, %d do not", r.checked-n, n, len(r.total)-len(r.unanswered), len(r.unanswered))
+}
+
+// The recordings are of a JVM. Where Android does otherwise, and in what a program has no
+// use for (two readers that take turns on one stream, a Deflater after its end), the lines
+// are in java_calls_known.txt.
+func TestCallsAsJVM(t *testing.T) {
+	b, err := os.ReadFile("testdata/java_calls_known.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]bool{}
+	for _, f := range strings.Fields(string(b)) {
+		known[f] = true
+	}
+	files, _ := filepath.Glob("testdata/calls/*.gz")
+	if len(files) < 5 {
+		t.Fatalf("only %d recordings", len(files))
+	}
+	var lines []string
+	for _, name := range files {
+		short := strings.TrimSuffix(filepath.Base(name), ".gz")
+		t.Run(short, func(t *testing.T) {
+			r := replayCalls(t, name, 34)
+			if r.checked < 1000 {
+				t.Errorf("only %d calls", r.checked)
+			}
+			for n := range r.bad {
+				id := fmt.Sprintf("%s:%d", short, n)
+				lines = append(lines, id)
+				if !known[id] {
+					t.Errorf("%s is new", id)
+				}
+			}
+			if t.Failed() {
+				r.report(t, 1)
+			}
+			replayCalls(t, name, 23) // nothing has to agree, but nothing may break
+		})
+	}
+	if out := os.Getenv("KNOWN"); out != "" {
+		sort.Strings(lines)
+		_ = os.WriteFile(out, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	}
 }
 
 // The calls of another recording, while working on the library:

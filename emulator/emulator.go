@@ -638,7 +638,8 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Uptime:   func() time.Duration { return e.kctx.SinceBoot() },
 		Random:   func(b []byte) { e.kctx.Random(b) },
 		Property: e.GetProperty,
-		Exists:   e.fs.Exists,
+		Exists:   func(path string) bool { _, _, _, ok := e.kctx.FileStat(path); return ok },
+		Memory:   hostMemory{e},
 		Is32Bit:  e.abi.ptr == 4,
 		API:      e.android.api,
 
@@ -656,6 +657,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Arm32:    kind.ptr == 4,
 		Process:  kernel.Process{Pid: pid, Mem: e.mem, Comm: e.fs.Comm()},
 	}
+	e.vm.SetFiles(e.kctx)
 	if cfg.Uptime == 0 {
 		e.kctx.Uptime = defaultUptime
 	}

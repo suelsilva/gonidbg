@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -42,20 +43,39 @@ func javaFloat(v float64, bits int) string {
 // library does not have.
 func encodeCharset(name, s string) ([]byte, bool) {
 	limit := rune(0)
-	switch strings.ToUpper(name) {
-	case "UTF-8", "UTF8":
-		return []byte(strings.ToValidUTF8(s, "?")), true
-	case "US-ASCII", "ASCII":
+	if canon, ok := charsetName(name); ok {
+		name = canon
+	}
+	switch name {
+	case "UTF-8":
+		if !utf8.ValidString(s) { // half a pair, one "?" for each
+			var b []byte
+			for i := 0; i < len(s); {
+				r, n := nextRune(s[i:])
+				if r&^0x7ff == 0xd800 {
+					r = '?'
+				}
+				b = utf8.AppendRune(b, r)
+				i += n
+			}
+			return b, true
+		}
+		return []byte(s), true
+	case "US-ASCII":
 		limit = 0x7f
-	case "ISO-8859-1", "ISO8859-1", "ISO8859_1", "LATIN1":
+	case "ISO-8859-1":
 		limit = 0xff
 	case "UTF-16", "UTF-16BE", "UTF-16LE":
 		var b []byte
-		if strings.EqualFold(name, "UTF-16") && s != "" {
+		if name == "UTF-16" && s != "" {
 			b = []byte{0xfe, 0xff}
 		}
-		for _, u := range units(s) {
-			if strings.EqualFold(name, "UTF-16LE") {
+		v := units(s)
+		for i, u := range v {
+			if isHighSurrogate(u) && !(i+1 < len(v) && isLowSurrogate(v[i+1])) || isLowSurrogate(u) && !(i > 0 && isHighSurrogate(v[i-1])) {
+				u = 0xfffd
+			}
+			if name == "UTF-16LE" {
 				b = append(b, byte(u), byte(u>>8))
 			} else {
 				b = append(b, byte(u>>8), byte(u))
@@ -77,15 +97,18 @@ func encodeCharset(name, s string) ([]byte, bool) {
 
 func decodeCharset(name string, b []byte, modern bool) (string, bool) {
 	limit := byte(0xff)
-	switch strings.ToUpper(name) {
-	case "UTF-8", "UTF8":
+	if canon, ok := charsetName(name); ok {
+		name = canon
+	}
+	switch name {
+	case "UTF-8":
 		return decodeUTF8(b, modern), true
-	case "US-ASCII", "ASCII":
+	case "US-ASCII":
 		limit = 0x7f
-	case "ISO-8859-1", "ISO8859-1", "ISO8859_1", "LATIN1":
+	case "ISO-8859-1":
 	case "UTF-16", "UTF-16BE", "UTF-16LE":
-		little := strings.EqualFold(name, "UTF-16LE")
-		if strings.EqualFold(name, "UTF-16") && len(b) >= 2 && (b[0] == 0xff && b[1] == 0xfe || b[0] == 0xfe && b[1] == 0xff) {
+		little := name == "UTF-16LE"
+		if name == "UTF-16" && len(b) >= 2 && (b[0] == 0xff && b[1] == 0xfe || b[0] == 0xfe && b[1] == 0xff) {
 			little = b[0] == 0xff
 			b = b[2:]
 		}
@@ -95,7 +118,11 @@ func decodeCharset(name string, b []byte, modern bool) (string, bool) {
 				u[i] = u[i]<<8 | u[i]>>8
 			}
 		}
-		return JavaString(u), true
+		out := string(utf16.Decode(u))
+		if len(b)%2 != 0 {
+			out += "\ufffd"
+		}
+		return out, true
 	default:
 		return "", false
 	}
@@ -157,9 +184,14 @@ func badPrefix(b []byte, modern bool) int {
 	return n
 }
 
+// otherCharsets are some that a device has and this library has not.
+var otherCharsets = map[string]bool{"GBK": true, "GB2312": true, "GB18030": true, "BIG5": true, "SHIFT_JIS": true, "EUC-JP": true, "EUC-KR": true, "ISO-2022-JP": true,
+	"UTF-32": true, "UTF-32BE": true, "UTF-32LE": true, "UTF-7": true, "KOI8-R": true, "WINDOWS-1250": true, "WINDOWS-1251": true, "WINDOWS-1252": true, "ISO-8859-2": true, "ISO-8859-15": true}
+
 // Charset is the payload of a java.nio.charset.Charset.
 type Charset string
 
+func (Charset) singleton()             {}
 func (Charset) javaKind() string       { return "Charset" }
 func (s Charset) javaText(*VM) string  { return string(s) }
 func (s Charset) javaHash(*VM) int32   { return HashString(string(s)) }
@@ -355,7 +387,7 @@ func init() {
 			statics["java/lang/String->valueOf("+p+")"+S] = func(c *call) any { return c.vm.str(boxText(c.vm, get(c, 0))) }
 			for _, b := range []string{"StringBuilder", "StringBuffer"} {
 				methods["Text.append("+p+")Ljava/lang/"+b+";"] = func(c *call) any {
-					c.recv.Value.(*Text).s += boxText(c.vm, get(c, 0))
+					c.recv.Value.(*Text).add(boxText(c.vm, get(c, 0)))
 					return c.recv
 				}
 			}
@@ -437,28 +469,114 @@ func init() {
 			"<init>(" + CS + ")V": func(c *call) any { return &Text{c.str(0), unitLen(c.str(0)) + 16} },
 		})
 		define("Text", map[string]javaFunc{
-			"append(" + S + self:                     text(func(c *call, t *Text) { t.s += orNull(c, 0) }),
-			"append(" + CS + self:                    text(func(c *call, t *Text) { t.s += orNull(c, 0) }),
-			"append(Ljava/lang/Object;" + self:       text(func(c *call, t *Text) { t.s += orNull(c, 0) }),
-			"append(Ljava/lang/StringBuffer;" + self: text(func(c *call, t *Text) { t.s += orNull(c, 0) }),
-			"append([C" + self:                       text(func(c *call, t *Text) { t.s += JavaString(c.chars(0)) }),
+			"append(" + S + self:                     text(func(c *call, t *Text) { t.add(orNull(c, 0)) }),
+			"append(" + CS + self:                    text(func(c *call, t *Text) { t.add(orNull(c, 0)) }),
+			"append(Ljava/lang/Object;" + self:       text(func(c *call, t *Text) { t.add(orNull(c, 0)) }),
+			"append(Ljava/lang/StringBuffer;" + self: text(func(c *call, t *Text) { t.add(orNull(c, 0)) }),
+			"append([C" + self:                       text(func(c *call, t *Text) { t.add(JavaString(c.chars(0))) }),
 		})
 	}
 	statics["java/lang/Boolean->parseBoolean("+S+")Z"] = func(c *call) any { return c.obj(0) != nil && strings.EqualFold(c.str(0), "true") }
-	defineStatic("java/nio/charset/Charset", map[string]javaFunc{
-		"forName(" + S + ")Ljava/nio/charset/Charset;": func(c *call) any {
-			name := c.str(0)
-			if _, ok := encodeCharset(name, ""); !ok {
-				c.unknown = true
+	const CH = "Ljava/nio/charset/Charset;"
+	lookup := func(c *call, name string) (Charset, bool) {
+		cs, ok := charsetName(name)
+		return Charset(cs), ok
+	}
+	charsetOf := func(c *call, i int) Charset {
+		if c.obj(i) == nil {
+			c.null = true
+			return ""
+		}
+		cs, ok := c.obj(i).Value.(Charset)
+		c.unknown = c.unknown || !ok
+		return cs
+	}
+	badName := func(name string) bool {
+		if name == "" {
+			return true
+		}
+		for i := range len(name) {
+			if x := name[i]; !isAlnum(x) && (i == 0 || strings.IndexByte("-+:_.", x) < 0) {
+				return true
 			}
-			return c.vm.object("java/nio/charset/Charset", Charset(strings.ToUpper(name)))
-		},
-		"defaultCharset()Ljava/nio/charset/Charset;": func(c *call) any {
-			return c.vm.object("java/nio/charset/Charset", Charset("UTF-8"))
+		}
+		return false
+	}
+	charset := func(c *call, cs Charset) any {
+		return c.vm.constant("Charset."+string(cs), "java/nio/charset/Charset", cs)
+	}
+	forName := func(c *call) any {
+		if c.obj(0) == nil {
+			return c.throwf(exIllegal, "Null charset name")
+		}
+		name := c.str(0)
+		if cs, ok := lookup(c, name); ok {
+			return charset(c, cs)
+		}
+		if c.args.Len() > 1 {
+			return c.obj(1)
+		}
+		if badName(name) {
+			return c.throwf("java/nio/charset/IllegalCharsetNameException", "%s", name)
+		}
+		if otherCharsets[strings.ToUpper(name)] {
+			c.unknown = true
+			return nil
+		}
+		return c.throwf("java/nio/charset/UnsupportedCharsetException", "%s", name)
+	}
+	defineStatic("java/nio/charset/Charset", map[string]javaFunc{
+		"forName(" + S + ")" + CH:      forName,
+		"forName(" + S + CH + ")" + CH: forName,
+		"defaultCharset()" + CH:        func(c *call) any { return charset(c, "UTF-8") },
+		"isSupported(" + S + ")Z": func(c *call) any {
+			if c.obj(0) == nil {
+				return c.throwf(exIllegal, "Null charset name")
+			}
+			name := c.str(0)
+			if _, ok := lookup(c, name); ok || otherCharsets[strings.ToUpper(name)] {
+				return true
+			}
+			if badName(name) {
+				return c.throwf("java/nio/charset/IllegalCharsetNameException", "%s", name)
+			}
+			return false
 		},
 	})
 	name := func(c *call) any { return c.vm.str(string(c.recv.Value.(Charset))) }
-	define("Charset", map[string]javaFunc{"name()" + S: name, "toString()" + S: name, "displayName()" + S: name})
+	define("Charset", map[string]javaFunc{"name()" + S: name, "displayName()" + S: name, "displayName(Ljava/util/Locale;)" + S: name,
+		"isRegistered()Z": func(*call) any { return true },
+		"canEncode()Z":    func(*call) any { return true },
+		"compareTo(" + CH + ")I": func(c *call) any {
+			return compareFold(string(c.recv.Value.(Charset)), string(charsetOf(c, 0)))
+		},
+		"contains(" + CH + ")Z": func(c *call) any {
+			a, b := c.recv.Value.(Charset), charsetOf(c, 0)
+			return strings.HasPrefix(string(a), "UTF") || b == "US-ASCII" || a == b
+		},
+		"encode(" + S + ")Ljava/nio/ByteBuffer;": func(c *call) any {
+			b, _ := encodeCharset(string(c.recv.Value.(Charset)), c.str(0))
+			return c.vm.nioObject(&nioBuffer{elem: "B", array: c.vm.byteArray(b), limit: len(b), cap: len(b), mark: -1})
+		},
+		"encode(Ljava/nio/CharBuffer;)Ljava/nio/ByteBuffer;": func(c *call) any {
+			d := c.nio(0)
+			if c.threw() {
+				return nil
+			}
+			b, _ := encodeCharset(string(c.recv.Value.(Charset)), d.javaText(c.vm, nil))
+			d.pos = d.limit
+			return c.vm.nioObject(&nioBuffer{elem: "B", array: c.vm.byteArray(b), limit: len(b), cap: len(b), mark: -1})
+		},
+		"decode(Ljava/nio/ByteBuffer;)Ljava/nio/CharBuffer;": func(c *call) any {
+			b := c.takeBuffer(0)
+			if c.threw() {
+				return nil
+			}
+			s, _ := decodeCharset(string(c.recv.Value.(Charset)), b, c.vm.modern())
+			u := units(s)
+			return c.vm.nioObject(&nioBuffer{elem: "C", array: c.vm.object("[C", u), limit: len(u), cap: len(u), mark: -1})
+		},
+	})
 	defineStatic("android/text/TextUtils", map[string]javaFunc{
 		"isEmpty(" + CS + ")Z": func(c *call) any { return c.obj(0) == nil || c.str(0) == "" },
 	})

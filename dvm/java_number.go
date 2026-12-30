@@ -802,6 +802,7 @@ func (Enum) javaKind() string { return "Enum" }
 // enums are the constants of the enums that the library knows, in order.
 var enums = map[string][]string{
 	"java/math/RoundingMode":        {"UP", "DOWN", "CEILING", "FLOOR", "HALF_UP", "HALF_DOWN", "HALF_EVEN", "UNNECESSARY"},
+	"java/nio/ByteOrder":            {"BIG_ENDIAN", "LITTLE_ENDIAN"},
 	"java/util/concurrent/TimeUnit": {"NANOSECONDS", "MICROSECONDS", "MILLISECONDS", "SECONDS", "MINUTES", "HOURS", "DAYS"},
 }
 

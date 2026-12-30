@@ -18,10 +18,11 @@ func (vm *VM) modern() bool { return vm.host.API >= 31 }
 type failure struct {
 	class string
 	error
+	header bool // of a file: it is found when it is opened
 }
 
 func fail(class, format string, args ...any) *failure {
-	return &failure{class, fmt.Errorf(format, args...)}
+	return &failure{class: class, error: fmt.Errorf(format, args...)}
 }
 
 var errShort = errors.New("data too short")

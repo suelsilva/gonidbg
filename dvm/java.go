@@ -33,6 +33,9 @@ type Host struct {
 	Is32Bit  bool // the process runs 32-bit code, on a 64-bit device
 	API      int  // API level; 0: 23
 
+	Files  Files  // nil: there are no files
+	Memory Memory // nil: there are no direct buffers
+
 	// Sensors and Configuration describe the device further.
 	Sensors       func() []Sensor
 	Configuration func() Configuration
@@ -43,6 +46,9 @@ func (vm *VM) SetHost(h Host) {
 	vm.host = h
 	vm.app.api = h.API
 }
+
+// SetFiles connects the VM to the files of the device.
+func (vm *VM) SetFiles(f Files) { vm.host.Files = f }
 
 func (vm *VM) now() time.Time {
 	if vm.host.Now != nil {
@@ -139,12 +145,23 @@ func (vm *VM) CallJava(recv *Object, sig string, args *VaList) (result any, ok b
 func (vm *VM) NewJava(cls *Class, sig string, args *VaList) (*Object, bool) {
 	c := &call{vm: vm, cls: cls, args: args}
 	r, ok := c.run(staticMethod(sig))
-	if !ok && (strings.HasSuffix(cls.Name, "Exception") || strings.HasSuffix(cls.Name, "Error")) {
+	if !ok && (strings.HasSuffix(cls.Name, "Exception") || strings.HasSuffix(cls.Name, "Error") || cls.Name == "java/lang/Throwable") {
 		switch sig[strings.Index(sig, "->")+2:] {
 		case "<init>()V":
 			r, ok = Exception{}, true
 		case "<init>(Ljava/lang/String;)V":
 			r, ok = Exception{args.GetStringArg(0)}, true
+		case "<init>(Ljava/lang/String;Ljava/lang/Throwable;)V":
+			o := &Object{Class: cls, Value: Exception{args.GetStringArg(0)}}
+			o.SetField(causeField, args.GetObjectArg(1))
+			return o, true
+		case "<init>(Ljava/lang/Throwable;)V":
+			o := &Object{Class: cls, Value: Exception{}}
+			if cause := args.GetObjectArg(0); cause != nil {
+				o.Value = Exception{vm.text(cause)}
+				o.SetField(causeField, cause)
+			}
+			return o, true
 		}
 	}
 	if !ok {
@@ -155,6 +172,11 @@ func (vm *VM) NewJava(cls *Class, sig string, args *VaList) (*Object, bool) {
 	}
 	return &Object{Class: cls, Value: r}, true
 }
+
+const (
+	causeField      = "java/lang/Throwable->cause"
+	suppressedField = "java/lang/Throwable->suppressed"
+)
 
 func (c *call) run(fn javaFunc) (any, bool) {
 	if fn == nil {
@@ -246,6 +268,8 @@ func kindsOf(o *Object) []string {
 		return []string{"Entry", "Object"}
 	case Exception:
 		return []string{"Throwable", "Object"}
+	case DirectBuffer:
+		return []string{"NIO", "Object"}
 	case javaKind:
 		return []string{v.javaKind(), "Object"}
 	}
@@ -307,6 +331,10 @@ func textOf(o *Object) (string, bool) {
 		return v, true
 	case *Text:
 		return v.s, true
+	case *nioBuffer:
+		if v.elem == "C" {
+			return v.javaText(nil, o), true
+		}
 	}
 	return "", false
 }
@@ -383,6 +411,12 @@ func javaEquals(a, b *Object) bool {
 		return equalCollections(x, b.Value)
 	case javaValue:
 		return x.javaEqual(b.Value)
+	case *jsonArray:
+		y, ok := b.Value.(*jsonArray)
+		return ok && slices.EqualFunc(x.values, y.values, javaEquals)
+	case *nioBuffer, DirectBuffer:
+		p, q := nioOf(a), nioOf(b)
+		return q != nil && p.elem == q.elem && equalStores(p, q)
 	}
 	return false
 }
@@ -452,6 +486,8 @@ func (vm *VM) hash(o *Object) int32 {
 		return 0
 	}
 	switch v := o.Value.(type) {
+	case *nioBuffer, DirectBuffer:
+		return nioOf(o).hash(vm)
 	case string:
 		return HashString(v)
 	case int32:
@@ -491,7 +527,11 @@ func (vm *VM) hash(o *Object) int32 {
 	case *Map:
 		var h int32
 		for _, e := range v.ordered() {
-			h += vm.hash(e.Key) ^ vm.hash(e.Value)
+			if v.set {
+				h += vm.hash(e.Key)
+			} else {
+				h += vm.hash(e.Key) ^ vm.hash(e.Value)
+			}
 		}
 		return h
 	case collection:
@@ -586,6 +626,31 @@ func (vm *VM) text(o *Object) string {
 		return strings.ReplaceAll(o.Class.Name, "/", ".") + ": " + v.Message
 	case Enum:
 		return v.name
+	case *nioBuffer, DirectBuffer:
+		return nioOf(o).javaText(vm, o)
+	case *jsonObject, *jsonArray:
+		if s, ok := vm.jsonText(v); ok {
+			return s
+		}
+		return "null"
+	case *jsonReader:
+		return v.where()
+	case *jsonWriter:
+		if v.out.Len() == 0 {
+			return "null"
+		}
+		return v.out.String()
+	case *Buffer:
+		if !v.input {
+			return decodeUTF8(v.data, true)
+		}
+	case *textWriter:
+		switch v.kind {
+		case "string":
+			return v.buf.Value.(*Text).s
+		case "chars":
+			return JavaString(v.u)
+		}
 	case *Matcher:
 		if !v.frozen {
 			return v.text0()
@@ -709,7 +774,43 @@ func init() {
 			}
 			return nil
 		},
-		"printStackTrace()V": func(*call) any { return nil },
+		"getLocalizedMessage()Ljava/lang/String;": func(c *call) any {
+			if m := c.recv.Value.(Exception).Message; m != "" {
+				return c.vm.str(m)
+			}
+			return nil
+		},
+		"printStackTrace()V":                      func(*call) any { return nil },
+		"fillInStackTrace()Ljava/lang/Throwable;": func(c *call) any { return c.recv },
+		"getCause()Ljava/lang/Throwable;": func(c *call) any {
+			o, _ := c.recv.fields[causeField].(*Object)
+			return o
+		},
+		"initCause(Ljava/lang/Throwable;)Ljava/lang/Throwable;": func(c *call) any {
+			if _, set := c.recv.fields[causeField]; set {
+				return c.throwf(exIllegalState, "Can't overwrite cause with %s", c.vm.text(c.obj(0)))
+			}
+			if c.obj(0) == c.recv {
+				return c.throwf(exIllegal, "Self-causation not permitted")
+			}
+			c.recv.SetField(causeField, c.obj(0))
+			return c.recv
+		},
+		"addSuppressed(Ljava/lang/Throwable;)V": func(c *call) any {
+			if c.obj(0) == c.recv {
+				return c.throwf(exIllegal, "Self-suppression not permitted")
+			}
+			if c.obj(0) == nil {
+				return c.throwf("java/lang/NullPointerException", "Cannot suppress a null exception.")
+			}
+			was, _ := c.recv.fields[suppressedField].([]*Object)
+			c.recv.SetField(suppressedField, append(slices.Clone(was), c.obj(0)))
+			return nil
+		},
+		"getSuppressed()[Ljava/lang/Throwable;": func(c *call) any {
+			was, _ := c.recv.fields[suppressedField].([]*Object)
+			return c.vm.object("[Ljava/lang/Throwable;", slices.Clone(was))
+		},
 	})
 	defineStatic("java/lang/System", map[string]javaFunc{
 		"currentTimeMillis()J": func(c *call) any { return c.vm.now().UnixMilli() },

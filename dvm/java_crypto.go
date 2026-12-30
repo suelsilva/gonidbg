@@ -728,55 +728,33 @@ func init() {
 
 	// ---- byte streams ----
 	statics["java/io/ByteArrayOutputStream-><init>()V"] = func(*call) any { return &Buffer{} }
-	statics["java/io/ByteArrayOutputStream-><init>(I)V"] = statics["java/io/ByteArrayOutputStream-><init>()V"]
-	statics["java/io/ByteArrayInputStream-><init>([B)V"] = func(c *call) any { return &Buffer{input: true, data: bytes.Clone(c.bytes(0))} }
-	statics["java/io/ByteArrayInputStream-><init>([BII)V"] = func(c *call) any { return &Buffer{input: true, data: bytes.Clone(c.region(0))} }
-	buf := func(c *call) *Buffer { return c.recv.Value.(*Buffer) }
-	write := func(c *call, b []byte) any {
-		if !c.threw() {
-			buf(c).data = append(buf(c).data, b...)
+	statics["java/io/ByteArrayOutputStream-><init>(I)V"] = func(c *call) any {
+		if c.int(0) < 0 {
+			return c.throwf(exIllegal, "Negative initial size: %d", c.int(0))
 		}
-		return nil
+		return &Buffer{}
 	}
-	read := func(c *call, dst []byte) any {
-		b := buf(c)
+	statics["java/io/ByteArrayInputStream-><init>([B)V"] = func(c *call) any { return &Buffer{input: true, data: c.bytes(0)} } // the array itself
+	statics["java/io/ByteArrayInputStream-><init>([BII)V"] = func(c *call) any {                                               // it checks nothing
+		b, off, n := c.bytes(0), c.int(1), c.int(2)
 		if c.threw() {
 			return nil
 		}
-		if len(dst) > 0 && b.at >= len(b.data) {
-			return int32(-1)
+		if off < 0 || n < 0 {
+			c.unknown = true // it throws when it is read
+			return nil
 		}
-		n := copy(dst, b.data[b.at:])
-		b.at += n
-		return int32(n)
+		return &Buffer{input: true, data: b[:min(off+n, len(b))], at: off, mark: off}
 	}
-	nothing := func(*call) any { return nil }
-	define("Buffer", map[string]javaFunc{
-		"write([B)V":      func(c *call) any { return write(c, c.bytes(0)) },
-		"write([BII)V":    func(c *call) any { return write(c, c.region(0)) },
-		"write(I)V":       func(c *call) any { return write(c, []byte{byte(c.int(0))}) },
+	buf := func(c *call) *Buffer { return c.recv.Value.(*Buffer) }
+	define("Buffer", map[string]javaFunc{ // the rest is in java_io.go
+		"write([B)V":      func(c *call) any { buf(c).push(c, c.bytes(0)); return nil },
+		"write(I)V":       func(c *call) any { buf(c).push(c, []byte{byte(c.int(0))}); return nil },
 		"toByteArray()[B": func(c *call) any { return c.vm.byteArray(bytes.Clone(buf(c).data)) },
 		"toString()" + S:  func(c *call) any { return c.newString(buf(c).data, "UTF-8") },
 		"size()I":         func(c *call) any { return int32(len(buf(c).data)) },
-		"reset()V": func(c *call) any {
-			if b := buf(c); b.input {
-				b.at = 0
-			} else {
-				b.data = nil
-			}
-			return nil
-		},
-		"flush()V": nothing, "close()V": nothing,
-		"available()I": func(c *call) any { return int32(len(buf(c).data) - buf(c).at) },
-		"read([B)I":    func(c *call) any { return read(c, c.bytes(0)) },
-		"read([BII)I":  func(c *call) any { return read(c, c.region(0)) },
-		"read()I": func(c *call) any {
-			var b [1]byte
-			if read(c, b[:]).(int32) < 0 {
-				return int32(-1)
-			}
-			return int32(b[0])
-		},
+		"flush()V":        func(*call) any { return nil },
+		"close()V":        func(*call) any { return nil },
 	})
 }
 
@@ -792,10 +770,11 @@ type Buffer struct {
 	data  []byte
 	at    int
 	input bool
+	mark  int
 }
 
 func (*Buffer) javaKind() string       { return "Buffer" }
-func (b *Buffer) cloneWith(cloner) any { return &Buffer{bytes.Clone(b.data), b.at, b.input} }
+func (b *Buffer) cloneWith(cloner) any { return &Buffer{bytes.Clone(b.data), b.at, b.input, b.mark} }
 
 // NewInputStream makes a java.io.ByteArrayInputStream over b.
 func NewInputStream(vm *VM, b []byte) *Object {

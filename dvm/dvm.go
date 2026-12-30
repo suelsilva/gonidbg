@@ -107,7 +107,7 @@ func (c cloner) object(o *Object) *Object {
 	if cp, ok := c[o]; ok {
 		return cp
 	}
-	if _, constant := o.Value.(Enum); constant {
+	if _, constant := o.Value.(singleton); constant {
 		return o // there is only one
 	}
 	cp := &Object{Class: o.Class, identity: o.identity}
