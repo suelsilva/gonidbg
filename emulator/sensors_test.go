@@ -102,6 +102,42 @@ func TestSensorsOfTheDevice(t *testing.T) {
 	}
 }
 
+// Every phone that comes with the emulator has all of its sensors there, and each measures.
+func TestSensorsOfKnownDevices(t *testing.T) {
+	for _, name := range KnownDevices() {
+		if name == genericDevice {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			d, err := KnownDevice(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := deviceSensors(t, bootNDK(t, "ndk.so", func(c *Config) { c.Device = d }))
+			handles := map[int32]bool{}
+			for _, s := range d.Sensors {
+				if handles[s.Handle] {
+					t.Errorf("%s: another has the handle %d", s.Name, s.Handle)
+				}
+				handles[s.Handle] = true
+				if s.Resolution <= 0 || s.MaxRange < s.Resolution || (s.Mode == "one-shot") != (s.MinDelay < 0) || (s.Mode == "continuous") != (s.MinDelay > 0) {
+					t.Errorf("%+v", s)
+				}
+				if g := got[s.StringType]; len(g) == 0 {
+					t.Errorf("%s is not there", s.StringType)
+				} else if s.Mode == "continuous" && len(g) < 12 {
+					t.Errorf("%s measured nothing: %v", s.StringType, g)
+				}
+			}
+			for _, want := range []string{"accelerometer", "gyroscope", "magnetic_field", "light", "proximity"} {
+				if got["android.sensor."+want] == nil {
+					t.Errorf("no %s", want)
+				}
+			}
+		})
+	}
+}
+
 // What a sensor measures can be said: for one in the device, or for all as time goes by.
 func TestSensorReadings(t *testing.T) {
 	d, err := KnownDevice(defaultDevice14)

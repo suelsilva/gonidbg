@@ -555,6 +555,9 @@ func New(cfg Config) (_ *Emulator, err error) {
 			return nil, err
 		}
 	}
+	if err = cfg.Device.runs(kind); err != nil {
+		return nil, err
+	}
 	if cfg.AssetRoot == "" {
 		cfg.AssetRoot = Locate("assets")
 		if !version.in(cfg.AssetRoot, kind) {

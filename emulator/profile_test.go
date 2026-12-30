@@ -15,17 +15,43 @@ import (
 
 // Each way that a library has of asking what the device is gives the same answer.
 func TestDeviceIsOneAndTheSame(t *testing.T) {
-	d, err := KnownDevice(defaultDevice14)
-	if err != nil {
-		t.Fatal(err)
+	for _, phone := range []struct {
+		name      string
+		midr      uint64 // of the first core
+		frequency uint64
+		lastSpeed string
+		big       string // the part of the fastest cores, and how many there are
+		bigs      int
+		bits32    bool
+	}{
+		{defaultDevice14, 0x411fd461, 19200000, "2630400", "0xd4d", 4, true},
+		{"galaxy-a55", 0x412fd050, 25600000, "2750000", "0xd41", 4, false},
+		{"redmi-note-13-5g", 0x412fd050, 13000000, "2400000", "0xd0b", 2, true},
+	} {
+		t.Run(phone.name, func(t *testing.T) {
+			d, err := KnownDevice(phone.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kinds := []*abi{arm64ABI}
+			if phone.bits32 {
+				kinds = append(kinds, arm32ABI)
+			} else if _, err := New(Config{Device: d, ABI: arm32ABI.name, AssetRoot: "../assets"}); err == nil || !strings.Contains(err.Error(), "runs no armeabi-v7a") {
+				t.Errorf("it has nothing of 32 bits: %v", err)
+			}
+			sameDevice(t, d, kinds, phone.midr, phone.frequency, phone.lastSpeed, phone.big, phone.bigs)
+		})
 	}
+}
+
+func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency uint64, lastSpeed, big string, bigs int) {
 	p := d.Properties
 	if want := p["ro.product.brand"] + "/" + p["ro.product.name"] + "/" + p["ro.product.device"] + ":" + p["ro.build.version.release"] + "/" + p["ro.build.id"] + "/" +
 		p["ro.build.version.incremental"] + ":" + p["ro.build.type"] + "/" + p["ro.build.tags"]; p["ro.build.fingerprint"] != want {
 		t.Errorf("fingerprint %s, and its parts say %s", p["ro.build.fingerprint"], want)
 	}
-	for _, kind := range []*abi{arm64ABI, arm32ABI} {
-		e := orderEmulator(t, "", android14(kind))
+	for _, kind := range kinds {
+		e := orderEmulator(t, "", Config{Device: d, ABI: kind.name})
 		call := func(name string, args ...uint64) uint64 {
 			t.Helper()
 			v, err := e.CallSymbol(name, args...)
@@ -63,7 +89,7 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 			t.Errorf("%d bytes of memory", total)
 		}
 		info, err := e.fs.Read("/proc/cpuinfo")
-		if err != nil || strings.Count(string(info), "0xd4d") != 4 {
+		if err != nil || strings.Count(string(info), big) != bigs {
 			t.Errorf("cpuinfo: %v\n%s", err, info)
 		}
 		for line := range strings.Lines(string(info)) {
@@ -75,7 +101,7 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 				}
 			}
 		}
-		if f, err := e.fs.Read(cpuDir + "/cpu7/cpufreq/cpuinfo_max_freq"); err != nil || string(f) != "2630400\n" {
+		if f, err := e.fs.Read(cpuDir + "/cpu7/cpufreq/cpuinfo_max_freq"); err != nil || string(f) != lastSpeed+"\n" {
 			t.Errorf("the speed of the last core: %q %v", f, err)
 		}
 		if kind.ptr == 8 { // mrs x0, midr_el1; mrs x1, cntfrq_el0; stp x0, x1, [x2]; ret
@@ -86,7 +112,7 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 			}
 			midr, _ := e.ReadU64(buf)
 			frequency, _ := e.ReadU64(buf + 8)
-			if midr != 0x411fd461 || frequency != 19200000 {
+			if midr != wantMIDR || frequency != wantFrequency {
 				t.Errorf("the processor says it is %#x, at %d Hz", midr, frequency)
 			}
 			for _, list := range regexp.MustCompile(`(?m)^Features\s*: (.*)$`).FindAllStringSubmatch(d.Files["/proc/cpuinfo"], -1) {
@@ -101,7 +127,7 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 // What comes with the emulator is of models: nothing in it is of one phone.
 func TestKnownDevicesAreNobodys(t *testing.T) {
 	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone|barcode`)
-	if len(KnownDevices()) < 2 {
+	if len(KnownDevices()) < 4 {
 		t.Error(KnownDevices())
 	}
 	for _, name := range KnownDevices() {
@@ -110,7 +136,7 @@ func TestKnownDevicesAreNobodys(t *testing.T) {
 			t.Fatal(name, err)
 		}
 		for k, v := range d.Properties {
-			if one.MatchString(k) && v != "" && !strings.HasSuffix(k, ".imei.sv") {
+			if one.MatchString(k) && v != "" && !strings.HasSuffix(k, ".imei.sv") && !strings.HasPrefix(k, "persist.log.tag.") {
 				t.Errorf("%s: %s = %s", name, k, v)
 			}
 		}

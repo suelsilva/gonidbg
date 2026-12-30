@@ -169,14 +169,30 @@ What is not as in a phone:
 - Atomics that cross 16 bytes work, where a phone gives `SIGBUS`.
 - `FPCR`'s rounding mode counts only in conversions, and `FPSR` has only `QC`, as before.
 
+## The phones
+
+`KnownDevice` has these, all with the Android 14 that their makers published. Each file in
+`assets/devices` says where every part of it comes from, and what in it is estimated.
+
+| Name | Processor | Kernel | Libraries |
+| --- | --- | --- | --- |
+| `motorola-edge-50-pro` (the default) | Snapdragon 7 Gen 3: 4 Cortex-A715 and 4 Cortex-A510 | 5.15 | 64 and 32 bits |
+| `galaxy-a55` | Exynos 1480: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
+| `redmi-note-13-5g` | Dimensity 6080: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
+
+- They are models, not phones: there is no serial number, IMEI or `android_id` in them.
+- What changes is what describes the machine: properties, kernel, processor, memory, screen
+  and sensors. The libraries are the same Android 14's, not those that each maker built.
+- The Galaxy and the Redmi have processors of Armv8.2: an instruction that they do not
+  announce, such as those of SHA-3, is not there, as on the phone.
+- The Galaxy has nothing of 32 bits, and a library of 32 bits is refused with an error.
+- Another phone is a file in the same form, for `ReadDevice` or `-device file.json`.
+
 ## Open questions
 
 - **Which device?** Settled: Android 6 is a Nexus 5X, as in unidbg, and Android 14 a
-  Motorola Edge 50 Pro, from what is public of that model
-  (`assets/devices/motorola-edge-50-pro.json` says where each part comes from, and what
-  is estimated). `Config.Device` takes another, or `generic`, which is AOSP's own build.
-  Its processor announces only the features that are implemented here, which now are all
-  that the profile lists: see below.
+  Motorola Edge 50 Pro, unless `Config.Device` or `-device` says another. See below.
 - **Cost**, measured: an emulator starts in 10 ms, to Android 6's 6, and takes 4 to 5 MB,
   to its 2.
 - **Size.** The binary carries the libraries: 7.4 MB more for this version and its

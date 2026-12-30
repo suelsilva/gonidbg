@@ -153,6 +153,19 @@ func (d *Device) NearestAPI() int {
 	return 34
 }
 
+// runs fails if the device says which libraries it runs and those of kind are not among
+// them: many phones since 2023 have nothing of 32 bits.
+func (d *Device) runs(kind *abi) error {
+	if d == nil {
+		return nil
+	}
+	list, says := d.Properties["ro.product.cpu.abilist"]
+	if !says || slices.Contains(strings.Split(list, ","), kind.name) {
+		return nil
+	}
+	return fmt.Errorf("%s runs no %s libraries, only %s", d.Title(), kind.name, list)
+}
+
 // cores counts them in "possible", which is a range from 0, or else in cpuinfo.
 func (d *Device) cores() int {
 	if s, ok := d.Files[cpuDir+"/possible"]; ok {
