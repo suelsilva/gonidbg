@@ -19,12 +19,12 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Other ciphers and keys | done | Every mode of AES, DES, Blowfish and RC2, RC4, ChaCha20, wrapping, PBE and PBKDF2; DSA, DH, ECDH and X25519; certificates and the names in them; the providers as objects |
 | Keys in hardware | no | `AndroidKeyStore` is left to the handler |
 | APK | done | Manifest, v1/v2/v3 certificates, assets |
-| `libandroid`, `libjnigraphics` | done | Assets, bitmaps, looper, sensors, configuration and shared memory. Compared with a real Android line by line (`emulator/testdata/ndk.c`). The sensors are those of the device, and measure what a phone on a table would, or `Config.SensorReading`; Java's `SensorManager`, `DisplayMetrics` and `Configuration` agree. Windows, input, choreographer and hardware buffers are stubs |
+| `libandroid`, `libjnigraphics` | done | Assets, bitmaps, looper, sensors, configuration and shared memory. Compared with a real Android line by line (`emulator/testdata/ndk.c`). The sensors are those of the device, and measure what a phone on a table would, or `Config.SensorReading`; Java's `SensorManager`, `DisplayMetrics` and `Configuration` agree. Windows, frames, touches, keys and hardware buffers too (`emulator/testdata/media.c`): what is drawn on a Surface of `Emulator.NewSurface` goes to the host. The queue of input of a `NativeActivity`, `ASurfaceControl` and `ASurfaceTexture` are stubs |
 | Shared mappings | done | Of `memfd`, `ashmem` and files: one page at several addresses, each with its own protection, and code written at one runs at another. `read`, `write`, `ftruncate`, `mremap` and a private mapping see what Linux's do, line by line (`emulator/testdata/mappings.c`). `interp` engine; on the others each mapping is a copy |
 | Between processes | done | Descriptors and credentials through Unix sockets; locks (`fcntl`, `F_OFD_*`, `flock`) with waiting and `EDEADLK`; `seccomp` filters, with every action and `PTRACE_EVENT_SECCOMP`; `setrlimit` kept, and obeyed for descriptors and the size of files. Compared with Linux line by line, in both ABIs (`emulator/testdata/sharing.c`) |
 | Accesses that a device refuses | done | After the end of a mapped file; atomic, and of 32 bits multiple, ones that are not aligned, by the rules of Armv8.0 or of 8.4 as the processor is; indirect branches to where there is no `BTI`, if it has it and the library says so. Compared with Linux and QEMU (`emulator/testdata/faults.c`) |
 | `/dev/binder` | done | The driver's protocol, and the service manager of each Android. A service is a function of the host (`Config.Services`); nobody calls the guest |
-| `libmediandk` | no | |
+| `libmediandk` | done | Formats, `AImageReader`, and `AMediaDrm` with the schemes and properties of `Config.DRM`: only ClearKey, and no identifier, unless it says otherwise. Compared with Android 12 line by line (`emulator/testdata/media.c`). There are no codecs, and no file is one of media |
 | System calls | done | All that Android 14's libc makes. An application is refused the privileged ones, and hard links |
 | Network sockets | done | Off unless `Config.Network` says otherwise: `socket` fails with `EACCES`, as for an app without permission. See [Network](#network). TCP, UDP and Unix sockets, compared with Linux line by line (`emulator/testdata/network.c`). Out of the guest, only what it starts, and IPv6 if it is given an address |
 | `fork`, `vfork`, `clone` | done | `interp` engine only. The child really runs, with its own memory, as in unidbg. See [Processes](#processes) |
@@ -102,8 +102,9 @@ later comes in here.
 8. Done: `SIGBUS` for what has to be aligned and is not, in both ABIs, and `BTI`.
 9. Done: the linker's list for debuggers (`r_debug`), Android 6's own (`soinfo`), and the
    versions of symbols. The symbols of the linker itself are nowhere: its file is not here.
-10. `libmediandk`. `libandroid`'s windows, touches and frames, which unidbg does not have
-    either.
+10. Done: `libmediandk`, and `libandroid`'s windows, touches, frames and hardware buffers,
+    which unidbg does not have. A reader of images that nobody empties loses the oldest one:
+    Android makes who draws wait.
 11. Done: IPv6 to the outside, with `Network.Address6`, and groups of UDP inside the device.
 12. Done: `/dev/binder`, with the service manager and `Config.Services` behind it.
 13. In 32 bits: half precision of ARMv8.2.

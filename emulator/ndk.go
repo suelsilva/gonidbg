@@ -10,11 +10,16 @@ import (
 )
 
 // The NDK libraries that a library may need besides libc and liblog: the assets of
-// libandroid.so, the rest of which is guest code (assets/ndk/android.c), and the bitmaps
-// of libjnigraphics.so. Their other functions are stubs that StubHits counts.
+// libandroid.so, the rest of which is guest code (assets/ndk/android.c), as libmediandk.so
+// is (assets/ndk/media.c), and the bitmaps of libjnigraphics.so. Their other functions are stubs that StubHits counts.
 
-// ndkLib is loaded for the libraries that need it, or open it.
-const ndkLib = "libandroid.so"
+// ndkLib and mediaLib are loaded for the libraries that need them, or open them.
+const (
+	ndkLib   = "libandroid.so"
+	mediaLib = "libmediandk.so"
+)
+
+var ownNDK = map[string]bool{ndkLib: true, mediaLib: true}
 
 // ndkLibs can be opened with dlopen though there is no file.
 var ndkLibs = map[string]bool{"libjnigraphics.so": true}
@@ -33,14 +38,19 @@ type asset struct {
 type ndkState struct {
 	assets map[uint64]asset
 	pixels map[uint64]*dvm.Bitmap // locked bitmaps, by the address of their pixels
+
+	surfaces map[uint64]*dvm.Object // of the windows, by a number
+	surface  uint64                 // the last one
 }
 
-func (s ndkState) clone() ndkState { return ndkState{maps.Clone(s.assets), maps.Clone(s.pixels)} }
+func (s ndkState) clone() ndkState {
+	return ndkState{maps.Clone(s.assets), maps.Clone(s.pixels), maps.Clone(s.surfaces), s.surface}
+}
 
 type cFunc func(e *Emulator, arg func(i int) uint64) uint64
 
 func (e *Emulator) installNDK() {
-	e.ndk = ndkState{map[uint64]asset{}, map[uint64]*dvm.Bitmap{}}
+	e.ndk = ndkState{assets: map[uint64]asset{}, pixels: map[uint64]*dvm.Bitmap{}, surfaces: map[uint64]*dvm.Object{}}
 	for name, fn := range ndkFuncs {
 		e.hostByName[name] = func(e *Emulator, b emu.Backend) {
 			r := fn(e, func(i int) uint64 { return e.arg(b, i) })
@@ -114,6 +124,8 @@ func assetClose(e *Emulator, arg func(int) uint64) uint64 {
 
 var ndkFuncs = map[string]cFunc{
 	// What libandroid.so asks of here: see sensors.go.
+	"__gonidbg_surface": openSurface, "__gonidbg_posted": posted, "__gonidbg_forget_surface": forgetSurface, "__gonidbg_java_surface": javaSurface,
+	"__gonidbg_event": readEvent, "__gonidbg_drm": hasDRM, "__gonidbg_drm_property": propertyOfDRM, "__gonidbg_drm_session": sessionOfDRM,
 	"__gonidbg_sensors": listSensors, "__gonidbg_measure": measure, "__gonidbg_clock": sensorClock, "__gonidbg_configuration": fillConfiguration,
 
 	"AAssetManager_fromJava": func(e *Emulator, arg func(int) uint64) uint64 {

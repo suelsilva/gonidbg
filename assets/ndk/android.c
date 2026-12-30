@@ -1,5 +1,5 @@
-// libandroid.so: the looper, the sensors, the configuration and the shared memory of the
-// NDK, for libraries that use them without a screen. It does what Android 14's own does
+// libandroid.so: the looper, the sensors, the configuration, the shared memory, the windows,
+// the hardware buffers, the frames and the touches of the NDK, for libraries that use them without a screen. It does what Android 14's own does
 // (frameworks/base/native/android, libutils' Looper), except that there is no sensor
 // service at the other end of a queue: the sensors, and what they measure, come from
 // emulator/sensors.go. The assets are in Go as well (emulator/ndk.go), which puts itself
@@ -10,6 +10,7 @@
 // Build:
 //   aarch64-linux-android23-clang -shared -fPIC -O2 -mno-outline-atomics -Wl,-soname,libandroid.so -s -o ../android/sdk23/lib64/libandroid.so android.c
 //   armv7a-linux-androideabi23-clang with the same options but -mno-outline-atomics, and -o ../android/sdk23/lib/libandroid.so
+// and media.c, with -Wl,-soname,libmediandk.so and libandroid.so as another input.
 // Both versions of Android use them.
 #define _GNU_SOURCE
 #include <errno.h>
@@ -646,3 +647,308 @@ E void ATrace_endSection(void) {}
 E void ATrace_beginAsyncSection(const char* name, int32_t cookie) { (void)name, (void)cookie; }
 E void ATrace_endAsyncSection(const char* name, int32_t cookie) { (void)name, (void)cookie; }
 E void ATrace_setCounter(const char* name, int64_t value) { (void)name, (void)value; }
+
+// ---- windows -----------------------------------------------------------------
+//
+// A window has one buffer, and what is posted goes to whoever made it: the host, for one of
+// a Java Surface, or an AImageReader.
+
+typedef struct { int32_t left, top, right, bottom; } ARect;
+typedef struct { int32_t width, height, stride, format; void* bits; uint32_t reserved[6]; } ANativeWindow_Buffer;
+typedef struct ANativeWindow ANativeWindow;
+typedef void (*post_t)(void* data, const ANativeWindow_Buffer* b);
+struct ANativeWindow {
+    int refs;
+    int32_t width, height, format;          // its own
+    int32_t asked_width, asked_height, asked_format;  // of its buffers, by who draws; 0: the same
+    int32_t transform, data_space;
+    bool locked;
+    ANativeWindow_Buffer buffer;
+    size_t size;
+    post_t post;
+    void* data;
+};
+enum { RGBA = 1, RGBX = 2, RGB = 3, RGB565 = 4, RGBA_F16 = 0x16, RGBA_1010102 = 0x2b, R8 = 0x38 };
+static int bytes_of(int32_t format) {
+    switch (format) {
+        case RGBA: case RGBX: case 5: case RGBA_1010102: return 4;  // 5: BGRA
+        case RGB: return 3;
+        case RGB565: return 2;
+        case RGBA_F16: return 8;
+        case R8: return 1;
+    }
+    return 0;
+}
+
+E ANativeWindow* __gonidbg_window(int32_t width, int32_t height, int32_t format, post_t post, void* data) {
+    ANativeWindow* w = calloc(1, sizeof *w);
+    w->refs = 1, w->width = width, w->height = height, w->format = format, w->post = post, w->data = data;
+    return w;
+}
+// In Go: a Surface by its number, and its width, height and format; 0 if it is not one.
+long __gonidbg_surface(void* surface, int32_t* size);
+void __gonidbg_posted(long surface, const ANativeWindow_Buffer* b, size_t size);
+void __gonidbg_forget_surface(long surface);
+void* __gonidbg_java_surface(long surface);
+static void to_host(void* of, const ANativeWindow_Buffer* b) { __gonidbg_posted((long)of, b, (size_t)b->stride * b->height * bytes_of(b->format)); }
+
+E ANativeWindow* ANativeWindow_fromSurface(void* env, void* surface) {
+    (void)env;
+    int32_t s[3];
+    long of = surface ? __gonidbg_surface(surface, s) : 0;
+    return of ? __gonidbg_window(s[0], s[1], s[2], to_host, (void*)of) : NULL;
+}
+E void* ANativeWindow_toSurface(void* env, ANativeWindow* w) { return (void)env, w && w->post == to_host ? __gonidbg_java_surface((long)w->data) : NULL; }
+E void ANativeWindow_acquire(ANativeWindow* w) { __atomic_fetch_add(&w->refs, 1, __ATOMIC_RELAXED); }
+E void ANativeWindow_release(ANativeWindow* w) {
+    if (__atomic_fetch_sub(&w->refs, 1, __ATOMIC_ACQ_REL) > 1) return;
+    if (w->post == to_host) __gonidbg_forget_surface((long)w->data);
+    free(w->buffer.bits);
+    free(w);
+}
+// Of the window, whatever was asked for its buffers.
+E int32_t ANativeWindow_getWidth(ANativeWindow* w) { return w->width; }
+E int32_t ANativeWindow_getHeight(ANativeWindow* w) { return w->height; }
+E int32_t ANativeWindow_getFormat(ANativeWindow* w) { return w->format; }
+E int32_t ANativeWindow_setBuffersGeometry(ANativeWindow* w, int32_t width, int32_t height, int32_t format) {
+    if (width < 0 || height < 0 || (width == 0) != (height == 0)) return -EINVAL;
+    w->asked_width = width, w->asked_height = height, w->asked_format = format;
+    return 0;
+}
+E int32_t ANativeWindow_setBuffersTransform(ANativeWindow* w, int32_t transform) { return transform & ~7 ? -EINVAL : (w->transform = transform, 0); }
+E int32_t ANativeWindow_getBuffersDataSpace(ANativeWindow* w) { return w->data_space; }
+E int32_t ANativeWindow_setBuffersDataSpace(ANativeWindow* w, int32_t space) { return w->data_space = space, 0; }
+E int32_t ANativeWindow_setFrameRate(ANativeWindow* w, float rate, int8_t c) { return (void)w, rate < 0 || c < 0 || c > 1 ? -EINVAL : 0; }
+E int32_t ANativeWindow_setFrameRateWithChangeStrategy(ANativeWindow* w, float rate, int8_t c, int8_t how) { return how < 0 || how > 1 ? -EINVAL : ANativeWindow_setFrameRate(w, rate, c); }
+E void ANativeWindow_tryAllocateBuffers(ANativeWindow* w) { (void)w; }
+
+E int32_t ANativeWindow_lock(ANativeWindow* w, ANativeWindow_Buffer* out, ARect* dirty) {
+    int32_t width = w->asked_width ? w->asked_width : w->width, height = w->asked_height ? w->asked_height : w->height;
+    int32_t format = w->asked_format ? w->asked_format : w->format;
+    int bytes = bytes_of(format);
+    if (w->locked) return -ENOSYS;  // INVALID_OPERATION
+    if (!bytes) return -EINVAL;
+    int32_t stride = (width + 15) & ~15;  // as the memory of screens is, in pixels
+    size_t size = (size_t)stride * height * bytes;
+    if (size != w->size || format != w->buffer.format) {
+        free(w->buffer.bits);
+        w->buffer.bits = calloc(1, size), w->size = size;
+        if (!w->buffer.bits) return w->size = 0, -ENOMEM;
+        if (dirty) *dirty = (ARect){0, 0, width, height};  // nothing is left of before
+    }
+    w->buffer.width = width, w->buffer.height = height, w->buffer.stride = stride, w->buffer.format = format;
+    w->locked = true;
+    if (out) *out = w->buffer;
+    if (dirty) {
+        if (dirty->left < 0) dirty->left = 0;
+        if (dirty->top < 0) dirty->top = 0;
+        if (dirty->right > width) dirty->right = width;
+        if (dirty->bottom > height) dirty->bottom = height;
+    }
+    return 0;
+}
+E int32_t ANativeWindow_unlockAndPost(ANativeWindow* w) {
+    if (!w->locked) return -ENOSYS;
+    w->locked = false;
+    if (w->post) w->post(w->data, &w->buffer);
+    return 0;
+}
+
+// ---- hardware buffers: of plain memory ---------------------------------------
+
+typedef struct { uint32_t width, height, layers, format; uint64_t usage; uint32_t stride, rfu0; uint64_t rfu1; } AHardwareBuffer_Desc;
+typedef struct AHardwareBuffer { int refs; AHardwareBuffer_Desc d; int bytes; uint64_t id; char* bits; } AHardwareBuffer;
+static int buffer_bytes(const AHardwareBuffer_Desc* d) { return d->format == 0x21 ? 1 : bytes_of(d->format); }  // BLOB
+E int AHardwareBuffer_isSupported(const AHardwareBuffer_Desc* d) {
+    return d && d->width && d->height && d->layers == 1 && buffer_bytes(d) && (d->format != 0x21 || d->height == 1);
+}
+E int AHardwareBuffer_allocate(const AHardwareBuffer_Desc* d, AHardwareBuffer** out) {
+    if (!out || !d) return -EINVAL;
+    if (!AHardwareBuffer_isSupported(d) || d->rfu0 || d->rfu1) return -EINVAL;
+    static uint64_t last;
+    AHardwareBuffer* b = calloc(1, sizeof *b);
+    b->refs = 1, b->d = *d, b->bytes = buffer_bytes(d);
+    b->d.stride = d->format == 0x21 ? d->width : (d->width + 15) & ~15;
+    b->id = (uint64_t)getpid() << 32 | __atomic_fetch_add(&last, 1, __ATOMIC_RELAXED);
+    b->bits = calloc((size_t)b->d.stride * d->height, b->bytes);
+    if (!b->bits) return free(b), -ENOMEM;
+    *out = b;
+    return 0;
+}
+E void AHardwareBuffer_acquire(AHardwareBuffer* b) { __atomic_fetch_add(&b->refs, 1, __ATOMIC_RELAXED); }
+E void AHardwareBuffer_release(AHardwareBuffer* b) {
+    if (__atomic_fetch_sub(&b->refs, 1, __ATOMIC_ACQ_REL) == 1) free(b->bits), free(b);
+}
+E void AHardwareBuffer_describe(const AHardwareBuffer* b, AHardwareBuffer_Desc* out) {
+    if (b && out) *out = b->d;
+}
+E int AHardwareBuffer_getId(const AHardwareBuffer* b, uint64_t* out) { return b && out ? (*out = b->id, 0) : -EINVAL; }
+E int AHardwareBuffer_lockAndGetInfo(AHardwareBuffer* b, uint64_t usage, int32_t fence, const ARect* r, void** out, int32_t* bytes, int32_t* row) {
+    (void)r;
+    if (!b || !out || usage & ~0xffull) return -EINVAL;  // only to read and to write
+    if (fence >= 0) close(fence);
+    *out = b->bits;
+    if (bytes) *bytes = b->bytes;
+    if (row) *row = b->bytes * b->d.stride;
+    return 0;
+}
+E int AHardwareBuffer_lock(AHardwareBuffer* b, uint64_t usage, int32_t fence, const ARect* r, void** out) { return AHardwareBuffer_lockAndGetInfo(b, usage, fence, r, out, NULL, NULL); }
+E int AHardwareBuffer_unlock(AHardwareBuffer* b, int32_t* fence) { return b ? (fence ? *fence = -1 : 0, 0) : -EINVAL; }
+
+// ---- frames ------------------------------------------------------------------
+
+typedef struct AChoreographerFrameCallbackData { int64_t frame; } AChoreographerFrameCallbackData;
+typedef void (*frame_t)(long frameTimeNanos, void* data);
+typedef void (*frame64_t)(int64_t frameTimeNanos, void* data);
+typedef void (*vsync_t)(const AChoreographerFrameCallbackData* f, void* data);
+struct frame { struct frame* next; int64_t due; int kind; void* call; void* data; };
+typedef struct AChoreographer {
+    int fd;
+    struct frame* first;
+} AChoreographer;
+#define FRAME 16666666  // of a screen of 60 Hz
+static int64_t now_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000000000ll + t.tv_nsec;
+}
+static void next_frame(AChoreographer* c) {
+    int64_t at = 0;
+    for (struct frame* f = c->first; f; f = f->next)
+        if (!at || f->due < at) at = f->due;
+    if (at) {
+        int64_t now = now_ns();
+        if (at < now) at = now;
+        at = (at / FRAME + 1) * FRAME;
+    }
+    struct itimerspec t = {.it_value = {at / 1000000000, at % 1000000000}};
+    timerfd_settime(c->fd, TFD_TIMER_ABSTIME, &t, NULL);
+}
+static int on_frame(int fd, int events, void* data) {
+    AChoreographer* c = data;
+    uint64_t n;
+    (void)events;
+    if (read(fd, &n, sizeof n) != sizeof n) return 1;
+    int64_t frame = now_ns() / FRAME * FRAME;
+    struct frame *due = NULL, **end = &due;
+    for (struct frame** p = &c->first; *p;) {
+        struct frame* f = *p;
+        if (f->due > frame) {
+            p = &f->next;
+            continue;
+        }
+        *p = f->next, f->next = NULL, *end = f, end = &f->next;
+    }
+    while (due) {
+        struct frame* f = due;
+        due = f->next;
+        AChoreographerFrameCallbackData d = {frame};
+        if (f->kind == 0) ((frame_t)f->call)((long)frame, f->data);
+        else if (f->kind == 1) ((frame64_t)f->call)(frame, f->data);
+        else ((vsync_t)f->call)(&d, f->data);
+        free(f);
+    }
+    next_frame(c);
+    return 1;
+}
+E AChoreographer* AChoreographer_getInstance(void) {
+    static __thread AChoreographer* own;
+    ALooper* l = ALooper_forThread();
+    if (!own && l) {
+        own = calloc(1, sizeof *own);
+        own->fd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+        ALooper_addFd(l, own->fd, -2, 1, on_frame, own);  // ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT
+    }
+    return own;
+}
+static void post_frame(AChoreographer* c, int kind, void* call, void* data, int64_t delay_ms) {
+    struct frame* f = calloc(1, sizeof *f);
+    f->kind = kind, f->call = call, f->data = data, f->due = delay_ms ? now_ns() + delay_ms * 1000000 : 1;
+    struct frame** p = &c->first;
+    while (*p) p = &(*p)->next;
+    *p = f;
+    next_frame(c);
+}
+E void AChoreographer_postFrameCallback(AChoreographer* c, frame_t f, void* d) { post_frame(c, 0, f, d, 0); }
+E void AChoreographer_postFrameCallbackDelayed(AChoreographer* c, frame_t f, void* d, long ms) { post_frame(c, 0, f, d, ms); }
+E void AChoreographer_postFrameCallback64(AChoreographer* c, frame64_t f, void* d) { post_frame(c, 1, f, d, 0); }
+E void AChoreographer_postFrameCallbackDelayed64(AChoreographer* c, frame64_t f, void* d, uint32_t ms) { post_frame(c, 1, f, d, ms); }
+E void AChoreographer_postVsyncCallback(AChoreographer* c, vsync_t f, void* d) { post_frame(c, 2, f, d, 0); }
+E void AChoreographer_registerRefreshRateCallback(AChoreographer* c, void (*f)(int64_t period, void* d), void* d) { (void)c, f(FRAME, d); }
+E void AChoreographer_unregisterRefreshRateCallback(AChoreographer* c, void* f, void* d) { (void)c, (void)f, (void)d; }
+E int64_t AChoreographerFrameCallbackData_getFrameTimeNanos(const AChoreographerFrameCallbackData* d) { return d->frame; }
+E size_t AChoreographerFrameCallbackData_getFrameTimelinesLength(const AChoreographerFrameCallbackData* d) { return (void)d, 1; }
+E size_t AChoreographerFrameCallbackData_getPreferredFrameTimelineIndex(const AChoreographerFrameCallbackData* d) { return (void)d, 0; }
+E int64_t AChoreographerFrameCallbackData_getFrameTimelineVsyncId(const AChoreographerFrameCallbackData* d, size_t i) { return (void)i, d->frame / FRAME; }
+E int64_t AChoreographerFrameCallbackData_getFrameTimelineExpectedPresentationTimeNanos(const AChoreographerFrameCallbackData* d, size_t i) { return d->frame + FRAME * (int64_t)(i + 2); }
+E int64_t AChoreographerFrameCallbackData_getFrameTimelineDeadlineNanos(const AChoreographerFrameCallbackData* d, size_t i) { return d->frame + FRAME * (int64_t)(i + 1); }
+
+// ---- touches and keys ----------------------------------------------------------
+
+#define POINTERS 16
+struct pointer { int32_t id, tool; float axis[10]; };  // by AMOTION_EVENT_AXIS_*, to ORIENTATION
+typedef struct AInputEvent {
+    int32_t type, source, device, action, flags, meta, buttons, edge, action_button, classification, key, scan, repeat, pointers, history;
+    float x_offset, y_offset, x_precision, y_precision;
+    int64_t down, time;
+    struct sample { int64_t time; struct pointer p[POINTERS]; } samples[];  // the last one is now
+} AInputEvent;
+int32_t __gonidbg_event(void* event, int32_t type, AInputEvent* out);  // in Go: the size, and fills it
+
+static AInputEvent* from_java(void* env, void* event, int32_t type) {
+    (void)env;
+    int32_t n = event ? __gonidbg_event(event, type, NULL) : 0;
+    if (n <= 0) return NULL;
+    AInputEvent* e = calloc(1, n);
+    __gonidbg_event(event, type, e);
+    return e;
+}
+E const AInputEvent* AMotionEvent_fromJava(void* env, void* event) { return from_java(env, event, 2); }
+E const AInputEvent* AKeyEvent_fromJava(void* env, void* event) { return from_java(env, event, 1); }
+E void AInputEvent_release(const AInputEvent* e) { free((void*)e); }
+E int32_t AInputEvent_getType(const AInputEvent* e) { return e->type; }
+E int32_t AInputEvent_getDeviceId(const AInputEvent* e) { return e->device; }
+E int32_t AInputEvent_getSource(const AInputEvent* e) { return e->source; }
+E int32_t AKeyEvent_getAction(const AInputEvent* e) { return e->action; }
+E int32_t AKeyEvent_getFlags(const AInputEvent* e) { return e->flags; }
+E int32_t AKeyEvent_getKeyCode(const AInputEvent* e) { return e->key; }
+E int32_t AKeyEvent_getScanCode(const AInputEvent* e) { return e->scan; }
+E int32_t AKeyEvent_getMetaState(const AInputEvent* e) { return e->meta; }
+E int32_t AKeyEvent_getRepeatCount(const AInputEvent* e) { return e->repeat; }
+E int64_t AKeyEvent_getDownTime(const AInputEvent* e) { return e->down; }
+E int64_t AKeyEvent_getEventTime(const AInputEvent* e) { return e->time; }
+E int32_t AMotionEvent_getAction(const AInputEvent* e) { return e->action; }
+E int32_t AMotionEvent_getActionButton(const AInputEvent* e) { return e->action_button; }
+E int32_t AMotionEvent_getFlags(const AInputEvent* e) { return e->flags; }
+E int32_t AMotionEvent_getMetaState(const AInputEvent* e) { return e->meta; }
+E int32_t AMotionEvent_getButtonState(const AInputEvent* e) { return e->buttons; }
+E int32_t AMotionEvent_getEdgeFlags(const AInputEvent* e) { return e->edge; }
+E int32_t AMotionEvent_getClassification(const AInputEvent* e) { return e->classification; }
+E int64_t AMotionEvent_getDownTime(const AInputEvent* e) { return e->down; }
+E int64_t AMotionEvent_getEventTime(const AInputEvent* e) { return e->time; }
+E float AMotionEvent_getXOffset(const AInputEvent* e) { return e->x_offset; }
+E float AMotionEvent_getYOffset(const AInputEvent* e) { return e->y_offset; }
+E float AMotionEvent_getXPrecision(const AInputEvent* e) { return e->x_precision; }
+E float AMotionEvent_getYPrecision(const AInputEvent* e) { return e->y_precision; }
+E size_t AMotionEvent_getPointerCount(const AInputEvent* e) { return e->pointers; }
+E size_t AMotionEvent_getHistorySize(const AInputEvent* e) { return e->history; }
+E int32_t AMotionEvent_getPointerId(const AInputEvent* e, size_t p) { return e->samples[e->history].p[p].id; }
+E int32_t AMotionEvent_getToolType(const AInputEvent* e, size_t p) { return e->samples[e->history].p[p].tool; }
+E int64_t AMotionEvent_getHistoricalEventTime(const AInputEvent* e, size_t h) { return e->samples[h].time; }
+static float axis_at(const AInputEvent* e, size_t p, size_t h, int axis) { return p < POINTERS && axis >= 0 && axis < 9 ? e->samples[h].p[p].axis[axis] : 0; }
+#define AXIS(name, axis, offset)                                                                                                       \
+    E float AMotionEvent_get##name(const AInputEvent* e, size_t p) { return axis_at(e, p, e->history, axis) + offset; }                \
+    E float AMotionEvent_getHistorical##name(const AInputEvent* e, size_t p, size_t h) { return axis_at(e, p, h, axis) + offset; }
+AXIS(X, 0, 0)
+AXIS(Y, 1, 0)
+AXIS(RawX, 0, -e->x_offset)
+AXIS(RawY, 1, -e->y_offset)
+AXIS(Pressure, 2, 0)
+AXIS(Size, 3, 0)
+AXIS(TouchMajor, 4, 0)
+AXIS(TouchMinor, 5, 0)
+AXIS(ToolMajor, 6, 0)
+AXIS(ToolMinor, 7, 0)
+AXIS(Orientation, 8, 0)
+E float AMotionEvent_getAxisValue(const AInputEvent* e, int32_t axis, size_t p) { return axis_at(e, p, e->history, axis); }
+E float AMotionEvent_getHistoricalAxisValue(const AInputEvent* e, int32_t axis, size_t p, size_t h) { return axis_at(e, p, h, axis); }

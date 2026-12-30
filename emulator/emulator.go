@@ -148,6 +148,9 @@ type Config struct {
 	// "android.system.keystore2.IKeystoreService/default". The service manager itself is
 	// always there. Java code does not come by here: see JNI.
 	Services map[string]Service
+	// DRM are the schemes of DRM that the device has, by their UUID, for native code
+	// (AMediaDrm) and for Java (MediaDrm). nil: only ClearKey, which every Android has.
+	DRM map[[16]byte]DRM
 	// Exec, if not nil, is asked what comes of a program that the guest runs (execve, which
 	// system and popen come down to): there are none here. It fills in what the program
 	// writes and the number it ends with, and returns true; or false, for one that there
@@ -656,6 +659,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 
 		Sensors:       e.appSensors,
 		Configuration: e.configuration,
+		DRM:           cfg.DRM,
 	})
 	e.kctx = &kernel.Context{
 		B:        be,
@@ -916,7 +920,7 @@ func (e *Emulator) locateNeeded(needed, parentPath string) (hostPath string, sys
 			return cand, true
 		}
 	}
-	if base == ndkLib {
+	if ownNDK[base] {
 		return e.ownLibrary(base), true
 	}
 	return "", false

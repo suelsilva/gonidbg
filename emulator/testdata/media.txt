@@ -1,0 +1,35 @@
+== formats
+new "}"
+nothing 0 0 0 0 0 0 0
+left 5 6 7 8 9 before
+all "width: int32(-320), durationUs: int64(1234567890123), frame-rate: float(29.969999), d: double(0.001000), size: size_t(77), mime: string(video/avc), csd-0: data, crop: Rect(1, 2, 3, 4)}"
+int32 1 -320 int64 1 1234567890123 float 1 29.97 double 1 0.001 size 1 77 string 1 video/avc buffer 1 20 1 rect 1 1 2 3 4
+as another int32->int64 0 int64->int32 0 int32->float 0 size->int32 0 int32->size 0 string->int32 0 float->double 0
+changed 1 now a text int32 0
+copy 0 "width: string(now a text), durationUs: int64(1234567890123), frame-rate: float(29.969999), d: double(0.001000), size: size_t(77), mime: string(video/avc), csd-0: data, crop: Rect(1, 2, 3, 4)}"
+clear "}"
+delete 0 0
+== windows
+wrong size -10004 many -10004 nowhere -10004 new 0 50x20 format 1 images 2
+window 0 50x20 format 1
+listener 0 no image yet -30001
+post before lock -38 lock 0 50x20 format 1 stride 1 rect 0 0 50 20 again -38 post 0 again -38
+image 0 50x20 format 1 planes 1 crop 0 0 50 20 row 0 1 pixel 0 4 data 0 size 1 says 7 11013
+other plane -10004 nothing more -30001 heard 1
+geometry -22 0 50x20 lock 0 30x40 post 0 image 0 30x40 42 back 0 50x20
+== frames
+without a looper 0 with one 1 the same 1
+frames 3 in order 1 apart 1 after the start 1 late 1 old 1
+== hardware buffers
+empty -22 nowhere -22 supported 1 allocate 0 33x7 layers 1 format 1 usage 51 stride 1 lock 0 unlock 0 -1 lock 0 99 unlock 0 no usage 0 of the gpu -22 blob 0 stride 100 of two lines -22 no layers -22
+== the rest
+no such codec 0 0 extractor 1 tracks 0 of no file 1 delete 0
+no such scheme 0 0 1 0
+== ClearKey
+supported 1 1 1 vendor 0 Google device -10000 0: none -10004 -10000 set -10000 -10004 (null) open 0 0 16 differ 1 close 0 again -20005 status 0 0 closed -20005 provision -10004 stops 0 0
+vendor 0 "Google"
+version 0 "1.2"
+description 0 "ClearKey CDM"
+algorithms 0 ""
+securityLevel -10004 ""
+listenerTestSupport 0 "true"

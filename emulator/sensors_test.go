@@ -407,6 +407,9 @@ func TestNDKFromTheBinary(t *testing.T) {
 			if m := e.FindModule(ndkLib); m == nil || !strings.HasPrefix(m.path, dir) {
 				t.Errorf("API %d, %s: %v", version.api, lib, m)
 			}
+			if m, err := e.LoadLibrary(e.ownLibrary(mediaLib)); err != nil || !strings.HasPrefix(m.path, dir) {
+				t.Errorf("API %d, %s: %v %v", version.api, mediaLib, m, err)
+			}
 		}
 	}
 }

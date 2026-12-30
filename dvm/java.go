@@ -40,6 +40,8 @@ type Host struct {
 	// Sensors and Configuration describe the device further.
 	Sensors       func() []Sensor
 	Configuration func() Configuration
+	// DRM are its schemes of DRM; nil: ClearKey.
+	DRM map[[16]byte]DRM
 }
 
 // SetHost connects the VM to the device around it.

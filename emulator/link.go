@@ -455,7 +455,7 @@ func (e *Emulator) resolveAnywhere(name string, ref loader.Ref) (uint64, bool) {
 }
 
 // ownLibrary is where a library that was written for the emulator is, compatLib or
-// ndkLib: with the first version's, whichever runs.
+// one of ownNDK: with the first version's, whichever runs.
 func (e *Emulator) ownLibrary(name string) string {
 	in := func(assets string) string { return filepath.Join(androids[0].root(assets), e.abi.lib, name) }
 	path := in(e.cfg.AssetRoot)

@@ -43,7 +43,7 @@ func embeddedAssetRoot(version *android) (string, error) {
 // own libraries, which are with the first one's.
 func walkEmbedded(version *android, fn func(p string, data []byte) error) error {
 	return fs.WalkDir(assets.FS, "android", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasPrefix(p, "android/"+version.dir+"/") && path.Base(p) != compatLib && path.Base(p) != ndkLib {
+		if err != nil || d.IsDir() || !strings.HasPrefix(p, "android/"+version.dir+"/") && path.Base(p) != compatLib && !ownNDK[path.Base(p)] {
 			return err
 		}
 		data, err := assets.FS.ReadFile(p)
