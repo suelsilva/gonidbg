@@ -83,6 +83,11 @@ var arm32Calls = map[string]func(c *Context, a [6]uint64) (num uint64, args [6]u
 		return SYS_lseek, a
 	},
 
+	"fork": func(*Context, [6]uint64) (uint64, [6]uint64) { return SYS_clone, [6]uint64{SIGCHLD} },
+	"vfork": func(*Context, [6]uint64) (uint64, [6]uint64) {
+		return SYS_clone, [6]uint64{CloneVfork | CloneVM | SIGCHLD}
+	},
+
 	// A 64-bit argument starts at an even register: some have a gap before it.
 	"pread64":     pairAt(SYS_pread64, 3, 4),
 	"pwrite64":    pairAt(SYS_pwrite64, 3, 4),
@@ -255,11 +260,9 @@ var arm32Handlers = map[uint64]Handler{
 		_ = c.B.FlushCache()
 		return 0
 	},
-	2: fails(ENOSYS), // fork
 	// System V's semaphores, messages and shared memory.
 	298: fails(ENOSYS), 299: fails(ENOSYS), 300: fails(ENOSYS), 301: fails(ENOSYS), 302: fails(ENOSYS), 303: fails(ENOSYS), 304: fails(ENOSYS),
 	305: fails(ENOSYS), 306: fails(ENOSYS), 307: fails(ENOSYS), 308: fails(ENOSYS), 312: fails(ENOSYS),
-	190: fails(ENOSYS), // vfork
 	34: func(c *Context, a [6]uint64) int64 { // nice
 		return sysSetpriority(c, [6]uint64{0, 0, uint64(uint32(c.sched[c.tid()].nice) + uint32(a[0]))})
 	},

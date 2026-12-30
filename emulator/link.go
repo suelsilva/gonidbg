@@ -230,7 +230,7 @@ func (e *Emulator) link(g *linkGroup, root *Module) (failed *Module, err error) 
 		if m.Img.TLSMemSz > 0 { // the threads there are get their copy now
 			e.initTLS(m, mainThread)
 			for _, f := range e.fibers {
-				if f.tls != 0 {
+				if f.tls != 0 && f.proc == e.current() {
 					e.initTLS(m, f.tls)
 				}
 			}

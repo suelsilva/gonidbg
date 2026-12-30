@@ -1,9 +1,12 @@
 package kernel
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"strings"
+)
 
 // Netlink sockets of the family ROUTE, which is how a program asks for the interfaces
-// and their addresses (getifaddrs). There is only the loopback one.
+// and their addresses (getifaddrs): the loopback one and, with a network, Wi-Fi.
 
 const (
 	afUnixFamily, afInet, afInet6, afNetlink = 1, 2, 10, 16
@@ -14,14 +17,26 @@ const (
 	rtmNewLink, rtmGetLink = 16, 18
 	rtmNewAddr, rtmGetAddr = 20, 22
 	rtmGetRoute            = 26
+	wlanIndex              = 24
 )
 
 func sysSocket(c *Context, a [6]uint64) int64 {
-	const typeMask, sockDgram, sockRaw = 0xf, 2, 3
-	if int32(a[0]) != afNetlink {
-		return -EACCES // as for an application without the permission INTERNET
-	}
+	const typeMask = 0xf
 	kind := a[1] & typeMask
+	var fd int64
+	switch family := int32(a[0]); family {
+	case afUnixFamily, afInet, afInet6:
+		if fd = c.openSocket(uint64(family), kind, a[1], a[2]); fd >= 0 && a[1]&oCLOEXEC != 0 {
+			set(&c.cloexec, int32(fd), true)
+		}
+		return fd
+	case afNetlink:
+	default:
+		if c.Net == nil {
+			return -EACCES
+		}
+		return -EAFNOSUPPORT
+	}
 	switch {
 	case kind != sockDgram && kind != sockRaw:
 		return -ESOCKTNOSUPPORT
@@ -39,6 +54,9 @@ func sysBind(c *Context, a [6]uint64) int64 {
 	f, err := c.socket(a[0])
 	if err != 0 {
 		return err
+	}
+	if f.sock != nil {
+		return c.bind(f, a[1], a[2])
 	}
 	if !f.netlink {
 		return -EINVAL // it is bound to its pair
@@ -90,12 +108,25 @@ func (c *Context) request(f *openFile, d []byte) int64 {
 			b = attribute(b, 4, []byte{0, 0, 1, 0}) // the MTU
 			b = attribute(b, 1, make([]byte, 6))
 			message(rtmNewLink, nlMulti, attribute(b, 2, make([]byte, 6)))
+			if c.Net != nil {
+				b := le.AppendUint32(le.AppendUint32([]byte{0, 0, 1, 0, wlanIndex, 0, 0, 0}, 0x11043), 0) // ARPHRD_ETHER; up, running, broadcast and multicast
+				b = attribute(b, 3, []byte("wlan0\x00"))
+				b = attribute(b, 4, le.AppendUint32(nil, 1500))
+				b = attribute(b, 1, []byte{2, 0, 0, 0, 0, 0}) // what applications are told for the address
+				message(rtmNewLink, nlMulti, attribute(b, 2, []byte{255, 255, 255, 255, 255, 255}))
+			}
 		case kind == rtmGetAddr:
 			const permanent, host = 0x80, 254
 			if family == 0 || family == afInet {
 				b := []byte{afInet, 8, permanent, host, 1, 0, 0, 0}
 				b = attribute(attribute(b, 1, []byte{127, 0, 0, 1}), 2, []byte{127, 0, 0, 1})
 				message(rtmNewAddr, nlMulti, attribute(b, 3, []byte("lo\x00")))
+				if c.Net != nil {
+					own := c.Net.address().As4()
+					b := attribute(attribute([]byte{afInet, 24, 0, 0, wlanIndex, 0, 0, 0}, 1, own[:]), 2, own[:])
+					b = attribute(b, 4, []byte{own[0], own[1], own[2], 255})
+					message(rtmNewAddr, nlMulti, attribute(b, 3, []byte("wlan0\x00")))
+				}
 			}
 			if family == 0 || family == afInet6 {
 				message(rtmNewAddr, nlMulti, attribute([]byte{afInet6, 128, permanent, host, 1, 0, 0, 0}, 1, append(make([]byte, 15), 1)))
@@ -116,4 +147,98 @@ func (c *Context) request(f *openFile, d []byte) int64 {
 	}
 	c.wrote(f.pipeID)
 	return sent
+}
+
+// interfaceIoctl answers the older way to ask for the same, on a socket of the Internet.
+func (c *Context) interfaceIoctl(op uint32, at uint64) int64 {
+	const (
+		getName, getConf, getFlags, getAddr, getBroadcast = 0x8910, 0x8912, 0x8913, 0x8915, 0x8919
+		getNetmask, getMTU, getHardware, getIndex         = 0x891b, 0x8921, 0x8927, 0x8933
+
+		nameLen = 16
+	)
+	le := binary.LittleEndian
+	own := c.Net.address().As4()
+	type link struct {
+		name                 string
+		index, flags, mtu    uint32
+		addr, broadcast, net [4]byte
+	}
+	links := []link{
+		{"lo", 1, 0x49, 65536, [4]byte{127, 0, 0, 1}, [4]byte{}, [4]byte{255, 0, 0, 0}},
+		{"wlan0", wlanIndex, 0x1043, 1500, own, [4]byte{own[0], own[1], own[2], 255}, [4]byte{255, 255, 255, 0}},
+	}
+	size := uint64(nameLen + 24) // struct ifreq
+	if c.Arm32 {
+		size = nameLen + 16
+	}
+	sockaddr := func(ip [4]byte) []byte {
+		return append([]byte{afInet, 0, 0, 0, ip[0], ip[1], ip[2], ip[3]}, make([]byte, 8)...)
+	}
+	name := func(l link) []byte { return append([]byte(l.name), make([]byte, nameLen-len(l.name))...) }
+	if op == getConf { // struct ifconf: an int and a pointer
+		w, ok := c.words(at, 2)
+		if !ok {
+			return -EFAULT
+		}
+		var out []byte
+		for _, l := range links {
+			if one := append(name(l), sockaddr(l.addr)...); w[1] == 0 || uint64(len(out))+size <= w[0]&0xffffffff {
+				out = append(append(out, one...), make([]byte, size-uint64(len(one)))...)
+			}
+		}
+		if w[1] != 0 && c.B.MemWrite(w[1], out) != nil || c.B.MemWrite(at, le.AppendUint32(nil, uint32(len(out)))) != nil {
+			return -EFAULT
+		}
+		return 0
+	}
+	b, err := c.B.MemRead(at, size)
+	if err != nil {
+		return -EFAULT
+	}
+	asked, _, _ := strings.Cut(string(b[:nameLen]), "\x00")
+	for _, l := range links {
+		if op == getName {
+			if le.Uint32(b[nameLen:]) != l.index {
+				continue
+			}
+			if c.B.MemWrite(at, name(l)) != nil {
+				return -EFAULT
+			}
+			return 0
+		}
+		if asked != l.name {
+			continue
+		}
+		var v []byte
+		switch op {
+		case getFlags:
+			v = le.AppendUint16(nil, uint16(l.flags))
+		case getAddr:
+			v = sockaddr(l.addr)
+		case getBroadcast:
+			v = sockaddr(l.broadcast)
+		case getNetmask:
+			v = sockaddr(l.net)
+		case getMTU:
+			v = le.AppendUint32(nil, l.mtu)
+		case getIndex:
+			v = le.AppendUint32(nil, l.index)
+		case getHardware:
+			if c.HidesLinks != nil {
+				return -EACCES
+			}
+			v = append([]byte{1, 0, 2}, make([]byte, 13)...)
+			if l.index == 1 {
+				v = append(le.AppendUint16(nil, 772), make([]byte, 14)...)
+			}
+		default:
+			return -EPERM // the others change something
+		}
+		if c.B.MemWrite(at+nameLen, v) != nil {
+			return -EFAULT
+		}
+		return 0
+	}
+	return -ENODEV
 }

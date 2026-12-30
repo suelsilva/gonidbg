@@ -60,6 +60,9 @@ type page struct {
 	dirty bool      // modified since the active MemSnapshot
 	code  *codePage // decoded instructions, nil until executed
 	other *CodePage // the same for a CPU of another package
+
+	shared *SharedPage // not nil if it can be at other addresses too; data is its
+	cow    bool        // the first write gets a copy, and shared ends
 }
 
 // CodePage is where a CPU of another package, running from this Memory, keeps
@@ -141,6 +144,10 @@ type Memory struct {
 	pc *uint64 // the CPU's PC, for fault reports
 
 	codeGen uint64 // counts the times decoded code may have been dropped
+
+	space     *AddressSpace   // whose are the pages above; nil while it is the only one
+	spaces    []*AddressSpace // all, once there is another
+	hasShared bool            // some page may have been given to more than one address
 }
 
 // NewMemory returns an empty address space for a CPU of another package. pc is
@@ -176,9 +183,7 @@ func (m *Memory) Execute(addr uint64, size int) *CodePage {
 	vpn := addr >> PageBits
 	if p.other == nil {
 		p.other = &CodePage{pg: p}
-		if e := &m.wtlb[vpn&tlbMask]; e.vpn == vpn {
-			e.vpn = noVPN // stores to this page must now drop the decoded code
-		}
+		m.decoding(vpn, p)
 	}
 	m.fetchVPN = vpn
 	return p.other
@@ -337,6 +342,12 @@ func (m *Memory) markDirty(vpn uint64, p *page) {
 
 // writable returns p's backing array, allocating it on first use.
 func (m *Memory) writable(vpn uint64, p *page) *[PageSize]byte {
+	if p.cow {
+		m.unshare(vpn, p)
+	}
+	if p.shared != nil {
+		return m.writableShared(p.shared)
+	}
 	m.markDirty(vpn, p)
 	if p.data == nil {
 		p.data = new([PageSize]byte)
@@ -449,6 +460,9 @@ func isAllZero(b []byte) bool {
 type snapPage struct {
 	prot uint8
 	data *[PageSize]byte // nil = lazy zero page
+
+	shared *SharedPage
+	cow    bool
 }
 
 // MemSnapshot is a page-granular image of the entire guest address space.
@@ -481,7 +495,7 @@ func (m *Memory) SnapshotPages() *MemSnapshot {
 					cp := *p.data
 					d = &cp
 				}
-				pages[vpn] = snapPage{prot: p.prot, data: d}
+				pages[vpn] = snapPage{prot: p.prot, data: d, shared: p.shared, cow: p.cow}
 				p.dirty = false
 			}
 		}
@@ -509,20 +523,7 @@ func (m *Memory) RestorePages(snap *MemSnapshot) {
 				p = &page{}
 				m.setPage(vpn, p)
 			}
-			p.prot = sp.prot
-			p.dirty = false
-			if sp.data == nil {
-				if p.data != nil {
-					p.data = nil
-					p.dropDecoded()
-				}
-			} else {
-				if p.data == nil {
-					p.data = new([PageSize]byte)
-				}
-				*p.data = *sp.data
-				p.dropDecoded()
-			}
+			m.restore(vpn, p, sp)
 		}
 	} else {
 		// Full reconciliation (switching between multiple distinct snapshots).
@@ -551,22 +552,7 @@ func (m *Memory) RestorePages(snap *MemSnapshot) {
 				p = &page{}
 				m.setPage(vpn, p)
 			}
-			p.prot = sp.prot
-			p.dirty = false
-			if sp.data == nil {
-				if p.data != nil {
-					p.data = nil
-					p.dropDecoded()
-				}
-			} else {
-				if p.data == nil {
-					p.data = new([PageSize]byte)
-				}
-				if *p.data != *sp.data {
-					*p.data = *sp.data
-					p.dropDecoded()
-				}
-			}
+			m.restore(vpn, p, sp)
 		}
 		m.snapGen = snap.gen
 	}

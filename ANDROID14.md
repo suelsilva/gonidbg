@@ -7,7 +7,8 @@ versions are kept, side by side. Android 6 stays the default; `Config.API: 34`, 
 
 Where the libraries come from is in [assets/SOURCES.md](assets/SOURCES.md), with the hash
 of each. The tests run everything on both versions: `go test ./...`, and
-`GONIDBG_TEST_API=34 go test ./emulator`.
+`GONIDBG_TEST_API=34 go test -count=1 ./emulator` (without `-count=1`, Go may show the
+result it kept of the other version).
 
 ## Why
 
@@ -133,11 +134,11 @@ exists of 14.
    - Of what the NDK offers, by its own lists: libc, libm, libdl, liblog and libz are
      complete on 14, with `libcompat.so` for what the published libc is too old for,
      except what only Android 15 has. On 6, libz's newer functions,
-     `backtrace_symbols` and `posix_spawn` (which fails, as `fork` does) were added.
+     `backtrace_symbols` and `posix_spawn` were added.
      Missing: the complex functions of `long double`, the lists of all users and groups,
      sanitizers' hooks.
-   - Android 14's `getifaddrs` failed without a netlink socket. There is one now, for the
-     loopback interface, compared with Linux's.
+   - Android 14's `getifaddrs` failed without a netlink socket. There is one now,
+     compared with Linux's.
    - `open` of a directory that does not exist gave `ENOTDIR`.
 
 What is left: a `liblog` of its own. `libandroid` has its looper, sensors and configuration

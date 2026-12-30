@@ -33,8 +33,44 @@ const (
 // futexWait is what a thread waits for.
 type futexWait struct {
 	addr uint64
+	key  futexKey
 	bits uint32 // FUTEX_WAIT_BITSET: which wakes are for it
 	pi   bool   // for the lock itself, which the one that unlocks it hands over
+}
+
+// futexKey tells a place in memory from others: that of a page that several processes
+// see, or an address in one of them.
+type futexKey struct {
+	space *space
+	page  *emu.SharedPage
+	at    uint64
+}
+
+func (e *Emulator) futexKey(addr uint64) futexKey {
+	addr = e.abi.untag(addr)
+	if s := e.spaces(); s != nil {
+		if p := s.SharedAt(addr); p != nil {
+			return futexKey{nil, p, addr & 0xfff}
+		}
+	}
+	return futexKey{e.current().space, nil, addr}
+}
+
+// rekeyFutexes is for when pages of the process in place become shared.
+func (e *Emulator) rekeyFutexes() {
+	again := func(w *futexWait) {
+		if w.key.space == e.current().space {
+			w.key = e.futexKey(w.addr)
+		}
+	}
+	for _, h := range e.hostWaiters {
+		again(&h.futexWait)
+	}
+	for _, f := range e.fibers {
+		if f.state == fsWaiting {
+			again(&f.futex)
+		}
+	}
 }
 
 // hostWaiter is a thread waiting on a futex without being suspended (blockOn).
@@ -75,7 +111,7 @@ func (e *Emulator) futex(b emu.Backend, a [6]uint64) (ret uint64, ok bool) {
 	}
 
 	// The others wait, FUTEX_WAIT for a time and the rest until one.
-	w := futexWait{addr: uaddr, bits: anyBit}
+	w := futexWait{addr: uaddr, key: e.futexKey(uaddr), bits: anyBit}
 	timeout := noTimeout
 	if a[3] != 0 {
 		d, valid := e.timespec(a[3])
@@ -167,13 +203,14 @@ func (e *Emulator) waitFutex(b emu.Backend, w futexWait, timeout time.Duration) 
 // waiting calls fn for each thread that waits on addr until it returns false: first those
 // that are suspended, which came first more often than not.
 func (e *Emulator) waiting(addr uint64, fn func(w *futexWait, tid int, wake func()) bool) {
+	key := e.futexKey(addr)
 	for _, h := range e.hostWaiters {
-		if h.addr == addr && !h.woken && !fn(&h.futexWait, h.tid, func() { h.woken = true }) {
+		if h.key == key && !h.woken && !fn(&h.futexWait, h.tid, func() { h.woken = true }) {
 			return
 		}
 	}
 	for _, f := range e.fibers {
-		if f.state == fsWaiting && f.futex.addr == addr && !fn(&f.futex, f.tid, func() { f.state = fsRunnable }) {
+		if f.state == fsWaiting && f.futex.key == key && !fn(&f.futex, f.tid, func() { f.state = fsRunnable }) {
 			return
 		}
 	}
@@ -200,7 +237,7 @@ func (e *Emulator) requeueFutex(from, to, n uint64) int {
 	}
 	e.waiting(from, func(w *futexWait, _ int, _ func()) bool {
 		if !w.pi {
-			w.addr = to
+			w.addr, w.key = to, e.futexKey(to)
 			moved++
 		}
 		return moved < n
@@ -258,7 +295,7 @@ func (e *Emulator) lockPI(addr uint64, try bool) (ret uint64, done bool) {
 		return 0, true
 	case try:
 		return retEAGAIN, true
-	case int(owner) != e.kctx.Pid && !e.kctx.HasThread(int(owner)):
+	case int(owner) != e.firstPid() && !slices.ContainsFunc(e.fibers, func(f *fiber) bool { return f.tid == int(owner) && f.state != fsDone }):
 		return retESRCH, true
 	}
 	_ = e.WriteU32(addr, cur|futexWaiters)

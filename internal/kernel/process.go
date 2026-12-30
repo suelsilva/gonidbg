@@ -1,12 +1,17 @@
 package kernel
 
-import "encoding/binary"
+import (
+	"cmp"
+	"encoding/binary"
+)
 
-// Calls about processes, of which there is one, and what an application is refused.
+// Calls about processes, and what an application is refused.
 
 // ownProcess checks a process id.
 func (c *Context) ownProcess(id uint64) int64 {
 	switch pid := int(int32(id)); {
+	case c.processOf(pid) != nil && !c.processOf(pid).ended:
+		return 0
 	case pid == c.Pid, c.HasThread != nil && c.HasThread(pid):
 		return 0
 	case pid == 1:
@@ -15,7 +20,7 @@ func (c *Context) ownProcess(id uint64) int64 {
 	return -ESRCH
 }
 
-// processVM copies between two lists of ranges of the only address space there is.
+// processVM copies between two lists of ranges, one of them of another process or not.
 func processVM(write bool) Handler {
 	return func(c *Context, a [6]uint64) int64 { // pid, local, count, remote, count, flags
 		if a[5] != 0 || a[2] > 1024 || a[4] > 1024 {
@@ -32,6 +37,7 @@ func processVM(write bool) Handler {
 		if r := c.ownProcess(a[0]); r != 0 {
 			return r
 		}
+		other := cmp.Or(c.processOf(int(int32(a[0]))), &c.Process)
 		from, to := remote, local
 		if write {
 			from, to = local, remote
@@ -41,11 +47,31 @@ func processVM(write bool) Handler {
 			const page = 4096
 			n := min(from[0].len, to[0].len, page-remoteOffset(remote)%page)
 			if n > 0 {
-				if len(remote) > 0 && !c.allows(remote[0].base, write) {
+				may := true
+				if len(remote) > 0 {
+					c.within(other, func() { may = c.allows(remote[0].base, write) })
+				}
+				if !may {
 					break
 				}
-				d, err := c.B.MemRead(from[0].base, n)
-				if err != nil || c.B.MemWrite(to[0].base, d) != nil {
+				var d []byte
+				var err error
+				read := func() { d, err = c.B.MemRead(from[0].base, n) }
+				store := func() { err = c.B.MemWrite(to[0].base, d) }
+				if write {
+					read()
+				} else {
+					c.within(other, read)
+				}
+				if err != nil {
+					break
+				}
+				if write {
+					c.within(other, store)
+				} else {
+					store()
+				}
+				if err != nil {
 					break
 				}
 			}
@@ -93,10 +119,10 @@ func sysPidfdOpen(c *Context, a [6]uint64) int64 {
 	switch pid := int(int32(a[0])); {
 	case a[1]&^oNONBLOCK != 0, pid <= 0:
 		return -EINVAL
-	case pid != c.Pid:
+	case c.processOf(pid) == nil:
 		return -ESRCH
 	}
-	fd := c.allocFd(&openFile{path: "anon_inode:[pidfd]", kind: fkPidfd, flags: uint32(a[1])})
+	fd := c.allocFd(&openFile{path: "anon_inode:[pidfd]", kind: fkPidfd, pipeID: int(int32(a[0])), flags: uint32(a[1])})
 	set(&c.cloexec, fd, true)
 	return int64(fd)
 }
@@ -113,9 +139,9 @@ func sysPidfdSendSignal(c *Context, a [6]uint64) int64 { // pidfd, signal, info,
 	case !c.isPidfd(a[0]):
 		return -EBADF
 	case a[2] != 0:
-		return sysRtSigqueueinfo(c, [6]uint64{uint64(c.Pid), a[1], a[2]})
+		return sysRtSigqueueinfo(c, [6]uint64{uint64(c.files[int32(a[0])].pipeID), a[1], a[2]})
 	}
-	return sysKill(c, [6]uint64{uint64(c.Pid), a[1]})
+	return sysKill(c, [6]uint64{uint64(c.files[int32(a[0])].pipeID), a[1]})
 }
 
 func sysPidfdGetfd(c *Context, a [6]uint64) int64 {
@@ -125,7 +151,11 @@ func sysPidfdGetfd(c *Context, a [6]uint64) int64 {
 	if !c.isPidfd(a[0]) {
 		return -EBADF
 	}
-	f := c.fdTable()[int32(a[1])]
+	of := c.processOf(c.files[int32(a[0])].pipeID)
+	if of == nil || of.ended {
+		return -ESRCH
+	}
+	f := of.files[int32(a[1])]
 	if f == nil {
 		return -EBADF
 	}

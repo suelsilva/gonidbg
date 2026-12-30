@@ -388,9 +388,7 @@ func (c *CPU) fetch(pc uint64) {
 	p := m.guestPage(MemFetch, pc, 4, 0)
 	if p.code == nil {
 		p.code = newCodePage(p)
-		if e := &m.wtlb[vpn&tlbMask]; e.vpn == vpn {
-			e.vpn = noVPN // stores to this page must now drop the decoded code
-		}
+		m.decoding(vpn, p)
 	}
 	m.ctlb[vpn&ctlbMask] = codeEntry{vpn, p.code}
 	m.fetchVPN, m.fetchCode = vpn, p.code

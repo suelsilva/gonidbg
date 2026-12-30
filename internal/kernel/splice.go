@@ -79,9 +79,9 @@ func (c *Context) offset(at uint64) (int64, int64) {
 
 func (c *Context) fileToPipe(in *openFile, a [6]uint64, n uint64) int64 {
 	if in.kind == fkSocket {
-		d, _, ok := c.recv(in, n, false)
-		if !ok {
-			return -EAGAIN
+		d, _, _, err := c.recv(in, n, 0)
+		if err != 0 {
+			return err
 		}
 		return c.writeFd(int32(a[2]), d)
 	}

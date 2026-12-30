@@ -48,16 +48,49 @@ func (c *Context) WaitFor(num uint64, a [6]uint64) (w Wait, ok bool) {
 		}
 		ready = func() bool { _, again := c.Poll(num, a); return !again }
 		files = func() []*openFile { return c.polledFiles(num, a) }
+	case SYS_wait4, SYS_waitid:
+		if ready, ok = c.waitsForChild(num, a); !ok {
+			return w, false
+		}
+		w.Restarts = true
+	case SYS_connect:
+		f, waits := c.waitToConnect(a)
+		if !waits {
+			return w, false
+		}
+		w.Timeout = forever(f.sock.sendWithin)
+		ready, w.Restarts = func() bool { return c.connected(f) }, w.Timeout < 0
+	case SYS_accept, SYS_accept4:
+		f := c.fdTable()[int32(a[0])]
+		if f == nil || f.sock == nil || !f.sock.listening || f.flags&oNONBLOCK != 0 || num == SYS_accept4 && a[3]&^acceptFlags != 0 {
+			return w, false
+		}
+		w.Timeout = forever(f.sock.receiveWithin)
+		ready, w.Restarts = func() bool { return len(f.sock.waiting) > 0 || !f.sock.listening }, w.Timeout < 0
+	case SYS_write, SYS_writev, SYS_sendto, SYS_sendmsg, SYS_sendmmsg:
+		// Only what goes outside is ever too much.
+		f := c.fdTable()[int32(a[0])]
+		if f == nil || f.sock == nil || f.sock.out == nil || f.flags&oNONBLOCK != 0 ||
+			num == SYS_sendto && a[3]&msgDontWait != 0 || num == SYS_sendmsg && a[2]&msgDontWait != 0 || num == SYS_sendmmsg && a[3]&msgDontWait != 0 {
+			return w, false
+		}
+		w.Timeout = forever(f.sock.sendWithin)
+		ready, w.Restarts = func() bool { return c.netEvents(f)&(pollOut|pollErr|pollHup) != 0 }, w.Timeout < 0
 	case SYS_read, SYS_readv, SYS_recvfrom, SYS_recvmsg, SYS_recvmmsg:
 		f := c.fdTable()[int32(a[0])]
 		if f == nil || f.flags&oNONBLOCK != 0 || !f.waits() {
 			return w, false
 		}
-		const msgDontWait = 0x40
 		if num == SYS_recvfrom && a[3]&msgDontWait != 0 || num == SYS_recvmsg && a[2]&msgDontWait != 0 || num == SYS_recvmmsg && a[3]&msgDontWait != 0 {
 			return w, false
 		}
-		ready, w.Restarts = func() bool { return c.fileEvents(f)&(pollIn|pollHup) != 0 }, true
+		if f.sock != nil {
+			w.Timeout = forever(f.sock.receiveWithin)
+		}
+		ready, w.Restarts = func() bool { return c.fileEvents(f)&(pollIn|pollHup|pollErr) != 0 }, w.Timeout < 0
+		if num == SYS_recvfrom && a[3]&msgWaitAll != 0 && !f.framed() {
+			ready = func() bool { return c.hasAll(f, a[2]) }
+		}
 		files = func() []*openFile { return []*openFile{f} }
 	case SYS_splice, SYS_tee:
 		f, to, flags := c.fdTable()[int32(a[0])], a[1], a[3]
@@ -121,6 +154,14 @@ func (c *Context) WaitFor(num uint64, a [6]uint64) (w Wait, ok bool) {
 		return next
 	}
 	return w, true
+}
+
+// forever makes of a time that is zero the one for no limit.
+func forever(d time.Duration) time.Duration {
+	if d == 0 {
+		return -1
+	}
+	return d
 }
 
 // waits reports whether reading f can block.

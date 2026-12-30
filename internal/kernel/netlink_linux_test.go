@@ -10,7 +10,7 @@ import (
 // The loopback interface as Go reads it from a socket of this kernel layer, and as it
 // does from the machine's own, if that is Linux.
 func TestLoopbackByNetlink(t *testing.T) {
-	c := &Context{Pid: 1234, pipes: map[int][]byte{}}
+	c := &Context{Process: Process{Pid: 1234}, pipes: map[int][]byte{}}
 	fd := sysSocket(c, [6]uint64{afNetlink, 3 | 0x80000, 0})
 	if fd < 0 {
 		t.Fatal(fd)
@@ -26,7 +26,7 @@ func TestLoopbackByNetlink(t *testing.T) {
 		}
 		var all []byte
 		for {
-			d, _, _ := c.recv(f, 8192, false)
+			d, _, _, _ := c.recv(f, 8192, 0)
 			all = append(all, d...)
 			if len(d) < 16 || le.Uint16(d[4:]) == nlDone {
 				return all

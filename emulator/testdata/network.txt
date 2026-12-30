@@ -1,0 +1,58 @@
+socket: type -94 proto -93 proto2 -93 family -97 raw -1
+flags 1 800
+mode 140777
+type 1 domain 2 proto 6 error 0 listens 0
+fresh: events 14 read -107 write -32 peer -107 shutdown -107 accept -22 name 0 0.0.0.0:same/16
+not a socket -88, not open -9, lseek -29, pread -29
+reuse: 0, set 0, 1; udp 0
+keepalive: 0, set 0, 1; udp 0
+broadcast: 0, set 0, 1; udp 0
+nodelay: 0, set 0, 1; udp -95
+keepidle: 7200, set 0, 16; udp -95
+tos: 0, set 0, 16; udp 0
+ttl: 64, set 0, 16; udp 64
+short -22 unknown -92 level -92 readonly -92
+timeout 0 1.500000/1 bad -33
+linger 0 1 9/4
+buffer 0 10000
+bind: used -98 far -99 low -13 family -97 short -22 ok 0 again -22
+reuse of one that listens -98
+listen without bind 0, port 1; connect on it -106
+udp: same number as tcp 0, twice -98, listen -95, accept -95
+nobody there -111 error 0 events 14 again -111
+listening: events 0 connect 0 again -106 events 1 client 4 early 5
+accepted from 127.0.0.1:same/16 at 127.0.0.1:same/16 to 127.0.0.1:same/16 cut 16
+waiting 5 peek 5 hello part 2 rest 3 none -11
+sendmsg 5 recvfrom 5 address 0 writev 5 readv 5 abcde empty 0 0
+half: 0 events 4 5 read 0 write -32 back 5 read 5 again 0
+closed: events 15 read 0 write -32
+gone: events 5 write 1 then events 1d write -32 read 0 error 0
+unread: events 1d read -104 then 0 write -32
+nonblocking: 1 events 4 error 0 accept 1
+nobody to accept -11
+udp: events 4 nowhere -89 port0 -22 sent 5 0 5 waiting 5 events 5
+got 5 from 127.0.0.1:same/16 empty 0 cut 5 none -11
+large -90
+connect 0 send 4 stranger 3 heard -11 b 4 gone: 1 events c then -111 then -11 disconnect 0 send -89
+six: 28 0 from [::1]:same/28 four 0 from [::ffff:127.0.0.1]:same/28 v6only 0
+corners: another address -111 any 0 is 127.0.0.1:same/16 flags -22
+listener: 1 0 1 shutdown 0 accept -22 connect -111 waiting -104 events 1d
+any: accepted at 127.0.0.1:same/16 left waiting -104 then 0
+reuse: -98 -98 -98 0 listening -98 port 0 one -98
+mapped: 3 3 from 127.0.0.1:same/16 back 4 4 from [::ffff:127.0.0.1]:same/28
+unix: early -2 listen -22 bind 0 not yet -111 listen 0 twice -98 connect 0 file 0 140000
+accepted 1 name 2 peer 0 local 0 who 0 1 tcp option -95 write 2 read 2 gone 15 0 -32 0
+closed: -111 file 0 bind -98 open -6 unlink 0 bind 0
+unix: early -111 listen -22 bind 0 not yet -111 listen 0 twice -98 connect 0 file 0 0
+accepted 1 name 2 peer 0 local 0 who 0 1 tcp option -95 write 2 read 2 gone 15 0 -32 0
+closed: -111 file 0 bind 0 open 0 unlink 0 bind 0
+queue: 0 -11 type -91 no directory -2 not one -20
+datagrams: early -111 other type -111 unnamed 3 alone -107 named 3 got 3 from unix @gonidbg.two/14 got 3 from unix @gonidbg.two/14 connect 0 send 5 recv 5
+echo: sent 50000 got 50000 AA end 0
+echo: sent 50000 got 50000 BB end 0
+served
+waits: poll 1 all 9 abcdefghi
+times out: -11 -11 accept -11
+epoll 1 4 quiet 0 data 1 5 quiet 0 more 1 5 half 1 2005 end 1 2015
+dup: 1 1 end 0
+numeric 0 127.0.0.1:same/16 1 6 name 1

@@ -32,7 +32,6 @@ func TestNewerFunctionsAgainstAndroid(t *testing.T) {
 					}
 					all.WriteString(readText(e, at))
 					u, h := e.UnimplementedSyscalls(), e.StubHits()
-					delete(u, 220) // clone, for posix_spawn: there is one process
 					if len(u)+len(h) > 0 {
 						t.Errorf("not there: %v %v", u, h)
 					}

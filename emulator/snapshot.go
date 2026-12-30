@@ -51,6 +51,9 @@ type Snapshot struct {
 	fibers       []*fiber          // guest threads that had not been joined yet
 	nextFiberID  int
 	schedNow     time.Duration
+	waited       time.Duration
+	frames       map[uint64]*signalFrame
+	processes    []savedProcess // those that the guest made
 	link         linkSnapshot
 }
 
@@ -294,6 +297,9 @@ func (e *Emulator) Snapshot() (*Snapshot, error) {
 		fibers:       copyFibers(e.fibers),
 		nextFiberID:  e.nextFiberID,
 		schedNow:     e.schedNow,
+		waited:       e.waited,
+		processes:    e.saveProcesses(),
+		frames:       copyFrames(e.sigFrames, 0, 0),
 		link:         e.snapshotLink(),
 	}, nil
 }
@@ -314,6 +320,7 @@ func (e *Emulator) Restore(snap *Snapshot) error {
 	// The contexts of suspended threads are C allocations on Unicorn/dynarmic.
 	releaseFibers(e.fibers)
 	e.fibers = nil
+	e.dropProcesses()
 
 	if snap.memSnap != nil {
 		ms, ok := e.be.(emu.MemSnapshotter)
@@ -410,13 +417,20 @@ func (e *Emulator) Restore(snap *Snapshot) error {
 	e.propInfos = maps.Clone(snap.propInfos)
 	e.ndk, e.assetManager = snap.ndk.clone(), snap.assetManager
 	e.dropSignalFrames()
+	e.sigFrames = copyFrames(snap.frames, 0, 0)
 	e.dlErr = ""
 	e.fs.SetFiles(snap.files)
 	e.classFilter = snap.classFilter
 	e.fibers = copyFibers(snap.fibers)
+	for _, f := range e.fibers {
+		if f.state == fsPolling { // what it looked at is not there any more: it asks again
+			f.state = fsRunnable
+		}
+	}
+	e.restoreProcesses(snap.processes, e.fibers)
 	e.nextFiberID = snap.nextFiberID
 	e.slice, e.hostWaiters, e.schedNow = sliceState{}, nil, snap.schedNow
-	e.ranFor = 0
+	e.ranFor, e.waited = 0, snap.waited
 	e.scCount, e.schedOps, e.stuckWaits = 0, 0, 0
 	e.mainJNI = jniThread{refs: snap.locals.clone()}
 	e.globalRefs = maps.Clone(snap.globalRefs)
@@ -439,5 +453,9 @@ func (s *Snapshot) Free() {
 		s.memSnap = nil
 	}
 	releaseFibers(s.fibers)
-	s.fibers = nil
+	releaseFrames(s.frames)
+	for _, p := range s.processes {
+		releaseFrames(p.frames)
+	}
+	s.fibers, s.frames, s.processes = nil, nil, nil
 }

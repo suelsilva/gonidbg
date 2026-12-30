@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -22,7 +23,8 @@ import (
 // guest call made by a host callback. Such a thread waits by running the others
 // from inside its own syscall, see blockOn.
 //
-// Nothing here sleeps on the host. Sleeps and timeouts are ordered on a virtual
+// Nothing here sleeps on the host, but for what comes through the network, if there is
+// one (Config.Network). Sleeps and timeouts are ordered on a virtual
 // clock (Emulator.schedNow) that jumps to the next deadline when no fiber is
 // runnable, so a run is as fast as the guest code and reproducible.
 
@@ -59,6 +61,7 @@ const (
 	fsSleeping                   // until its deadline
 	fsJoining                    // until the fiber it joins has finished
 	fsPolling                    // until poll reports something, or (if timed) its deadline
+	fsVfork                      // until the process it made goes its way
 	fsDone                       // returned, exited or faulted
 )
 
@@ -70,6 +73,7 @@ const (
 	yieldSleep
 	yieldJoin
 	yieldPoll
+	yieldVfork
 	yieldExit
 )
 
@@ -122,6 +126,11 @@ type fiber struct {
 	slices      int           // slices used in the current RunThreads call
 	ret         uint64        // result for pthread_join, once state == fsDone
 	jni         jniThread     // its pending exception and local references
+
+	proc     *process
+	bare     bool     // made by clone: what libc knows of it, if it does, is not from here
+	clearTID uint64   // CLONE_CHILD_CLEARTID: what to clear when it ends, and wake
+	vfork    *process // fsVfork
 }
 
 // savedCPU is a CPU context shared by a suspended fiber and the snapshots that
@@ -189,6 +198,8 @@ func (f *fiber) ready(now time.Duration) bool {
 		return f.timed && f.deadline <= now
 	case fsJoining:
 		return f.joining.state == fsDone
+	case fsVfork:
+		return f.vfork.over
 	case fsPolling:
 		return f.timed && f.deadline <= now || f.poll()
 	}
@@ -215,6 +226,8 @@ type sliceState struct {
 	rem         uint64        // yieldSleep
 	call        callPoint     // of the system calls that a signal interrupts
 	join        *fiber        // yieldJoin
+	vfork       *process      // yieldVfork
+	code        int           // yieldExit: what it was called with
 	poll        func() bool   // yieldPoll
 	interrupted func() bool   // yieldPoll
 	retry       uint64        // yieldJoin, yieldPoll: PC of the call to repeat when resumed
@@ -245,7 +258,23 @@ func (e *Emulator) signalled(f *fiber) bool {
 	return false
 }
 
-func (e *Emulator) canRun(f *fiber) bool { return f.ready(e.schedNow) || e.signalled(f) }
+// canRun may leave the process of f in place.
+func (e *Emulator) canRun(f *fiber) bool {
+	if f.state == fsRunning || f.state == fsDone {
+		return false
+	}
+	e.enter(f.proc)
+	return !e.kctx.Stopped() && (f.ready(e.schedNow) || e.signalled(f))
+}
+
+// back is what puts in place again the process, and the thread, that are there now.
+func (e *Emulator) back() func() {
+	p, tid := e.current(), e.kctx.Tid
+	return func() {
+		e.enter(p)
+		e.kctx.Tid = tid
+	}
+}
 
 // newFiber registers a pthread_create'd start routine as a runnable fiber with
 // its own stack and isolated bionic TLS block. attr is a pthread_attr_t, or 0.
@@ -273,7 +302,7 @@ func (e *Emulator) newFiber(routine, arg, attr uint64) *fiber {
 		base = e.Alloc(size, emu.ProtRead|emu.ProtWrite)
 	}
 	tls := e.Alloc(fiberTLSSize, emu.ProtRead|emu.ProtWrite)
-	tid := e.kctx.Pid + e.nextFiberID
+	tid := e.firstPid() + e.nextFiberID
 	e.initThread(tls, tid)
 	copy(at[ptr:], e.abi.appendPointer(e.abi.appendPointer(nil, base), size)) // pthread_getattr_np reports these
 	_ = e.be.MemWrite(tls+layout.attr, at)
@@ -298,6 +327,7 @@ func (e *Emulator) newFiber(routine, arg, attr uint64) *fiber {
 		tls:      tls,
 		detached: binary.LittleEndian.Uint32(at)&1 != 0,
 		state:    fsRunnable,
+		proc:     e.current(),
 	}
 	if given {
 		f.stack = 0
@@ -399,10 +429,12 @@ func (e *Emulator) RunThreadsContext(ctx context.Context) (ran int, err error) {
 		return 0, errClosed
 	}
 	runnable := false
+	back := e.back()
 	for _, f := range e.fibers {
 		f.slices = 0
 		runnable = runnable || e.canRun(f) || f.hasDeadline()
 	}
+	back()
 	if !runnable {
 		return 0, nil
 	}
@@ -455,8 +487,14 @@ func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) 
 	// Raised so that a guest call made by a host callback inside a slice is
 	// recognised as nested even when this was called from the top level.
 	e.callDepth++
+	back := e.back()
+	ready := o.ready
+	if ready != nil && len(e.processes) > 0 {
+		ready = func() bool { back(); return o.ready() }
+	}
 	defer func() {
 		e.callDepth--
+		back()
 		_ = e.be.RestoreContext(self)
 		_ = self.Free()
 	}()
@@ -464,10 +502,11 @@ func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) 
 	start := e.schedNow
 	expired := func() bool { return o.timeout >= 0 && e.schedNow-start >= o.timeout }
 	spins := 0
+	quiet := time.Duration(0) // since something came from outside
 	for round := 0; round < o.rounds; round++ {
 		progressed := false
 		for _, f := range slices.Clone(e.fibers) { // slices create and forget fibers
-			if o.ready != nil && o.ready() {
+			if ready != nil && ready() {
 				return schedReady, ran, nil
 			}
 			if !e.canRun(f) || (o.budget > 0 && f.slices >= o.budget) {
@@ -490,7 +529,7 @@ func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) 
 				}
 			}
 		}
-		if o.ready != nil && o.ready() {
+		if ready != nil && ready() {
 			return schedReady, ran, nil
 		}
 		if expired() {
@@ -500,8 +539,39 @@ func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) 
 		if progressed {
 			continue
 		}
-		// Everyone is waiting: skip to the next deadline.
+		outside := e.kctx.Outside()
+		if !outside && e.kctx.News() {
+			continue // the last of them ended after everybody looked
+		}
 		next, ok := e.nextDeadline(o)
+		if outside {
+			// A connection goes on meanwhile, in real time.
+			d := e.kctx.Patience() - quiet
+			for _, until := range []struct {
+				at time.Duration
+				ok bool
+			}{{next, ok}, {start + o.timeout, o.timeout >= 0}} {
+				if until.ok {
+					d = min(d, until.at-e.schedNow)
+				}
+			}
+			if d > 0 {
+				took, news := e.kctx.AwaitOutside(d, func() bool { return e.interrupted() != nil })
+				e.waited += took
+				e.advance(took)
+				if cause := e.interrupted(); cause != nil {
+					return schedAborted, ran, cause
+				}
+				if quiet += took; news {
+					quiet = 0
+					for _, f := range e.fibers {
+						f.slices = max(0, f.slices-1) // it is not a loop that does nothing
+					}
+				}
+				continue
+			}
+		}
+		// Everyone is waiting: skip to the next deadline.
 		if o.timeout >= 0 && (!ok || next > start+o.timeout) {
 			e.advance(start + o.timeout - e.schedNow)
 			return schedTimedOut, ran, nil
@@ -531,8 +601,18 @@ func (e *Emulator) nextDeadline(o schedOpts) (at time.Duration, ok bool) {
 		}
 	}
 	if timers {
-		if d := e.kctx.NextTimer(); d >= 0 && (!ok || e.schedNow+d < at) {
-			at, ok = e.schedNow+d, true
+		soon := func() {
+			if d := e.kctx.NextTimer(); d >= 0 && (!ok || e.schedNow+d < at) {
+				at, ok = e.schedNow+d, true
+			}
+		}
+		soon()
+		if len(e.processes) > 0 {
+			defer e.back()()
+			for _, p := range append([]*process{e.first()}, e.processes...) {
+				e.enter(p)
+				soon()
+			}
 		}
 	}
 	return at, ok
@@ -550,6 +630,11 @@ func (e *Emulator) finishFiber(f *fiber) {
 		e.vm.Release(r)
 	}
 	f.jni = jniThread{}
+	if f.clearTID != 0 {
+		if e.be.MemWrite(f.clearTID, make([]byte, 4)) == nil {
+			e.wakeFutex(f.clearTID, 1, anyBit)
+		}
+	}
 	for _, stack := range []*uint64{&f.stack, &f.altStack} {
 		if *stack != 0 {
 			e.Free(*stack)
@@ -577,7 +662,7 @@ func (e *Emulator) forgetFiber(f *fiber) {
 
 func (e *Emulator) fiberByHandle(h uint64) *fiber {
 	for _, f := range e.fibers {
-		if f.tls != 0 && f.handle() == h {
+		if f.tls != 0 && f.handle() == h && f.proc == e.current() {
 			return f
 		}
 	}
@@ -642,12 +727,18 @@ func (e *Emulator) runFiberSlice(f *fiber) error {
 		e.slice, e.kctx.Tid = outer, outerTid
 		e.scCount, e.schedOps, e.stopNote = outerSC, outerSched, outerNote
 	}()
+	e.enter(f.proc)
 	e.slice = sliceState{fiber: f, depth: e.callDepth}
 	e.kctx.Tid = f.tid
 	e.scCount, e.schedOps, e.stopNote = 0, 0, ""
 
 	lost := func(what string, err error) error {
 		e.logf("[sched] thread %d: %s: %v", f.id, what, err)
+		if f.proc.child {
+			e.kctx.Kill(cmp.Or(e.fatal, kernel.SIGKILL))
+			e.endProcess()
+			return nil
+		}
 		e.finishFiber(f)
 		return nil
 	}
@@ -655,23 +746,36 @@ func (e *Emulator) runFiberSlice(f *fiber) error {
 	if err != nil {
 		return lost("cannot resume", err)
 	}
-	f.state = fsRunning
+	f.state, e.fatal = fsRunning, 0
 	expired, err := e.startSlice(pc)
 	if err != nil {
 		return lost("fault", err)
 	}
 	if e.slice.yield == yieldExit {
-		f.ret, _ = e.ReadPointer(f.tls + e.thread.result)
+		if !f.bare {
+			f.ret, _ = e.ReadPointer(f.tls + e.thread.result)
+		}
+		code := e.slice.code
 		e.finishFiber(f)
+		if f.proc.child && len(e.threadsOf(f.proc)) == 0 {
+			e.kctx.ExitCode = code
+		}
+		e.endsIfChild()
 		return nil
 	}
 	if exited, code := e.GuestExited(); exited {
+		if e.endsIfChild() {
+			return nil
+		}
 		e.finishFiber(f)
 		return fmt.Errorf("guest exit_group(%d) in fiber %d", code, f.id)
 	}
 	if pc, _ := e.be.RegRead(emu.RegPC); pc == sentinel {
 		f.ret, _ = e.be.RegRead(emu.RegX0)
 		e.finishFiber(f)
+		if e.endsIfChild() {
+			e.logf("[process] it came back to where it was called from, which only the first process can")
+		}
 		return nil
 	}
 	if e.stopNote != "" { // a trap instruction; resuming would only hit it again
@@ -700,6 +804,8 @@ func (e *Emulator) runFiberSlice(f *fiber) error {
 		f.state, f.deadline, f.rem = fsSleeping, e.schedNow+s.wait, s.rem
 	case yieldJoin:
 		f.state, f.joining = fsJoining, s.join
+	case yieldVfork:
+		f.state, f.vfork = fsVfork, s.vfork
 	case yieldPoll:
 		f.timed, f.deadline = s.wait >= 0, e.schedNow+s.wait // to look again; expires is the end
 		f.state, f.poll, f.interrupted = fsPolling, s.poll, s.interrupted
@@ -744,7 +850,9 @@ func (e *Emulator) blockOn(b emu.Backend, what string, timeout time.Duration, re
 // suspended.
 func (e *Emulator) yield(b emu.Backend) {
 	e.advance(0)
-	if slices.ContainsFunc(e.fibers, e.canRun) {
+	back := e.back()
+	others := slices.ContainsFunc(e.fibers, e.canRun)
+	if back(); others {
 		e.runOthers(b, schedOpts{timeout: noTimeout, rounds: 1})
 	}
 }
@@ -789,7 +897,7 @@ func (e *Emulator) sleep(b emu.Backend, req, rem uint64, clock int32, absolute b
 		return
 	}
 	// Nothing can happen meanwhile, nearly always.
-	if len(e.fibers) == 0 && e.kctx.NextTimer() < 0 {
+	if len(e.fibers) == 0 && e.kctx.NextTimer() < 0 && !e.kctx.Outside() {
 		e.advance(d)
 		return
 	}
@@ -936,7 +1044,7 @@ func (e *Emulator) advance(d time.Duration) {
 
 func isSchedSyscall(num uint64) bool {
 	switch num {
-	case sysNRexit, sysNRfutex, sysNRnanosleep, sysNRclockNanosleep, sysNRschedYield:
+	case kernel.SYS_clone, sysNRexit, sysNRfutex, sysNRnanosleep, sysNRclockNanosleep, sysNRschedYield:
 		return true
 	}
 	return isWaitSyscall(num)
@@ -945,7 +1053,8 @@ func isSchedSyscall(num uint64) bool {
 func isWaitSyscall(num uint64) bool {
 	switch num {
 	case kernel.SYS_ppoll, kernel.SYS_pselect6, kernel.SYS_epoll_pwait, kernel.SYS_read, kernel.SYS_readv, kernel.SYS_recvfrom,
-		kernel.SYS_recvmsg, kernel.SYS_recvmmsg, kernel.SYS_rt_sigtimedwait, kernel.SYS_rt_sigsuspend, kernel.SYS_splice, kernel.SYS_tee:
+		kernel.SYS_recvmsg, kernel.SYS_recvmmsg, kernel.SYS_connect, kernel.SYS_accept, kernel.SYS_accept4, kernel.SYS_write, kernel.SYS_writev,
+		kernel.SYS_wait4, kernel.SYS_waitid, kernel.SYS_sendto, kernel.SYS_sendmsg, kernel.SYS_sendmmsg, kernel.SYS_rt_sigtimedwait, kernel.SYS_rt_sigsuspend, kernel.SYS_splice, kernel.SYS_tee:
 		return true
 	}
 	return false
@@ -966,11 +1075,14 @@ func (e *Emulator) handleSchedSyscall(b emu.Backend, num uint64, args [6]uint64)
 		if !e.canSuspend() {
 			return false
 		}
+		e.slice.code = int(arg(0) & 0xff)
 		e.suspend(b, yieldExit)
 	case sysNRfutex:
 		if ret, ok := e.futex(b, args); ok {
 			_ = b.RegWrite(emu.RegX0, ret)
 		}
+	case kernel.SYS_clone:
+		e.clone(b, args[0], args[1], args[2], args[3], args[4])
 	case sysNRschedYield:
 		_ = b.RegWrite(emu.RegX0, 0)
 		if e.canSuspend() {

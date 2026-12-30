@@ -85,7 +85,7 @@ func (m *memBE) HookMemWrite(uint64, uint64, func(emu.Backend, uint64, int, int6
 	return nil, nil
 }
 
-func newCtx(be *memBE) *Context { return &Context{B: be, Pid: 1} }
+func newCtx(be *memBE) *Context { return &Context{B: be, Process: Process{Pid: 1}} }
 
 // TestSysinfoWriteLength pins sizeof(struct sysinfo) on LP64. The handler used
 // to write 128 bytes into the 112-byte struct, and bionic's get_nprocs() puts
@@ -346,10 +346,9 @@ func TestFileBackedMmapGetdentsAndProcFdReadlink(t *testing.T) {
 	fs := vfs.New("../../assets/android/sdk23", 1234, "com.test.app")
 	fs.PutFile("/data/local/tmp/blob.bin", []byte("MMAP-FILE-BACKED-CONTENT"))
 	c := &Context{
-		B:   be,
-		Mem: memory.NewSpace(),
-		VFS: fs,
-		Pid: 1234,
+		B:       be,
+		VFS:     fs,
+		Process: Process{Pid: 1234, Mem: memory.NewSpace()},
 	}
 
 	// Open /data/local/tmp/blob.bin and mmap it at offset 0.

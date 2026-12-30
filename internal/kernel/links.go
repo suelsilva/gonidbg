@@ -97,10 +97,11 @@ func sysLinkat(c *Context, a [6]uint64) int64 {
 }
 
 const (
-	modeType = 0xf000
-	modeFIFO = 0x1000
-	modeFile = 0x8000
-	modeLink = 0xa000
+	modeType   = 0xf000
+	modeFIFO   = 0x1000
+	modeSocket = 0xc000
+	modeFile   = 0x8000
+	modeLink   = 0xa000
 )
 
 func sysMknodat(c *Context, a [6]uint64) int64 {
@@ -132,6 +133,9 @@ func sysMknodat(c *Context, a [6]uint64) int64 {
 // openFifo opens a named pipe. On Linux that waits for somebody to open the other end;
 // here the first read does (openFile.alone).
 func (c *Context) openFifo(p string, id int, flags uint32) int64 {
+	if id < 0 {
+		return -ENXIO // a socket
+	}
 	f := &openFile{path: p, flags: flags, pipeID: id}
 	switch {
 	case flags&oRDWR != 0:

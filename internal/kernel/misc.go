@@ -269,7 +269,7 @@ func (c *Context) writeFd(fd int32, d []byte) int64 {
 		return int64(len(d)) // standard output
 	}
 	if f.kind == fkSocket {
-		return c.send(f, d)
+		return c.send(f, d, nil)
 	}
 	if r := c.writevChunk(f, fd, d); r < 0 {
 		return r
@@ -365,48 +365,40 @@ func sysMincore(c *Context, a [6]uint64) int64 {
 	return 0
 }
 
-func sysExecve(c *Context, a [6]uint64) int64 {
-	p, err := c.followAt(workDirFd, a[0])
+// sysRtSigqueueinfo sends a signal with data (sigqueue, pthread_sigqueue).
+func sysRtSigqueueinfo(c *Context, a [6]uint64) int64 {
+	info, err := c.queueInfo(a[1], a[2])
 	if err != 0 {
 		return err
 	}
-	if _, _, _, exists := c.pathExists(p); !exists {
-		return -ENOENT
-	}
-	return -EACCES
-}
-
-// sysRtSigqueueinfo sends a signal with data (sigqueue, pthread_sigqueue).
-func sysRtSigqueueinfo(c *Context, a [6]uint64) int64 {
-	if r := sysKill(c, [6]uint64{a[0], 0}); r != 0 {
-		return r
-	}
-	return c.queueInfo(0, a[1], a[2])
+	return c.signal(int(int32(a[0])), info)
 }
 
 func sysRtTgsigqueueinfo(c *Context, a [6]uint64) int64 {
 	if r := sysTgkill(c, [6]uint64{a[0], a[1], 0}); r != 0 {
 		return r
 	}
-	return c.queueInfo(int(int32(a[1])), a[2], a[3])
+	info, err := c.queueInfo(a[2], a[3])
+	if err != 0 || info.Signo == 0 {
+		return err
+	}
+	c.raise(int(int32(a[1])), info)
+	return 0
 }
 
-func (c *Context) queueInfo(tid int, sig, at uint64) int64 {
+func (c *Context) queueInfo(sig, at uint64) (info SigInfo, errno int64) {
 	if !validSignal(sig) {
-		return -EINVAL
+		return info, -EINVAL
 	}
 	b, err := c.B.MemRead(at, 32)
 	if err != nil {
-		return -EFAULT
+		return info, -EFAULT
 	}
-	if sig != 0 {
-		value := binary.LittleEndian.Uint64(b[24:])
-		if c.Arm32 {
-			value = uint64(binary.LittleEndian.Uint32(b[20:]))
-		}
-		c.raise(tid, SigInfo{Signo: int(sig), Code: int32(binary.LittleEndian.Uint32(b[8:])), Pid: c.Pid, Value: value})
+	value := binary.LittleEndian.Uint64(b[24:])
+	if c.Arm32 {
+		value = uint64(binary.LittleEndian.Uint32(b[20:]))
 	}
-	return 0
+	return SigInfo{Signo: int(sig), Code: int32(binary.LittleEndian.Uint32(b[8:])), Pid: c.Pid, Value: value}, 0
 }
 
 func sysMembarrier(_ *Context, a [6]uint64) int64 {
@@ -420,11 +412,3 @@ func sysMembarrier(_ *Context, a [6]uint64) int64 {
 }
 
 // onSocket fails with errno on a socket, which here is always a connected pair.
-func onSocket(errno int64) Handler {
-	return func(c *Context, a [6]uint64) int64 {
-		if _, err := c.socket(a[0]); err != 0 {
-			return err
-		}
-		return -errno
-	}
-}

@@ -1,0 +1,43 @@
+fork: 1 exit 7; new 1 parent 1 tid 1 raw 1 same 1 sum 120; here 1 5 6 me 1
+offset 5 still open 5 child's exit 1 size 13 next 1
+grandchild exit 113
+twenty: 190 then -10
+nobody: -10 -10 -10 bad -22 -22 -22
+busy: 0 0 pid 0 other -10 keep 0 17 1 1 1 44 alive 0 exit 44 then -10 gone -3
+stop: 1 stopped 19 again 0 go on 1 continued 1 signal 15
+itself: 5 19 signal 9
+null signal 11; abort signal 6; raise signal 10; kill signal 9; alarm signal 14; stack signal 11; code signal 11; illegal signal 4; trap signal 5; 
+pipes: 5 5 HELLO 3 YOU end 0 exit 8 poll 1 10
+nobody reads -32 waits 1 1 4 exit 0
+pair: 6 answer exit 3 then 0
+tcp: 0 9 child:one end 0; tcp: 0 9 child:two end 0; exit 0
+server gone -111
+semaphores: 124 turn 2 exit 0
+maps: exit 88 file XbcPefg! shared XP private aXb own 0 anonymous W
+turns: exit 42
+its memory: 4 88 here 77 4 99 here 77
+child ends: sleep 1 caught 1 pid 1 status 9 code 1 exit 9
+quiet 0 restarted signal 9 caught 1 status 9 code 2
+ignored: -10 inherits: exit 0 pending 0 blocked 1 caught 1 from 1 value 1234 here 0
+dies with its parent -3
+groups: signal 15 1 1 1 1 1 -1 -1 1
+moved 0 1 there -1 none -3 -10 1 unknown -3 -3
+vfork: exit 5 memory 2 exec exit 127 2
+clone: exit 31 parent 1 number 1 1 same memory: exit 31 number 20 silent: -10 1 bad -22 -22
+thread: 1 id 1 cleared 0 ran 1 own id 1 wait -10
+ids: 1 exit 6
+inside a handler: exit 21 here 1
+threads: 71 exit 61 private -110 exit 0 shared 0 exit 11 lock 0 after 5 free 0 exit 0
+stopped: still 1 goes on 1 waits exit 1
+turns: own 1 exit 100 break 8192 7
+pages: exit 30 3 3 exit 3 41 41
+odds: sibling 13 namespace -1 inherits exit 1 own handler 1
+files: exit 1 same 0 close 0 connection 2 5 is on
+orphan 2 order 1 1 1 group 0 signal 15 signal 15 0 stranger -3 -3 main 0 signal 9
+own group: -3 another 1 signal 14 restarts 0 without -4 from a thread 71
+atfork: exit 13 12
+from a thread: exit 42
+alone: exit 1 here 1
+proc: own 1 link 1 comm 10 the-child parent 1 pid 1 there 0 listed 1 pidfd 1 0 its file 1 mine none -1 1 1 0 9 gone -2 -2
+order: 1 1 exit 2 exit 1 together 1
+timers stay: exit 0 1

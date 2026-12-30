@@ -24,7 +24,7 @@ jobs:
       - name: Test (pure Go — includes the interp engine end to end)
         run: CGO_ENABLED=0 go test ./...
       - name: Test on Android 14 (the default is Android 6)
-        run: CGO_ENABLED=0 GONIDBG_TEST_API=34 go test ./emulator
+        run: CGO_ENABLED=0 GONIDBG_TEST_API=34 go test -count=1 ./emulator
       # Pool, the call watchdog and cancellation are the concurrent parts.
       - name: Race detector
         run: CGO_ENABLED=1 go test -race ./dvm ./emulator ./internal/kernel ./internal/vfs

@@ -123,7 +123,7 @@ func TestGuestSizesAreBounded(t *testing.T) {
 		t.Errorf("rejected mmaps left %d regions in the allocator", n)
 	}
 	// A file mapping longer than the file takes what the file has past offset.
-	if r := sysMmap(c, [6]uint64{0, maxMapLen, 1, 0x2, fd, 8}); r < 0 {
+	if r := sysMmap(c, [6]uint64{0, maxMapLen, 1, 0x2, fd, 4096}); r < 0 {
 		t.Errorf("file mmap with a long length = %d", r)
 	}
 	if r := sysMremap(c, [6]uint64{0x40000000, 0x1000, 1 << 47, 1}); r != -ENOMEM {

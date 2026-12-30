@@ -52,6 +52,9 @@ doubao-sign
 !/emulator/testdata/app-v[123].apk
 !/emulator/testdata/libc.txt
 !/emulator/testdata/ndk.txt
+!/emulator/testdata/mappings.txt
+!/emulator/testdata/network.txt
+!/emulator/testdata/processes.txt
 !/emulator/testdata/threads.txt
 !/emulator/testdata/threads-32.txt
 !/emulator/testdata/system.txt

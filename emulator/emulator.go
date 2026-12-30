@@ -139,6 +139,16 @@ type Config struct {
 	// RandSeed, if non-zero, pins getrandom to a ChaCha8 stream seeded with it
 	// instead of host entropy. Leave zero for real randomness.
 	RandSeed int64
+	// Network, if not nil, lets the guest use the network of this machine: whatever its
+	// code connects to, it really does, from here. &Network{} is the way to say so; its
+	// fields limit it, or put something else in the place of the world. nil: there is no
+	// network, as for an application without the permission INTERNET.
+	Network *Network
+	// Exec, if not nil, is asked what comes of a program that the guest runs (execve, which
+	// system and popen come down to): there are none here. It fills in what the program
+	// writes and the number it ends with, and returns true; or false, for one that there
+	// is not.
+	Exec func(*Command) bool
 	// MaxSyscalls bounds how many Linux syscalls one guest call may make before
 	// it is stopped as a runaway. Zero means the default (200000); negative
 	// means no limit. Waits, sleeps and yields are counted separately, against
@@ -150,6 +160,9 @@ type Config struct {
 	// Zero means no limit: a guest that loops forever then never returns.
 	CallTimeout time.Duration
 }
+
+// Network is what the guest's sockets reach. See Config.Network.
+type Network = kernel.Network
 
 const defaultPid = 28859
 
@@ -273,6 +286,7 @@ type Emulator struct {
 	sigFrames map[uint64]*signalFrame // by frame address
 	sigReturn uint64                  // stub a handler returns to
 	fault     *faultInfo              // set by the engine's hooks for run
+	fatal     int                     // the signal of a fault that no handler took
 	resume    bool                    // the engine was stopped only to deliver signals
 
 	threadList  uint64            // libc's g_thread_list, 0 if unknown
@@ -345,12 +359,16 @@ type Emulator struct {
 	dlStrCache map[string]uint64
 
 	// cooperative scheduler state (see scheduler.go)
-	fibers      []*fiber // pthread_create'd threads
+	proc        *process   // the one in place (process.go)
+	firstProc   *process   // the one that is not of the guest's making
+	processes   []*process // those that the guest made
+	fibers      []*fiber   // pthread_create'd threads
 	nextFiberID int
 	slice       sliceState    // the slice in progress (zero on the main thread)
 	hostWaiters []*hostWaiter // threads waiting on a futex without being suspended
 	restart     *callPoint    // the call that the signal about to be handled interrupted
 	schedNow    time.Duration // virtual time that orders sleeps and timeouts
+	waited      time.Duration // part of schedNow that was real time (Config.Network)
 	ranFor      time.Duration // part of schedNow a pinned clock has not been told of
 	stuckWaits  int           // consecutive waits no thread could have ended
 }
@@ -623,30 +641,30 @@ func New(cfg Config) (_ *Emulator, err error) {
 	})
 	e.kctx = &kernel.Context{
 		B:        be,
-		Mem:      e.mem,
 		VFS:      e.fs,
-		Pid:      pid,
 		Verbose:  cfg.Verbose,
 		Strace:   cfg.Strace,
 		Epoch:    cfg.Epoch,
 		RandSeed: cfg.RandSeed,
 		Uptime:   cfg.Uptime,
 		Arm32:    kind.ptr == 4,
-		Comm:     e.fs.Comm(),
+		Process:  kernel.Process{Pid: pid, Mem: e.mem, Comm: e.fs.Comm()},
 	}
 	if cfg.Uptime == 0 {
 		e.kctx.Uptime = defaultUptime
 	}
 	e.kctx.Elapsed() // starts the clock
-	e.kctx.Skipped = func() time.Duration { return e.schedNow }
+	e.kctx.Net, e.kctx.Exec, e.kctx.Enter = cfg.Network, cfg.Exec, e.enterOf
+	e.fs.Others = e.kctx.Processes
+	e.kctx.Skipped = func() time.Duration { return e.schedNow - e.waited }
 	e.kctx.HasThread = func(tid int) bool {
-		return slices.ContainsFunc(e.fibers, func(f *fiber) bool { return f.tid == tid && f.state != fsDone })
+		return slices.ContainsFunc(e.fibers, func(f *fiber) bool { return f.tid == tid && f.state != fsDone && f.proc == e.current() })
 	}
 
 	e.fs.Tasks = func() []vfs.Task {
 		tasks := []vfs.Task{{Tid: e.kctx.Pid, Name: e.kctx.NameOf(e.kctx.Pid)}}
 		for _, f := range e.fibers {
-			if f.state != fsDone {
+			if f.state != fsDone && f.proc == e.current() && f.tid != e.kctx.Pid {
 				tasks = append(tasks, vfs.Task{Tid: f.tid, Name: e.kctx.NameOf(f.tid)})
 			}
 		}
@@ -742,6 +760,7 @@ func (e *Emulator) boot() error {
 			return err
 		}
 	}
+	e.connectNetd(e.modules[0])
 	e.blockRuntimeSignals()
 	if e.cfg.SOPath == "" {
 		return nil
@@ -1463,7 +1482,15 @@ func (e *Emulator) mapEntries() []mapEntry {
 		if r.Desc == "" {
 			label = "[anon]"
 		}
-		entries = append(entries, mapEntry{r.Addr, r.Addr + r.Size, protPermStr(r.Prot), 0, label})
+		perms := protPermStr(r.Prot)
+		if r.File.Shared {
+			perms = perms[:3] + "s"
+			label = "/dev/zero (deleted)" // what is shared and of no file
+		}
+		if r.File.Path != "" {
+			label = r.File.Path
+		}
+		entries = append(entries, mapEntry{r.Addr, r.Addr + r.Size, perms, r.File.Offset, label})
 	}
 	entries = append(entries,
 		mapEntry{stackBase, stackBase + stackSize, "rw-p", 0, "[stack]"},
@@ -1531,6 +1558,7 @@ func (e *Emulator) Close() error {
 	}
 	releaseFibers(e.fibers)
 	e.fibers = nil
+	e.kctx.CloseNetwork()
 	be := e.be
 	e.be, e.kctx.B = closedBackend{}, closedBackend{}
 	return be.Close()

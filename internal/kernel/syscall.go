@@ -12,6 +12,7 @@ import (
 	"io"
 	"iter"
 	"maps"
+	"math"
 	"math/rand/v2"
 	"path"
 	"slices"
@@ -135,6 +136,7 @@ const (
 	EACCES  = 13
 	EFAULT  = 14
 	EEXIST  = 17
+	ENODEV  = 19
 	ENOTDIR = 20
 	EISDIR  = 21
 	EINVAL  = 22
@@ -154,12 +156,26 @@ const (
 	ENOTEMPTY = 39
 
 	ENOTSOCK        = 88
+	EDESTADDRREQ    = 89
 	EMSGSIZE        = 90
+	EPROTOTYPE      = 91
 	ENOPROTOOPT     = 92
+	EPROTONOSUPPORT = 93
 	ESOCKTNOSUPPORT = 94
 	EOPNOTSUPP      = 95
 	EAFNOSUPPORT    = 97
+	EADDRINUSE      = 98
+	EADDRNOTAVAIL   = 99
+	ENETUNREACH     = 101
+	ECONNRESET      = 104
 	EISCONN         = 106
+	ENOTCONN        = 107
+	ETIMEDOUT       = 110
+	ECONNREFUSED    = 111
+	EHOSTUNREACH    = 113
+	EALREADY        = 114
+	EINPROGRESS     = 115
+	EDOM            = 33
 	ECHILD          = 10
 	EINTR           = 4
 )
@@ -197,10 +213,9 @@ const (
 
 // Context is the state a syscall handler operates on.
 type Context struct {
+	Process // the one that runs
 	B       emu.Backend
-	Mem     *memory.Space
 	VFS     *vfs.VFS
-	Pid     int
 	Tid     int // active thread id (0 = Pid)
 	Verbose bool
 	Strace  io.Writer // optional clean strace logger (independent of Verbose)
@@ -220,8 +235,7 @@ type Context struct {
 	MemTotal, MemFree uint64
 	// Uptime is how long the device had been up when the emulator booted.
 	Uptime time.Duration
-	Arm32  bool   // the guest is 32-bit code
-	Comm   string // name of the main thread until prctl changes it
+	Arm32  bool // the guest is 32-bit code
 	// HasThread reports whether tid is a live thread other than the main one.
 	HasThread func(tid int) bool
 
@@ -235,53 +249,50 @@ type Context struct {
 	Limits map[uint64][2]uint64
 	// Groups are the supplementary groups.
 	Groups []uint32
-	// ParentPid is the process that this one comes from. 0: init.
-	ParentPid int
 	// Sandboxed: a filter of system calls is in force, as for every application since
 	// Android 8. Only told, not done.
 	Sandboxed bool
 
+	// Net is what the sockets reach. nil: there is no network, not even inside.
+	Net *Network
+
 	// Skipped is the time the scheduler jumped over, for timers.
 	Skipped func() time.Duration
 
-	pipeSeq map[int]uint64 // writes to each pipe or socket queue
-	peeking bool           // Poll is only looking
-	timers  map[int]timer  // POSIX timers by id
-	timerID int
+	// Enter makes another process the one that runs, with its memory.
+	Enter func(*Process)
+	// Exec says what a program that execve is to run does, if it knows.
+	Exec func(*Command) bool
+
+	slot    *Process                    // where the process that runs is kept while others do
+	others  []*Process                  // all of them; what slot has is old
+	pipeSeq map[int]uint64              // writes to each pipe or socket queue
+	peeking bool                        // Poll is only looking
 	modes   map[uint64]uint32           // chmod, by inode
 	times   map[uint64][2]time.Duration // access and modification, by inode
-	cloexec map[int32]bool
-	cwd     string // "" is /
-	umask   *uint32
-	sched   map[int]schedState // by tid
-	spins   int                // reads of a pinned clock, with no other call between them
+	sched   map[int]schedState          // by tid
+	spins   int                         // reads of a pinned clock, with no other call between them
 
 	booted time.Time     // host time the emulator booted, for the clocks that count from there
 	slept  time.Duration // sleeps added to a pinned clock (AdvanceClock)
-	brkCur uint64        // current program break (0 = uninitialized)
-	Exited bool          // guest called exit/exit_group
-	// CodeTouched is set once the guest makes memory writable or executable with
-	// mprotect: it may have rewritten code that is mapped read-only otherwise.
-	CodeTouched bool
-	ExitCode    int
 
-	files      map[int32]*openFile
 	pipes      map[int][]byte
 	nextPipeID int
-	nextOrphan int               // numbers orphanPrefix keys
-	wfiles     map[string][]byte // writable in-memory FS overlay
-	deleted    map[string]bool   // unlinked paths
-	dirs       map[string]bool   // directories created via mkdirat
-	links      map[string]string // symbolic links
-	fifos      map[string]int    // named pipes: their pipeID
+	nextPort   int                  // the last one given to a socket
+	wake       chan struct{}        // told when something happens outside
+	nextOrphan int                  // numbers orphanPrefix keys
+	wfiles     map[string][]byte    // writable in-memory FS overlay
+	shared     map[string]filePages // what is mapped of those with MAP_SHARED
+	deleted    map[string]bool      // unlinked paths
+	dirs       map[string]bool      // directories created via mkdirat
+	links      map[string]string    // symbolic links
+	fifos      map[string]int       // named pipes: their pipeID, and negative, the sockets with a path
 	xattrs     map[string]map[string]string
 	watching   bool           // there has been an inotify descriptor
 	cookies    uint32         // of renames, for inotify
 	unimpl     map[uint64]int // counts of unimplemented syscall numbers hit, in the guest's numbering
-	sig        signalState
-	names      map[int]string   // by tid, set with prctl
-	prctl      map[int32]uint64 // by the PR_GET_ option
-	rng        *rand.ChaCha8    // pinned getrandom stream; nil unless RandSeed is set
+	names      map[int]string // by tid, set with prctl
+	rng        *rand.ChaCha8  // pinned getrandom stream; nil unless RandSeed is set
 }
 
 // UnimplementedHits returns a copy of unimplemented syscall numbers and hit counts.
@@ -319,12 +330,13 @@ type openFile struct {
 	ashSize   int64       // /dev/ashmem
 	ashTaken  int         // what ASHMEM_SET_PROT_MASK took from it, of PROT_*
 	ashName   string
-	seq       uint64 // fkEvent: writes
-	semaphore bool   // fkEvent: a read takes one
-	timer     timer  // fkTimer
-	sigmask   uint64 // fkSignal
-	peerPipe  int    // fkSocket: the queue it writes; pipeID is the one it reads
-	netlink   bool   // fkSocket: the kernel is the peer (netlink.go)
+	seq       uint64     // fkEvent: writes
+	semaphore bool       // fkEvent: a read takes one
+	timer     timer      // fkTimer
+	sigmask   uint64     // fkSignal
+	peerPipe  int        // fkSocket: the queue it writes; pipeID is the one it reads
+	sock      *netSocket // fkSocket: one of the Internet, or a Unix one that is not of a pair
+	netlink   bool       // fkSocket: the kernel is the peer (netlink.go)
 	sockType  int
 	shutRd    bool
 	shutWr    bool
@@ -365,27 +377,21 @@ func (c *Context) allocFd(of *openFile) int32 {
 // State is the mutable per-run kernel state captured by Snapshot and rewound by Restore.
 type State struct {
 	slept      time.Duration
-	brkCur     uint64
-	exited     bool
-	exitCode   int
-	files      map[int32]*openFile
+	process    Process
+	others     []*Process
+	slot       int // the place of process in those, or -1
 	pipes      map[int][]byte
 	nextPipeID int
+	nextPort   int
 	nextOrphan int
 	wfiles     map[string][]byte
+	shared     map[string]filePages
 	deleted    map[string]bool
 	dirs       map[string]bool
-	sig        signalState
 	names      map[int]string
-	prctl      map[int32]uint64
 	pipeSeq    map[int]uint64
-	timers     map[int]timer
-	timerID    int
 	modes      map[uint64]uint32
 	times      map[uint64][2]time.Duration
-	cloexec    map[int32]bool
-	cwd        string
-	umask      *uint32
 	sched      map[int]schedState
 	links      map[string]string
 	fifos      map[string]int
@@ -398,33 +404,25 @@ type State struct {
 func (c *Context) Snapshot() State {
 	st := State{
 		slept:      c.slept,
-		brkCur:     c.brkCur,
-		exited:     c.Exited,
-		exitCode:   c.ExitCode,
 		nextPipeID: c.nextPipeID,
+		nextPort:   c.nextPort,
 		nextOrphan: c.nextOrphan,
-		files:      copyFiles(c.files),
 		pipes:      copyPipes(c.pipes),
 		wfiles:     copyWfiles(c.wfiles),
+		shared:     copyShared(c.shared),
 		deleted:    copyBoolMap(c.deleted),
 		dirs:       copyBoolMap(c.dirs),
-		sig:        c.sig.clone(),
 		names:      copyMap(c.names),
-		prctl:      copyMap(c.prctl),
 		pipeSeq:    copyMap(c.pipeSeq),
-		timers:     copyMap(c.timers),
-		timerID:    c.timerID,
 		modes:      copyMap(c.modes),
 		times:      copyMap(c.times),
-		cloexec:    copyMap(c.cloexec),
-		cwd:        c.cwd,
-		umask:      c.umask,
 		sched:      copyMap(c.sched),
 		links:      copyMap(c.links),
 		fifos:      copyMap(c.fifos),
 		xattrs:     copyMap(c.xattrs),
 		watching:   c.watching,
 	}
+	st.process, st.others, st.slot = copyProcesses(&c.Process, c.others, slices.Index(c.others, c.slot))
 	if c.rng != nil {
 		st.rng, _ = c.rng.MarshalBinary()
 	}
@@ -443,27 +441,26 @@ func brkTopOf(brkCur uint64) uint64 {
 
 // Restore rewinds the mutable kernel state to a prior Snapshot.
 func (c *Context) Restore(st State) {
-	if cur, tgt := c.BrkTop(), brkTopOf(st.brkCur); cur > tgt {
+	if cur, tgt := c.BrkTop(), brkTopOf(st.process.brkCur); cur > tgt {
 		_ = c.B.MemUnmap(tgt, cur-tgt)
 	}
 	c.slept = st.slept
-	c.brkCur = st.brkCur
-	c.Exited = st.exited
-	c.ExitCode = st.exitCode
-	c.nextPipeID = st.nextPipeID
+	c.nextPipeID, c.nextPort = st.nextPipeID, st.nextPort
 	c.nextOrphan = st.nextOrphan
-	c.files = copyFiles(st.files)
+	old, mem, touched := slices.Collect(c.allFiles()), c.Mem, c.CodeTouched
+	c.Process, c.others, _ = copyProcesses(&st.process, st.others, st.slot)
+	c.Mem, c.CodeTouched, c.slot = mem, touched, nil
+	if st.slot >= 0 {
+		c.slot = c.others[st.slot]
+	}
+	keepOutsides(old, c.allFiles())
 	c.pipes = copyPipes(st.pipes)
-	c.wfiles = copyWfiles(st.wfiles)
+	c.wfiles, c.shared = copyWfiles(st.wfiles), copyShared(st.shared)
 	c.deleted = copyBoolMap(st.deleted)
 	c.dirs = copyBoolMap(st.dirs)
-	c.sig = st.sig.clone()
 	c.names = copyMap(st.names)
-	c.prctl = copyMap(st.prctl)
 	c.pipeSeq = copyMap(st.pipeSeq)
-	c.timers, c.timerID = copyMap(st.timers), st.timerID
-	c.modes, c.times, c.cloexec = copyMap(st.modes), copyMap(st.times), copyMap(st.cloexec)
-	c.cwd, c.umask, c.sched = st.cwd, st.umask, copyMap(st.sched)
+	c.modes, c.times, c.sched = copyMap(st.modes), copyMap(st.times), copyMap(st.sched)
 	c.links, c.fifos, c.xattrs, c.watching = copyMap(st.links), copyMap(st.fifos), copyMap(st.xattrs), st.watching
 	switch {
 	case st.rng != nil && c.rng != nil:
@@ -477,18 +474,41 @@ func (c *Context) Restore(st State) {
 	}
 }
 
-func copyFiles(in map[int32]*openFile) map[int32]*openFile {
+// copyProcesses copies all of them, and first the one that runs, which is at slot of the
+// others.
+func copyProcesses(running *Process, others []*Process, slot int) (Process, []*Process, int) {
+	seen := map[*openFile]*openFile{}
+	one := func(p *Process) Process {
+		q := *p
+		q.files, q.cloexec, q.sig = copyFiles(p.files, seen), copyMap(p.cloexec), p.sig.clone()
+		q.prctl, q.timers = copyMap(p.prctl), copyMap(p.timers)
+		return q
+	}
+	first := one(running)
+	list := make([]*Process, len(others))
+	for i, p := range others {
+		if i == slot {
+			list[i] = &Process{}
+			continue
+		}
+		q := one(p)
+		list[i] = &q
+	}
+	return first, list, slot
+}
+
+func copyFiles(in map[int32]*openFile, seen map[*openFile]*openFile) map[int32]*openFile {
 	if in == nil {
 		return nil
 	}
 	// Descriptors made by dup share one open file description; keep them
 	// sharing in the copy.
 	out := make(map[int32]*openFile, len(in))
-	seen := make(map[*openFile]*openFile, len(in))
 	for k, v := range in {
 		cp := seen[v]
 		if cp == nil {
 			f := *v
+			f.sock = v.sock.clone()
 			cp = &f
 			seen[v] = cp
 		}
@@ -546,15 +566,15 @@ var table = map[uint64]Handler{
 		}
 		return int64(c.Pid)
 	},
-	SYS_getpgid:         func(c *Context, _ [6]uint64) int64 { return int64(c.Pid) },
-	SYS_getsid:          func(c *Context, _ [6]uint64) int64 { return int64(c.Pid) },
+	SYS_getpgid:         sysGetpgid,
+	SYS_getsid:          sysGetsid,
 	SYS_getuid:          func(c *Context, _ [6]uint64) int64 { return AppUID },
 	SYS_geteuid:         func(c *Context, _ [6]uint64) int64 { return AppUID },
 	SYS_getgid:          func(c *Context, _ [6]uint64) int64 { return AppUID },
 	SYS_getegid:         func(c *Context, _ [6]uint64) int64 { return AppUID },
 	SYS_getresuid:       sysGetresugid,
 	SYS_getresgid:       sysGetresugid,
-	SYS_set_tid_address: func(c *Context, _ [6]uint64) int64 { return int64(c.Pid) },
+	SYS_set_tid_address: func(c *Context, _ [6]uint64) int64 { return int64(c.tid()) },
 	SYS_set_robust_list: func(c *Context, _ [6]uint64) int64 { return 0 },
 	SYS_rt_sigaction:    sysRtSigaction,
 	SYS_rt_sigprocmask:  sysRtSigprocmask,
@@ -576,15 +596,15 @@ var table = map[uint64]Handler{
 	SYS_epoll_ctl:       sysEpollCtl,
 	SYS_epoll_pwait:     sysEpollPwait,
 
-	// Offline sandbox: deny socket creation with -EACCES (like an Android app
+	// Without Context.Net: deny socket creation with -EACCES (like an Android app
 	// without android.permission.INTERNET) rather than -ENOSYS, which anti-tamper
 	// checks treat as a giveaway of a fake kernel.
 	SYS_socket:      sysSocket,
 	SYS_bind:        sysBind,
-	SYS_listen:      onSocket(EOPNOTSUPP),
-	SYS_accept:      onSocket(EINVAL),
-	SYS_accept4:     onSocket(EINVAL),
-	SYS_connect:     onSocket(EISCONN),
+	SYS_listen:      sysListen,
+	SYS_accept:      func(c *Context, a [6]uint64) int64 { a[3] = 0; return sysAccept4(c, a) },
+	SYS_accept4:     sysAccept4,
+	SYS_connect:     sysConnect,
 	SYS_getsockname: sysSockName,
 	SYS_sendto:      sysSendto,
 	SYS_recvfrom:    sysRecvfrom,
@@ -592,7 +612,7 @@ var table = map[uint64]Handler{
 	SYS_getsockopt:  sysGetsockopt,
 
 	SYS_socketpair:  sysSocketpair,
-	SYS_getpeername: sysSockName,
+	SYS_getpeername: sysPeerName,
 	SYS_sendmsg:     sysSendmsg,
 	SYS_recvmsg:     sysRecvmsg,
 	SYS_shutdown:    sysShutdown,
@@ -645,8 +665,8 @@ var table = map[uint64]Handler{
 	SYS_close_range:     sysCloseRange,
 
 	SYS_personality:            ok,
-	SYS_waitid:                 fails(ECHILD),
-	SYS_wait4:                  fails(ECHILD),
+	SYS_waitid:                 sysWaitid,
+	SYS_wait4:                  sysWait4,
 	SYS_execve:                 sysExecve,
 	SYS_setuid:                 setID(1),
 	SYS_setgid:                 setID(1),
@@ -654,8 +674,8 @@ var table = map[uint64]Handler{
 	SYS_setregid:               setID(2),
 	SYS_setresuid:              setID(3),
 	SYS_setresgid:              setID(3),
-	SYS_setpgid:                fails(EPERM),
-	SYS_setsid:                 fails(EPERM),
+	SYS_setpgid:                sysSetpgid,
+	SYS_setsid:                 sysSetsid,
 	SYS_getgroups:              sysGetgroups,
 	SYS_setpriority:            sysSetpriority,
 	SYS_getpriority:            sysGetpriority,
@@ -795,7 +815,11 @@ func (c *Context) Dispatch(num uint64, args [6]uint64) {
 		c.brokenPipe(num, args)
 	}
 	if c.Strace != nil {
-		fmt.Fprintf(c.Strace, "[strace] %s(%s) = %s\n", Name(num), straceArgs, formatStraceRet(num, ret))
+		who := ""
+		if c.IsChild() {
+			who = fmt.Sprintf("[pid %d] ", c.Pid)
+		}
+		fmt.Fprintf(c.Strace, "[strace] %s%s(%s) = %s\n", who, Name(num), straceArgs, formatStraceRet(num, ret))
 	}
 	_ = c.B.RegWrite(emu.RegX0, uint64(ret))
 }
@@ -907,23 +931,38 @@ func sysMmap(c *Context, a [6]uint64) int64 {
 	offset := a[5]
 
 	var backing []byte
+	var file memory.File
+	key := "" // the file's, if its pages can be in several places
 	if flags&mapAnon == 0 {
+		if offset&0xfff != 0 {
+			return -EINVAL
+		}
 		f := c.fdTable()[fd]
 		if f == nil {
 			return -EBADF
 		}
-		if f.unlinkedFrom == "/dev/ashmem" {
+		file = f.mapped(flags&mapShared != 0, offset)
+		if f.flags&oWRONLY != 0 || flags&mapShared != 0 && prot&emu.ProtWrite != 0 && f.flags&oRDWR == 0 {
+			return -EACCES
+		}
+		if f.writable && c.mapper() != nil {
+			key = f.path
+		}
+		if f.isAshmem() {
 			if f.ashSize == 0 {
 				return -EINVAL
 			}
 			if prot&f.ashTaken != 0 {
 				return -EPERM
 			}
+			if data := c.wfiles[f.path]; int64(len(data)) < f.ashSize && f.ashSize <= maxOverlayFile {
+				c.wfiles[f.path] = append(data, make([]byte, f.ashSize-int64(len(data)))...)
+			}
 		}
 		data := c.fileData(f)
 		if offset < uint64(len(data)) {
 			// offset+rawLen can wrap, so clamp the length instead of the end.
-			n := min(rawLen, uint64(len(data))-offset)
+			n := min(length, uint64(len(data))-offset)
 			backing = data[offset : offset+n]
 		}
 	}
@@ -951,11 +990,24 @@ func sysMmap(c *Context, a [6]uint64) int64 {
 	} else {
 		addr = 0x40000000
 	}
+	if c.Mem != nil {
+		if flags&mapAnon != 0 {
+			file.Shared = flags&mapShared != 0
+		}
+		c.Mem.SetFile(addr, file)
+	}
 	if reserve {
 		c.Mem.SetUnbacked(addr)
 		return int64(addr)
 	}
-	if err := c.B.MemMap(addr, length, prot|emu.ProtRead); err != nil {
+	var err error
+	if key != "" {
+		err = c.mapPages(key, addr, length, offset, prot|emu.ProtRead, flags&mapShared == 0)
+		backing = nil
+	} else {
+		err = c.B.MemMap(addr, length, prot|emu.ProtRead)
+	}
+	if err != nil {
 		// Keep the allocator table in step with the engine: a region left
 		// behind here would be handed out again as if it were mapped.
 		if c.Mem != nil {
@@ -983,6 +1035,12 @@ func sysMremap(c *Context, a [6]uint64) int64 {
 	oldLen := pageUp(a[1])
 	newLen := pageUp(a[2])
 	flags := a[3]
+	const mremapMayMove = 1
+	if newLen != 0 && (oldLen == 0 || newLen > oldLen) {
+		if r, ok := c.remapShared(oldAddr, oldLen, newLen, flags&mremapMayMove != 0); ok {
+			return r
+		}
+	}
 	if oldLen == 0 || newLen == 0 {
 		return -EINVAL
 	}
@@ -992,7 +1050,6 @@ func sysMremap(c *Context, a [6]uint64) int64 {
 		}
 		return int64(oldAddr)
 	}
-	const mremapMayMove = 1
 	if flags&mremapMayMove == 0 {
 		return -ENOMEM
 	}
@@ -1049,6 +1106,7 @@ func (c *Context) writeOverlay(f *openFile, off int64, d []byte, updatePos bool)
 	}
 	copy(cur[off:end], d)
 	w[f.path] = cur
+	c.push(f.path, off, end)
 	if c.deleted != nil {
 		delete(c.deleted, f.path)
 	}
@@ -1169,6 +1227,9 @@ func sysPwrite64(c *Context, a [6]uint64) int64 {
 	if f != nil && f.kind == fkMem {
 		return c.writeMem(f, buf, n, off)
 	}
+	if f != nil && (f.writes() || f.kind == fkSocket) {
+		return -ESPIPE
+	}
 	if f == nil || !f.writable {
 		return -EBADF
 	}
@@ -1203,7 +1264,7 @@ func sysWritev(c *Context, a [6]uint64) int64 {
 		if err != 0 {
 			return err
 		}
-		return c.send(wf, d)
+		return c.send(wf, d, nil)
 	}
 	total := int64(0)
 	// A failure after some bytes went out is reported as a short write.
@@ -1346,6 +1407,15 @@ func (c *Context) resolveAt(dirfd uint64, addr uint64) string {
 	return p
 }
 
+// absolute is the path that p is, from the current directory.
+func (c *Context) absolute(p string) string {
+	if !strings.HasPrefix(p, "/") {
+		p = c.workDir() + "/" + p
+	}
+	p, _ = c.follow(path.Clean(p), false)
+	return p
+}
+
 func (c *Context) namedAt(dirfd uint64, addr uint64) string {
 	raw := c.readCStr(addr)
 	if raw == "" {
@@ -1436,6 +1506,9 @@ func (c *Context) taskComm(p string) (tid int, ok bool) {
 
 func sysOpenat(c *Context, a [6]uint64) int64 {
 	p, flags := c.resolveAt(a[0], a[1]), uint32(a[2])
+	if other, self, foreign := c.foreign(p); foreign {
+		return c.openForeign(other, p, self, flags)
+	}
 	target, linked := c.links[p]
 	if !linked && strings.HasPrefix(p, "/proc/") {
 		target, linked = c.procLink(p)
@@ -1578,6 +1651,7 @@ func (c *Context) open(p string, flags uint32) int64 {
 			w[p] = append([]byte(nil), seed...)
 		case !inOverlay || flags&oTRUNC != 0:
 			w[p] = nil
+			c.push(p, 0, math.MaxInt64)
 		}
 		if c.deleted != nil {
 			delete(c.deleted, p)
@@ -1619,6 +1693,7 @@ func (c *Context) open(p string, flags uint32) int64 {
 
 func (c *Context) fileData(f *openFile) []byte {
 	if f.writable {
+		c.pull(f.path)
 		return c.wstore()[f.path]
 	}
 	return f.data
@@ -1683,9 +1758,12 @@ func (c *Context) readFromFile(f *openFile, dst, rawLen uint64, pos int64, updat
 	case fkSignal:
 		return c.readSignals(f, dst, rawLen)
 	case fkSocket:
-		d, _, ok := c.recv(f, rawLen, false)
-		if !ok {
-			return -EAGAIN
+		if rawLen == 0 {
+			return 0
+		}
+		d, _, _, err := c.recv(f, rawLen, 0)
+		if err != 0 {
+			return err
 		}
 		if c.B.MemWrite(dst, d) != nil {
 			return -EFAULT
@@ -1762,7 +1840,7 @@ func sysPread64(c *Context, a [6]uint64) int64 {
 	if off < 0 {
 		return -EINVAL
 	}
-	if f.reads() || f.writes() {
+	if f.reads() || f.writes() || f.kind == fkSocket {
 		return -ESPIPE
 	}
 	return c.readFromFile(f, a[1], a[2], off, false)
@@ -1790,13 +1868,14 @@ func (c *Context) closeFd(fd int32) {
 		return
 	}
 	last := true // of the path, or of the pipe
-	for _, other := range t {
+	for other := range c.allFiles() {
 		if other == f {
 			return
 		}
 		last = last && other.path != f.path
 	}
 	c.notifyClosed(f)
+	c.hangUp(f)
 	if !last {
 		return
 	}
@@ -1805,6 +1884,7 @@ func (c *Context) closeFd(fd int32) {
 	}
 	if strings.HasPrefix(f.path, orphanPrefix) {
 		delete(c.wfiles, f.path)
+		delete(c.shared, f.path) // its mappings go on, with nothing to follow
 	}
 }
 
@@ -1812,7 +1892,7 @@ func (c *Context) closeFd(fd int32) {
 // descriptors already open on p after the path stops naming it.
 func (c *Context) orphan(p string, data []byte) {
 	key := ""
-	for _, f := range c.files {
+	for f := range c.allFiles() {
 		if !f.writable || f.path != p {
 			continue
 		}
@@ -1820,6 +1900,7 @@ func (c *Context) orphan(p string, data []byte) {
 			c.nextOrphan++
 			key = orphanPrefix + strconv.Itoa(c.nextOrphan)
 			c.wstore()[key] = data
+			c.moveShared(p, key)
 		}
 		f.path, f.unlinkedFrom = key, p
 	}
@@ -1979,6 +2060,7 @@ func sysFtruncate(c *Context, a [6]uint64) int64 {
 		copy(nb, cur)
 		w[f.path] = nb
 	}
+	c.push(f.path, length, math.MaxInt64)
 	c.notify(f.path, inModify, 0)
 	return 0
 }
@@ -2005,6 +2087,7 @@ func (c *Context) renameDir(oldP, newP string) {
 		if to, ok := moved(k); ok {
 			delete(c.wfiles, k)
 			c.wfiles[to] = data
+			c.moveShared(k, to)
 		}
 	}
 	for _, names := range [][]string{slices.Collect(maps.Keys(c.links)), slices.Collect(maps.Keys(c.fifos)), slices.Collect(maps.Keys(c.xattrs))} {
@@ -2014,7 +2097,7 @@ func (c *Context) renameDir(oldP, newP string) {
 			}
 		}
 	}
-	for _, f := range c.files {
+	for f := range c.allFiles() {
 		if to, ok := moved(f.path); ok {
 			f.path = to
 		}
@@ -2123,9 +2206,10 @@ func (c *Context) rename(oldP, newP string) int64 {
 		}
 		c.wfiles[newP] = data
 		delete(c.wfiles, oldP)
+		c.moveShared(oldP, newP)
 		// Descriptors follow the file to its new name; left on the old one,
 		// the next write through them would recreate it.
-		for _, f := range c.files {
+		for f := range c.allFiles() {
 			if f.writable && f.path == oldP {
 				f.path = newP
 			}
@@ -2181,7 +2265,7 @@ func sysLseek(c *Context, a [6]uint64) int64 {
 	if f == nil {
 		return -EBADF
 	}
-	if f.reads() || f.writes() {
+	if f.reads() || f.writes() || f.kind == fkSocket {
 		return -ESPIPE
 	}
 	off, whence := int64(a[1]), a[2]
@@ -2204,6 +2288,10 @@ func sysLseek(c *Context, a [6]uint64) int64 {
 }
 
 func (c *Context) pathExists(p string) (size int64, isDir bool, mode uint32, ok bool) {
+	if other, self, foreign := c.foreign(p); foreign {
+		c.within(other, func() { size, isDir, mode, ok = c.pathExists(self) })
+		return size, isDir, mode, ok
+	}
 	switch p {
 	case "/dev/null", "/dev/zero", "/dev/urandom", "/dev/random", "/dev/ashmem":
 		return 0, false, 0x21b6, true // S_IFCHR|0666
@@ -2216,7 +2304,10 @@ func (c *Context) pathExists(p string) (size int64, isDir bool, mode uint32, ok 
 			return 0, false, modeLink | 0o777, true
 		}
 	}
-	if _, ok := c.fifos[p]; ok {
+	if id, ok := c.fifos[p]; ok {
+		if id < 0 {
+			return 0, false, modeSocket | 0o700, true
+		}
 		return 0, false, modeFIFO | 0o600, true
 	}
 	if c.isDir(p) {
@@ -2356,6 +2447,11 @@ func sysFstat(c *Context, a [6]uint64) int64 {
 		return 0
 	case fkDir:
 		if err := writeStat(c, a[1], 4096, true, f.path); err != nil {
+			return -EFAULT
+		}
+		return 0
+	case fkSocket:
+		if err := writeStatMode(c, a[1], 0, modeSocket|0o777, uint64(0x9000+f.pipeID), AppUID); err != nil {
 			return -EFAULT
 		}
 		return 0
@@ -2684,6 +2780,10 @@ func sysMunmap(c *Context, a [6]uint64) int64 {
 // stayed mapped on the engine, and the next mmap handed those addresses out
 // again only to fail there. So the engine is asked once per mapped piece.
 func (c *Context) unmapRange(addr, size uint64) {
+	if c.hasFile(addr, addr+size) {
+		c.beforeUnmap()
+		defer c.afterUnmap()
+	}
 	if c.Mem == nil {
 		_ = c.B.MemUnmap(addr, size)
 		return
@@ -2709,6 +2809,9 @@ func sysMprotect(c *Context, a [6]uint64) int64 {
 		c.CodeTouched = true
 	}
 	if c.Mem != nil {
+		if r, ok := c.Mem.Find(a[0]); ok && r.File.Denied&int(a[2]) != 0 {
+			return -EACCES
+		}
 		if done, r := c.protectReserved(a[0]&^0xfff, pageUp(a[1]), int(a[2])); done {
 			return r
 		}
@@ -3001,8 +3104,11 @@ func sysGetdents64(c *Context, a [6]uint64) int64 {
 		if _, ok := c.links[fullPath]; ok {
 			dtype = 10
 		}
-		if _, ok := c.fifos[fullPath]; ok {
+		if id, ok := c.fifos[fullPath]; ok {
 			dtype = 1 // DT_FIFO
+			if id < 0 {
+				dtype = 12 // DT_SOCK
+			}
 		}
 		binary.LittleEndian.PutUint64(rec[0:], inoFor(fullPath))
 		binary.LittleEndian.PutUint64(rec[8:], uint64(idx+1))

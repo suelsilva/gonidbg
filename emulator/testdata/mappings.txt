@@ -1,0 +1,33 @@
+a store: x at the other, x in private
+private after its own: p, shared y
+read: y
+write: hello hello
+writev: abcd
+with every descriptor closed: aZcd
+without the first: aZYd y
+maps: r--s +1000 /memfd:views (deleted); rw-p +0 /memfd:views (deleted)
+code: 11, then 22, in all 367
+in turns: 300
+maps: rw-s +0 /memfd:jit (deleted); r-xs +0 /memfd:jit (deleted)
+size 100, read 4, inside 1 i
+grown: 1 n
+cut and grown: 0 0
+not of a page: 1
+a file: kept
+read only: shared to write 13, to read 1, private 1, and mprotect 13 0
+renamed: moved moved
+unlinked: gone gone gone
+another of the name: gone
+after munmap: after
+emptied: 0
+only to write: 13 13
+emptied while mapped: 0
+in a directory with another name: there
+mremap: ABC B
+a second one: 1 2 2
+of no file: s t
+private: 22
+around a hole: 13, rw-s +3000 /memfd:moves (deleted)
+a part: 3, rw-s +3000 /memfd:moves (deleted); without leave to move: 12
+fixed: 1 7
+copied over itself: 0101010189

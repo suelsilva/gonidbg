@@ -21,6 +21,20 @@ func (b interpMemory) MemMap(addr, size uint64, prot int) error {
 	return b.mem.Map(addr, size, prot)
 }
 
+// MapShared and the others implement SharedMapper.
+func (b interpMemory) MapShared(addr uint64, prot int, pages []*SharedPage, private bool) error {
+	if end := addr + uint64(len(pages))*arm64.PageSize; end < addr || end > b.limit {
+		return fmt.Errorf("mem_map @0x%x: outside the address space", addr)
+	}
+	return b.mem.MapShared(addr, prot, pages, private)
+}
+
+func (b interpMemory) Share(addr uint64, n int) ([]*SharedPage, error) { return b.mem.Share(addr, n) }
+func (b interpMemory) SharedMapped(p *SharedPage) bool                 { return b.mem.SharedMapped(p) }
+func (b interpMemory) WriteShared(p *SharedPage, off int, src []byte) error {
+	return b.mem.WriteShared(p, off, src)
+}
+
 func (b interpMemory) MemUnmap(addr, size uint64) error { return b.mem.Unmap(addr, size) }
 
 func (b interpMemory) MemProtect(addr, size uint64, prot int) error {
@@ -71,6 +85,14 @@ func (b interpMemory) HookMemWrite(start, end uint64, fn func(Backend, uint64, i
 	})
 	return funcHook(rm), nil
 }
+
+// Space and the others implement AddressSpaces.
+func (b interpMemory) Space() *Space                                  { return b.mem.Space() }
+func (b interpMemory) SwitchSpace(to *Space)                          { b.mem.Switch(to) }
+func (b interpMemory) CopySpace(from *Space) *Space                   { return b.mem.Copy(from) }
+func (b interpMemory) DropSpace(s *Space)                             { b.mem.Drop(s) }
+func (b interpMemory) SharedContents(s *Space) map[*SharedPage][]byte { return b.mem.SharedContents(s) }
+func (b interpMemory) SharedAt(addr uint64) *SharedPage               { return b.mem.SharedAt(addr) }
 
 type interpMemSnap struct{ s *arm64.MemSnapshot }
 

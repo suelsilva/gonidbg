@@ -1,15 +1,19 @@
 package kernel
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"slices"
+)
 
-// Connected pairs of Unix sockets. There is no network (see sysSocket).
+// Sockets, and in particular connected pairs of Unix ones. For those of the Internet and
+// Unix ones with a name see inet.go.
 //
-// Each end reads one byte queue of Context.pipes and writes the other's. In a
+// Each end of a connection inside the guest reads one byte queue of Context.pipes and writes the other's. In a
 // datagram or sequenced-packet pair every message is preceded there by its length.
 
 func sysSocketpair(c *Context, a [6]uint64) int64 {
-	const afUnix, afLocalTypeMask, sockStream, sockDgram, sockSeqpacket = 1, 0xf, 1, 2, 5
-	if a[0] != afUnix {
+	const afLocalTypeMask = 0xf
+	if a[0] != afUnixFamily {
 		return -EAFNOSUPPORT
 	}
 	kind := a[1] & afLocalTypeMask
@@ -26,6 +30,10 @@ func sysSocketpair(c *Context, a [6]uint64) int64 {
 		return c.allocFd(&openFile{path: "socket:", kind: fkSocket, pipeID: rx, peerPipe: tx, sockType: int(kind), flags: flags})
 	}
 	p, q := mk(x, y), mk(y, x)
+	if a[1]&oCLOEXEC != 0 {
+		set(&c.cloexec, p, true)
+		set(&c.cloexec, q, true)
+	}
 	b := binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(nil, uint32(p)), uint32(q))
 	if c.B.MemWrite(a[3], b) != nil {
 		c.closeFd(p)
@@ -46,7 +54,7 @@ func (c *Context) socket(fd uint64) (*openFile, int64) {
 	return f, 0
 }
 
-func (f *openFile) framed() bool { return f.sockType != 1 }
+func (f *openFile) framed() bool { return f.sockType != sockStream }
 
 // peerName is the address of who sends: the kernel, or a Unix socket without one.
 func (f *openFile) peerName() []byte {
@@ -56,10 +64,18 @@ func (f *openFile) peerName() []byte {
 	return nil
 }
 
-func (c *Context) send(f *openFile, d []byte) int64 {
-	if f.netlink {
+func (c *Context) send(f *openFile, d []byte, to *address) int64 {
+	switch {
+	case f.netlink:
 		return c.request(f, d)
+	case f.sock != nil:
+		return c.sendTo(f, d, to)
 	}
+	return c.sendQueue(f, d)
+}
+
+// sendQueue sends to the other end inside the guest.
+func (c *Context) sendQueue(f *openFile, d []byte) int64 {
 	if f.shutWr || !c.socketOpen(f.peerPipe) {
 		return -EPIPE
 	}
@@ -74,9 +90,31 @@ func (c *Context) send(f *openFile, d []byte) int64 {
 	return int64(len(d))
 }
 
-// recv takes up to n bytes. ok is false when there is nothing to read yet; an
-// empty result with ok is the end of the stream.
-func (c *Context) recv(f *openFile, n uint64, peek bool) (d []byte, whole int, ok bool) {
+// recv takes up to n bytes, or a message, whose length is whole. An empty result without
+// an error is the end of the stream. from is the address of who sent it.
+func (c *Context) recv(f *openFile, n uint64, flags uint64) (d []byte, whole int, from []byte, err int64) {
+	peek, ok := flags&msgPeek != 0, false
+	if f.sock == nil {
+		if d, whole, ok = c.recvQueue(f, n, peek); !ok {
+			return nil, 0, nil, -EAGAIN
+		}
+		return d, whole, f.peerName(), 0
+	}
+	d, whole, a, err, ok := c.receive(f, n, peek)
+	switch {
+	case !ok:
+		err = -EAGAIN
+	case err == 0 && a.path != "", err == 0 && f.sock.family != afUnixFamily && f.sockType == sockDgram:
+		if from = a.bytes(f.sock.family); !a.IsValid() && a.path == "" {
+			from = nil
+		}
+	}
+	return d, whole, from, err
+}
+
+// recvQueue takes from the queue of a connection inside the guest. ok is false when there
+// is nothing to read yet; an empty result with ok is the end of the stream.
+func (c *Context) recvQueue(f *openFile, n uint64, peek bool) (d []byte, whole int, ok bool) {
 	q := c.pipes[f.pipeID]
 	if len(q) == 0 {
 		return nil, 0, f.shutRd || !c.socketOpenTx(f.pipeID)
@@ -103,21 +141,52 @@ func (c *Context) recv(f *openFile, n uint64, peek bool) (d []byte, whole int, o
 // socketOpen reports whether someone can still read the queue, socketOpenTx
 // whether someone can still write to it.
 func (c *Context) socketOpen(q int) bool {
-	for _, f := range c.fdTable() {
+	for f := range c.allFiles() {
 		if f.kind == fkSocket && f.pipeID == q && !f.shutRd {
 			return true
 		}
 	}
-	return false
+	return c.unaccepted(q, 0)
 }
 
 func (c *Context) socketOpenTx(q int) bool {
-	for _, f := range c.fdTable() {
+	for f := range c.allFiles() {
 		if f.kind == fkSocket && f.peerPipe == q && !f.shutWr {
 			return true
 		}
 	}
-	return false
+	return c.unaccepted(0, q)
+}
+
+// unaccepted reports whether a connection that waits to be accepted reads a queue, or
+// writes one.
+func (c *Context) unaccepted(rx, tx int) (found bool) {
+	c.sockets(func(_ *openFile, s *netSocket) bool {
+		found = slices.ContainsFunc(s.waiting, func(in incoming) bool { return in.rx == rx || in.tx == tx })
+		return found
+	})
+	return found
+}
+
+// destination reads the address that a call sends to, if it gives one.
+func (c *Context) destination(f *openFile, at, size uint64) (*address, int64) {
+	if at == 0 || size == 0 || f.sock == nil {
+		return nil, 0
+	}
+	family, to, err := c.address(at, size)
+	switch {
+	case err != 0:
+		return nil, err
+	case f.sockType != sockDgram && f.sock.family != afUnixFamily:
+		return nil, 0 // TCP does not look at it
+	case family != f.sock.family && f.sock.family == afUnixFamily:
+		return nil, -EINVAL
+	case family != f.sock.family:
+		return nil, -EAFNOSUPPORT
+	case f.sock.family != afUnixFamily && to.Port() == 0:
+		return nil, -EINVAL
+	}
+	return &to, 0
 }
 
 func sysSendto(c *Context, a [6]uint64) int64 {
@@ -132,7 +201,11 @@ func sysSendto(c *Context, a [6]uint64) int64 {
 	if e != nil {
 		return -EFAULT
 	}
-	return c.send(f, d)
+	to, err := c.destination(f, a[4], a[5]&0xffffffff)
+	if err != 0 {
+		return err
+	}
+	return c.send(f, d, to)
 }
 
 func sysRecvfrom(c *Context, a [6]uint64) int64 {
@@ -140,22 +213,17 @@ func sysRecvfrom(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
-	const msgPeek, msgTrunc = 2, 0x20
-	d, whole, ok := c.recv(f, min(a[2], maxPipeBuf), a[3]&msgPeek != 0)
-	if !ok {
-		return -EAGAIN
+	d, whole, from, err := c.recv(f, min(a[2], maxPipeBuf), a[3])
+	if err != 0 {
+		return err
 	}
 	if c.B.MemWrite(a[1], d) != nil {
 		return -EFAULT
 	}
-	if a[5] != 0 {
-		from := f.peerName()
-		if a[4] != 0 {
-			_ = c.B.MemWrite(a[4], from)
-		}
-		_ = c.B.MemWrite(a[5], binary.LittleEndian.AppendUint32(nil, uint32(len(from))))
+	if err := c.putAddress(a[4], a[5], from); err != 0 {
+		return err
 	}
-	if a[3]&msgTrunc != 0 {
+	if a[3]&msgTrunc != 0 && f.framed() {
 		return int64(whole)
 	}
 	return int64(len(d))
@@ -196,12 +264,13 @@ func (c *Context) gather(v []iovec) ([]byte, int64) {
 
 // msghdr reads the vector of a struct msghdr, whose fields take a word each: name,
 // namelen, iov, iovlen, control, controllen and flags.
-func (c *Context) msghdr(at uint64) ([]iovec, int64) {
+func (c *Context) msghdr(at uint64) (h []uint64, v []iovec, err int64) {
 	h, ok := c.words(at, 7)
 	if !ok {
-		return nil, -EFAULT
+		return nil, nil, -EFAULT
 	}
-	return c.iovecs(h[2], h[3])
+	v, err = c.iovecs(h[2], h[3])
+	return h, v, err
 }
 
 func sysSendmsg(c *Context, a [6]uint64) int64 {
@@ -209,7 +278,7 @@ func sysSendmsg(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
-	v, err := c.msghdr(a[1])
+	h, v, err := c.msghdr(a[1])
 	if err != 0 {
 		return err
 	}
@@ -217,7 +286,11 @@ func sysSendmsg(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
-	return c.send(f, d)
+	to, err := c.destination(f, h[0], h[1]&0xffffffff)
+	if err != 0 {
+		return err
+	}
+	return c.send(f, d, to)
 }
 
 func sysRecvmsg(c *Context, a [6]uint64) int64 {
@@ -225,7 +298,7 @@ func sysRecvmsg(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
-	v, err := c.msghdr(a[1])
+	h, v, err := c.msghdr(a[1])
 	if err != 0 {
 		return err
 	}
@@ -233,10 +306,9 @@ func sysRecvmsg(c *Context, a [6]uint64) int64 {
 	for _, x := range v {
 		room += min(x.len, maxPipeBuf)
 	}
-	const msgPeek, msgTrunc = 2, 0x20
-	d, whole, ok := c.recv(f, min(room, maxPipeBuf), a[2]&msgPeek != 0)
-	if !ok {
-		return -EAGAIN
+	d, whole, from, err := c.recv(f, min(room, maxPipeBuf), a[2])
+	if err != 0 {
+		return err
 	}
 	n := len(d)
 	for _, x := range v {
@@ -251,13 +323,17 @@ func sysRecvmsg(c *Context, a [6]uint64) int64 {
 	if f.framed() && whole > n {
 		flags = msgTrunc
 	}
-	from := f.peerName()
-	if h, ok := c.words(a[1], 2); ok && h[0] != 0 && len(from) > 0 {
-		_ = c.B.MemWrite(h[0], from[:min(uint64(len(from)), h[1]&0xffffffff)])
+	if h[0] != 0 {
+		if len(from) > 0 {
+			_ = c.B.MemWrite(h[0], from[:min(uint64(len(from)), h[1]&0xffffffff)])
+		}
+		_ = c.B.MemWrite(a[1]+c.word(), binary.LittleEndian.AppendUint32(nil, uint32(len(from))))
 	}
-	_ = c.B.MemWrite(a[1]+c.word(), binary.LittleEndian.AppendUint32(nil, uint32(len(from))))
 	_ = c.putWords(a[1]+5*c.word(), 0)
 	_ = c.B.MemWrite(a[1]+6*c.word(), binary.LittleEndian.AppendUint32(nil, flags))
+	if a[2]&msgTrunc != 0 && f.framed() {
+		return int64(whole)
+	}
 	return int64(n)
 }
 
@@ -269,31 +345,65 @@ func sysShutdown(c *Context, a [6]uint64) int64 {
 	if a[1] > 2 {
 		return -EINVAL
 	}
+	if f.sock != nil {
+		return c.shutdown(f, a[1])
+	}
 	f.shutRd = f.shutRd || a[1] != 1
 	f.shutWr = f.shutWr || a[1] != 0
 	return 0
 }
 
-// sysSockName answers getsockname and getpeername: an unnamed Unix socket.
-func sysSockName(c *Context, a [6]uint64) int64 {
+func sysListen(c *Context, a [6]uint64) int64 {
+	f, err := c.socket(a[0])
+	switch {
+	case err != 0:
+		return err
+	case f.netlink, f.sock == nil && f.sockType == sockDgram:
+		return -EOPNOTSUPP
+	case f.sock == nil:
+		return -EINVAL // a pair
+	}
+	return c.listen(f, int32(a[1]))
+}
+
+const acceptFlags = oNONBLOCK | oCLOEXEC
+
+func sysAccept4(c *Context, a [6]uint64) int64 {
+	f, err := c.socket(a[0])
+	switch {
+	case err != 0:
+		return err
+	case a[3]&^acceptFlags != 0:
+		return -EINVAL
+	case f.netlink, f.sock == nil && f.sockType == sockDgram:
+		return -EOPNOTSUPP
+	case f.sock == nil:
+		return -EINVAL
+	}
+	return c.accept(f, a[1], a[2], a[3])
+}
+
+// sysSockName answers getsockname, sysPeerName getpeername.
+func sysSockName(c *Context, a [6]uint64) int64 { return c.nameOf(a, false) }
+func sysPeerName(c *Context, a [6]uint64) int64 { return c.nameOf(a, true) }
+
+func (c *Context) nameOf(a [6]uint64, peer bool) int64 {
 	f, err := c.socket(a[0])
 	if err != 0 {
 		return err
 	}
-	b, e := c.B.MemRead(a[2], 4)
-	if e != nil {
-		return -EFAULT
+	if f.sock != nil {
+		return c.sockName(f, a[1], a[2], peer)
 	}
-	name := []byte{afUnixFamily, 0}
-	if f.netlink { // the number the kernel gives is the process's
+	name := []byte{afUnixFamily, 0} // it has none
+	if f.netlink {                  // the number the kernel gives is the process's
 		name = binary.LittleEndian.AppendUint32([]byte{afNetlink, 0, 0, 0}, uint32(c.Pid))
 		name = append(name, 0, 0, 0, 0)
 	}
-	n := min(int(binary.LittleEndian.Uint32(b)), len(name))
-	if c.B.MemWrite(a[1], name[:n]) != nil || c.B.MemWrite(a[2], []byte{byte(len(name)), 0, 0, 0}) != nil {
+	if a[1] == 0 {
 		return -EFAULT
 	}
-	return 0
+	return c.putAddress(a[1], a[2], name)
 }
 
 func sysGetsockopt(c *Context, a [6]uint64) int64 {
@@ -301,49 +411,71 @@ func sysGetsockopt(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
-	const solSocket, soType, soError, soSndbuf, soRcvbuf, soPeercred, soDomain = 1, 3, 4, 7, 8, 17, 39
-	if a[1] != solSocket {
-		return -ENOPROTOOPT
-	}
-	var v []uint32
-	switch a[2] {
-	case soType:
-		v = []uint32{uint32(f.sockType)}
-	case soError:
-		v = []uint32{0}
-	case soSndbuf, soRcvbuf:
-		v = []uint32{212992}
-	case soPeercred:
-		v = []uint32{uint32(c.Pid), AppUID, AppUID}
-	case soDomain:
-		v = []uint32{afUnixFamily}
-		if f.netlink {
-			v[0] = afNetlink
-		}
-	default:
-		return -ENOPROTOOPT
-	}
-	var out []byte
-	for _, x := range v {
-		out = binary.LittleEndian.AppendUint32(out, x)
-	}
 	b, e := c.B.MemRead(a[4], 4)
 	if e != nil {
 		return -EFAULT
 	}
-	out = out[:min(len(out), int(binary.LittleEndian.Uint32(b)))]
+	room := int32(binary.LittleEndian.Uint32(b))
+	if room < 0 {
+		return -EINVAL
+	}
+	var out []byte
+	if f.sock != nil {
+		if !f.sock.hasLevel(a[1], f.sockType) {
+			return -EOPNOTSUPP
+		}
+		out = c.option(f, a[1], a[2])
+	} else {
+		out = c.pairOption(f, a[1], a[2])
+	}
+	if out == nil {
+		return -ENOPROTOOPT
+	}
+	out = out[:min(len(out), int(room))]
 	if c.B.MemWrite(a[3], out) != nil || c.B.MemWrite(a[4], binary.LittleEndian.AppendUint32(nil, uint32(len(out)))) != nil {
 		return -EFAULT
 	}
 	return 0
 }
 
+// pairOption is an option of a netlink socket or of one end of a pair.
+func (c *Context) pairOption(f *openFile, level, name uint64) []byte {
+	if level != solSocket {
+		return nil
+	}
+	v := []uint32{0}
+	switch name {
+	case soType:
+		v[0] = uint32(f.sockType)
+	case soError:
+	case soSndbuf, soRcvbuf:
+		v[0] = 212992
+	case soPeercred:
+		v = []uint32{uint32(c.Pid), AppUID, AppUID}
+	case soDomain:
+		if v[0] = afUnixFamily; f.netlink {
+			v[0] = afNetlink
+		}
+	default:
+		return nil
+	}
+	var out []byte
+	for _, x := range v {
+		out = binary.LittleEndian.AppendUint32(out, x)
+	}
+	return out
+}
+
 // sysSetsockopt accepts the options of a socket pair, none of which shows here.
 func sysSetsockopt(c *Context, a [6]uint64) int64 {
-	if _, err := c.socket(a[0]); err != 0 {
+	f, err := c.socket(a[0])
+	if err != 0 {
 		return err
 	}
-	if a[1] != 1 {
+	if f.sock != nil {
+		return c.setOption(f, a[1], a[2], a[3], a[4]&0xffffffff)
+	}
+	if a[1] != solSocket {
 		return -ENOPROTOOPT
 	}
 	return 0

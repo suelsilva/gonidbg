@@ -19,6 +19,9 @@ const (
 	SIGCHLD = 17
 	SIGCONT = 18
 	SIGSTOP = 19
+	SIGTSTP = 20
+	SIGTTIN = 21
+	SIGTTOU = 22
 
 	sigURG   = 23
 	sigWINCH = 28
@@ -132,6 +135,9 @@ func (a SigAction) Handled() bool { return a.Handler != sigDFL && a.Handler != s
 
 // raise queues a signal for tid (0: the process).
 func (c *Context) raise(tid int, info SigInfo) {
+	if c.stopped != 0 && (info.Signo == SIGCONT || info.Signo == SIGKILL) {
+		c.Stop(0)
+	}
 	blocked := tid != 0 && c.sig.masks[tid]&sigBit(info.Signo) != 0
 	if !blocked && c.sig.actions[info.Signo].ignored(info.Signo) {
 		return
@@ -233,7 +239,7 @@ func (c *Context) brokenPipe(num uint64, a [6]uint64) {
 
 // Kill ends the process as an unhandled signal does.
 func (c *Context) Kill(sig int) {
-	c.Exited = true
+	c.Exited, c.Signal = true, sig
 	c.ExitCode = 128 + sig
 }
 
@@ -458,14 +464,7 @@ func sysKill(c *Context, a [6]uint64) int64 {
 	if !validSignal(a[1]) {
 		return -EINVAL
 	}
-	// The process is alone in its group, so 0, -1 and -pid mean itself too.
-	if pid := int(int32(a[0])); pid != c.Pid && pid != 0 && pid != -1 && pid != -c.Pid {
-		return -ESRCH
-	}
-	if a[1] != 0 {
-		c.raise(0, SigInfo{Signo: int(a[1]), Code: siUser, Pid: c.Pid})
-	}
-	return 0
+	return c.signal(int(int32(a[0])), SigInfo{Signo: int(a[1]), Code: siUser, Pid: c.Pid})
 }
 
 func (c *Context) tkill(tid int, sig uint64) int64 {
@@ -473,6 +472,12 @@ func (c *Context) tkill(tid int, sig uint64) int64 {
 	case tid <= 0 || !validSignal(sig):
 		return -EINVAL
 	case tid != c.Pid && (c.HasThread == nil || !c.HasThread(tid)):
+		if p := c.processOf(tid); p != nil { // the main thread of another
+			if info := (SigInfo{Signo: int(sig), Code: siTkill, Pid: c.Pid}); sig != 0 && !p.ended {
+				c.as(p, func() { c.raise(tid, info) })
+			}
+			return 0
+		}
 		return -ESRCH
 	case sig != 0:
 		c.raise(tid, SigInfo{Signo: int(sig), Code: siTkill, Pid: c.Pid})
@@ -485,7 +490,7 @@ func sysTkill(c *Context, a [6]uint64) int64 { return c.tkill(int(int32(a[0])), 
 func sysTgkill(c *Context, a [6]uint64) int64 {
 	if tgid := int(int32(a[0])); tgid <= 0 {
 		return -EINVAL
-	} else if tgid != c.Pid {
+	} else if tgid != c.Pid && (tgid != int(int32(a[1])) || c.processOf(tgid) == nil) {
 		return -ESRCH
 	}
 	return c.tkill(int(int32(a[1])), a[2])

@@ -2,8 +2,8 @@
 // liblog after the API level 23 ones bundled here, for libraries built with a
 // higher minSdkVersion. It is guest code, on top of the bundled libc.
 //
-// Not here: what needs a kernel feature the emulator lacks (System V IPC,
-// posix_spawn), and _Unwind_*, which the NDK links in statically.
+// Not here: what needs a kernel feature the emulator lacks (System V IPC),
+// and _Unwind_*, which the NDK links in statically.
 //
 // Build:
 //   aarch64-linux-android23-clang -shared -fPIC -O2 -fno-builtin -Wl,-soname,libcompat.so -s -o ../android/sdk23/lib64/libcompat.so compat.c
@@ -429,14 +429,14 @@ E void android_crash_detail_unregister(void* d) { free(d); }
 E void android_crash_detail_replace_name(void* d, const void* n, size_t ns) {}
 E void android_crash_detail_replace_data(void* d, const void* v, size_t n) {}
 
-// Starting a program fails, as fork does. What was asked is kept.
+// Starting a program, as Android 14's libc does it.
 struct spawn { short flags; pid_t group; struct sched_param param; int policy; uint64_t mask, def; };
 E int posix_spawnattr_init(struct spawn** a) { return (*a = calloc(1, sizeof **a)) ? 0 : ENOMEM; }
 E int posix_spawnattr_destroy(struct spawn** a) { free(*a); *a = 0; return 0; }
 #define ATTRIBUTE(name, type, field) \
     E int posix_spawnattr_set##name(struct spawn** a, type v) { (*a)->field = v; return 0; } \
     E int posix_spawnattr_get##name(struct spawn* const* a, type* v) { *v = (*a)->field; return 0; }
-E int posix_spawnattr_setflags(struct spawn** a, short v) { if (v & ~0xff) return EINVAL; (*a)->flags = v; return 0; }
+E int posix_spawnattr_setflags(struct spawn** a, short v) { if (v & ~0x1ff) return EINVAL; (*a)->flags = v; return 0; }
 E int posix_spawnattr_getflags(struct spawn* const* a, short* v) { *v = (*a)->flags; return 0; }
 ATTRIBUTE(pgroup, pid_t, group)
 ATTRIBUTE(schedpolicy, int, policy)
@@ -449,15 +449,83 @@ E int posix_spawnattr_getschedparam(struct spawn* const* a, struct sched_param* 
     E int posix_spawnattr_get##name(struct spawn* const* a, sigset_t* v) { memcpy(v, &(*a)->field, sizeof *v); return 0; }
 SIGNALS(sigmask, mask)
 SIGNALS(sigdefault, def)
-E int posix_spawn_file_actions_init(void** a) { return (*a = calloc(1, 1)) ? 0 : ENOMEM; }
-E int posix_spawn_file_actions_destroy(void** a) { free(*a); *a = 0; return 0; }
-E int posix_spawn_file_actions_addopen(void** a, int f, const char* p, int fl, mode_t m) { return f < 0 ? EBADF : 0; }
-E int posix_spawn_file_actions_addclose(void** a, int f) { return f < 0 ? EBADF : 0; }
-E int posix_spawn_file_actions_adddup2(void** a, int f, int to) { return f < 0 || to < 0 ? EBADF : 0; }
-E int posix_spawn_file_actions_addchdir_np(void** a, const char* p) { return 0; }
-E int posix_spawn_file_actions_addfchdir_np(void** a, int f) { return f < 0 ? EBADF : 0; }
-E int posix_spawn(pid_t* pid, const char* p, void* const* fa, struct spawn* const* a, char* const* argv, char* const* env) { int was = errno, e = fork() < 0 ? errno : ENOSYS; errno = was; return e; }
-E int posix_spawnp(pid_t* pid, const char* p, void* const* fa, struct spawn* const* a, char* const* argv, char* const* env) { return posix_spawn(pid, p, fa, a, argv, env); }
+struct action { struct action* next; int kind, fd, to, flags; mode_t mode; char* path; };
+struct actions { struct action *first, **last; };
+E int posix_spawn_file_actions_init(struct actions** a) {
+    if (!(*a = calloc(1, sizeof **a))) return ENOMEM;
+    (*a)->last = &(*a)->first;
+    return 0;
+}
+E int posix_spawn_file_actions_destroy(struct actions** a) {
+    for (struct action *i = (*a)->first, *n; i; i = n) n = i->next, free(i->path), free(i);
+    free(*a), *a = 0;
+    return 0;
+}
+static int act(struct actions** a, struct action what) {
+    struct action* i = malloc(sizeof *i);
+    if (!i) return ENOMEM;
+    *i = what;
+    if (what.path && !(i->path = strdup(what.path))) return free(i), ENOMEM;
+    *(*a)->last = i, (*a)->last = &i->next;
+    return 0;
+}
+enum { OPEN, CLOSE, DUP2, CHDIR, FCHDIR };
+E int posix_spawn_file_actions_addopen(struct actions** a, int f, const char* p, int fl, mode_t m) { return f < 0 ? EBADF : act(a, (struct action){0, OPEN, f, 0, fl, m, (char*)p}); }
+E int posix_spawn_file_actions_addclose(struct actions** a, int f) { return f < 0 ? EBADF : act(a, (struct action){0, CLOSE, f}); }
+E int posix_spawn_file_actions_adddup2(struct actions** a, int f, int to) { return f < 0 || to < 0 ? EBADF : act(a, (struct action){0, DUP2, f, to}); }
+E int posix_spawn_file_actions_addchdir_np(struct actions** a, const char* p) { return act(a, (struct action){0, CHDIR, .path = (char*)p}); }
+E int posix_spawn_file_actions_addfchdir_np(struct actions** a, int f) { return f < 0 ? EBADF : act(a, (struct action){0, FCHDIR, f}); }
+
+static void spawned(struct actions* const* fa, struct spawn* const* a, uint64_t was) {
+    enum { RESETIDS = 1, SETPGROUP = 2, SETSIGDEF = 4, SETSIGMASK = 8, SETSCHEDPARAM = 16, SETSCHEDULER = 32, SETSID = 128, CLOEXEC = 256 };
+    short flags = a ? (*a)->flags : 0;
+    for (int s = 1; s < 65; s++) {
+        struct { uintptr_t handler, flags, restorer; uint64_t mask; } now = {0}, none = {0};
+        if (!(flags & SETSIGDEF && (*a)->def >> (s - 1) & 1) && (syscall(__NR_rt_sigaction, s, 0, &now, 8) || now.handler < 2)) continue;
+        if (syscall(__NR_rt_sigaction, s, &none, 0, 8)) _exit(127);  // SIGKILL, for one
+    }
+    if (flags & SETPGROUP && setpgid(0, (*a)->group)) _exit(127);
+    if (flags & SETSID && setsid() < 0) _exit(127);
+    if (flags & SETSCHEDULER ? sched_setscheduler(0, (*a)->policy, &(*a)->param) == -1 : flags & SETSCHEDPARAM && sched_setparam(0, &(*a)->param) == -1) _exit(127);
+    if (flags & RESETIDS && (seteuid(getuid()) == -1 || setegid(getgid()) == -1)) _exit(127);
+    if (flags & SETSIGMASK) syscall(__NR_rt_sigprocmask, SIG_SETMASK, &(*a)->mask, 0, 8);
+    if (flags & CLOEXEC) syscall(__NR_close_range, 3, ~0u, 4);
+    for (struct action* i = fa ? (*fa)->first : 0; i; i = i->next) {
+        int f;
+        switch (i->kind) {
+        case OPEN:
+            if ((f = open(i->path, i->flags, i->mode)) == -1) _exit(127);
+            if (f != i->fd && (dup2(f, i->fd) == -1 || close(f))) _exit(127);
+            break;
+        case CLOSE: close(i->fd); break;
+        case DUP2:
+            if (i->fd == i->to ? (f = fcntl(i->fd, F_GETFD)) == -1 || fcntl(i->fd, F_SETFD, f & ~FD_CLOEXEC) == -1 : dup2(i->fd, i->to) == -1) _exit(127);
+            break;
+        case CHDIR: if (chdir(i->path)) _exit(127); break;
+        case FCHDIR: if (fchdir(i->fd)) _exit(127); break;
+        }
+    }
+    if (!(flags & SETSIGMASK)) syscall(__NR_rt_sigprocmask, SIG_SETMASK, &was, 0, 8);
+}
+static int spawn_with(int (*run)(const char*, char* const*, char* const*), pid_t* pid, const char* p, struct actions* const* fa, struct spawn* const* a, char* const* argv, char* const* env) {
+    enum { USEVFORK = 64 };
+    uint64_t all = ~0ull, was = 0;
+    int kept = errno, e = 0;
+    syscall(__NR_rt_sigprocmask, SIG_BLOCK, &all, &was, 8);
+    pid_t child = a && (*a)->flags & USEVFORK || !fa && !(a && (*a)->flags) ? vfork() : fork();
+    if (!child) {
+        spawned(fa, a, was);
+        run(p, argv, env ? env : environ);
+        _exit(127);
+    }
+    if (child < 0) e = errno;
+    else if (pid) *pid = child;
+    syscall(__NR_rt_sigprocmask, SIG_SETMASK, &was, 0, 8);
+    errno = kept;
+    return e;
+}
+E int posix_spawn(pid_t* pid, const char* p, struct actions* const* fa, struct spawn* const* a, char* const* argv, char* const* env) { return spawn_with(execve, pid, p, fa, a, argv, env); }
+E int posix_spawnp(pid_t* pid, const char* p, struct actions* const* fa, struct spawn* const* a, char* const* argv, char* const* env) { return spawn_with(execvpe, pid, p, fa, a, argv, env); }
 
 // System V's messages, semaphores and shared memory: Android's kernels do not have them.
 #define NOTHERE(type, name, params) E type name params { errno = ENOSYS; return (type)-1; }
@@ -704,7 +772,7 @@ E int android_fdsan_close_with_tag(int f, uint64_t t) { if (f >= 0 && f < 1024) 
 E int android_fdsan_get_error_level(void) { return 0; }
 E int android_fdsan_set_error_level(int v) { return 0; }
 
-// ---- network interfaces: only loopback, as there is no network ----
+// ---- network interfaces: loopback, and Wi-Fi if there is a network ----
 extern const struct in6_addr x_in6addr_any ALIAS(in6addr_any);
 E const struct in6_addr x_in6addr_any = {{{0}}};
 extern const struct in6_addr x_in6addr_loopback ALIAS(in6addr_loopback);
@@ -720,7 +788,29 @@ static struct lo* loopback(int family, struct ifaddrs* next) {
     else l->a.v6.sin6_addr.s6_addr[15] = 1, memset(&l->m.v6.sin6_addr, 0xff, 16);
     return l;
 }
-E int getifaddrs(struct ifaddrs** out) { *out = &loopback(AF_INET6, &loopback(AF_INET, 0)->i)->i; return 0; }
+static struct ifaddrs* others(void) {  // those that there are with a network
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    struct ifreq r[8];
+    struct ifconf all = {sizeof r, {(char*)r}};
+    struct ifaddrs *first = 0, **last = &first;
+    if (s < 0) return 0;
+    if (ioctl(s, SIOCGIFCONF, &all)) all.ifc_len = 0;
+    for (unsigned n = 0; n < all.ifc_len / sizeof *r; n++) {
+        struct link { struct ifaddrs i; char name[IFNAMSIZ]; struct sockaddr a, mask, to; }* l = calloc(1, sizeof *l);
+        struct ifreq q = r[n];
+        strcpy(l->name, q.ifr_name);
+        if (!ioctl(s, SIOCGIFFLAGS, &q)) l->i.flags = (unsigned short)q.ifr_flags;
+        if (l->i.flags & IFF_LOOPBACK) { free(l); continue; }
+        l->a = r[n].ifr_addr;
+        if (!ioctl(s, SIOCGIFNETMASK, &q)) l->mask = q.ifr_netmask;
+        if (!ioctl(s, SIOCGIFBRDADDR, &q)) l->to = q.ifr_broadaddr;
+        l->i.flags |= IFF_LOWER_UP, l->i.name = l->name, l->i.addr = &l->a, l->i.mask = &l->mask, l->i.broad = &l->to;
+        *last = &l->i, last = &l->i.next;
+    }
+    close(s);
+    return first;
+}
+E int getifaddrs(struct ifaddrs** out) { *out = &loopback(AF_INET6, &loopback(AF_INET, others())->i)->i; return 0; }
 E void freeifaddrs(struct ifaddrs* l) { while (l) { struct ifaddrs* next = l->next; free(l); l = next; } }
 struct nameindex { unsigned index; char* name; };
 E struct nameindex* if_nameindex(void) { struct nameindex* v = calloc(2, sizeof *v); v[0].index = 1, v[0].name = "lo"; return v; }

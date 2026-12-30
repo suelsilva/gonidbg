@@ -256,6 +256,39 @@ type FastCaller interface {
 	FastCall(addr, until uint64, args []uint64) (x0, pc uint64, err error)
 }
 
+// SharedPage is a page that can be at several addresses.
+type SharedPage = arm64.SharedPage
+
+// SharedMapper is implemented by a backend that can have one page at several addresses.
+// On the others, each mapping of a file is a copy of its own.
+type SharedMapper interface {
+	// MapShared is MemMap with these pages. With private, writing there makes a copy.
+	MapShared(addr uint64, prot int, pages []*SharedPage, private bool) error
+	// Share gives the n pages at addr.
+	Share(addr uint64, n int) ([]*SharedPage, error)
+	// SharedMapped reports whether a page is anywhere.
+	SharedMapped(*SharedPage) bool
+	// WriteShared changes a page, wherever it is.
+	WriteShared(p *SharedPage, off int, src []byte) error
+}
+
+// Space is an address space.
+type Space = arm64.AddressSpace
+
+// AddressSpaces is implemented by a backend that can have the memory of several processes.
+type AddressSpaces interface {
+	SharedMapper
+	// Space is the one in use, and SwitchSpace changes it. The registers stay.
+	Space() *Space
+	SwitchSpace(*Space)
+	// CopySpace makes one like another, with the same shared pages. DropSpace forgets one.
+	CopySpace(*Space) *Space
+	DropSpace(*Space)
+	SharedContents(*Space) map[*SharedPage][]byte
+	// SharedAt is the page at addr if it is a shared one.
+	SharedAt(addr uint64) *SharedPage
+}
+
 // ProcessorNamer is implemented by a backend that can say it is another processor.
 type ProcessorNamer interface {
 	// SetProcessor gives MIDR_EL1 and, if it is not 0, CNTFRQ_EL0.

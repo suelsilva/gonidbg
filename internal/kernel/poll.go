@@ -11,11 +11,12 @@ import (
 // the moment; waiting for it to change is the scheduler's part (PollTimeout).
 
 const (
-	pollIn   = 0x001
-	pollOut  = 0x004
-	pollErr  = 0x008
-	pollHup  = 0x010
-	pollNval = 0x020
+	pollIn    = 0x001
+	pollOut   = 0x004
+	pollErr   = 0x008
+	pollHup   = 0x010
+	pollNval  = 0x020
+	pollRdHup = 0x2000
 
 	maxPollFds = 1 << 16
 )
@@ -35,7 +36,10 @@ func (c *Context) revents(fd int32) uint32 {
 func (c *Context) fileEvents(f *openFile) uint32 {
 	switch f.kind {
 	case fkPidfd:
-		return 0 // the process goes on
+		if p := c.processOf(f.pipeID); p == nil || p.ended {
+			return pollIn
+		}
+		return 0
 	case fkInotify:
 		if len(f.inotify.events) > 0 {
 			return pollIn
@@ -76,17 +80,10 @@ func (c *Context) fileEvents(f *openFile) uint32 {
 		}
 		return 0
 	case fkSocket:
-		var ev uint32
-		if len(c.pipes[f.pipeID]) > 0 || f.shutRd {
-			ev = pollIn
+		if f.sock != nil {
+			return c.netEvents(f)
 		}
-		if !c.socketOpenTx(f.pipeID) {
-			ev |= pollIn | pollHup
-		}
-		if !f.shutWr {
-			ev |= pollOut
-		}
-		return ev
+		return c.queueEvents(f)
 	case fkEpoll:
 		if len(c.epollReady(f, 1, false)) > 0 {
 			return pollIn
@@ -96,8 +93,27 @@ func (c *Context) fileEvents(f *openFile) uint32 {
 	return pollIn | pollOut // a regular file never blocks
 }
 
+// queueEvents is fileEvents for a socket that another of the guest is connected to.
+func (c *Context) queueEvents(f *openFile) (ev uint32) {
+	if len(c.pipes[f.pipeID]) > 0 || f.shutRd {
+		ev = pollIn
+	}
+	if f.shutRd {
+		ev |= pollRdHup
+	}
+	if !c.socketOpenTx(f.pipeID) {
+		if ev |= pollIn | pollRdHup; f.sock == nil || f.sock.family == afUnixFamily || f.shutWr {
+			ev |= pollHup // of TCP, only when both sides are done
+		}
+	}
+	if !f.shutWr || f.sock != nil {
+		ev |= pollOut
+	}
+	return ev
+}
+
 func (c *Context) pipeOpen(id, end int) bool {
-	for _, f := range c.fdTable() {
+	for f := range c.allFiles() {
 		if f.pipeID == id && (f.kind == end || f.kind == fkPipeRW) {
 			return true
 		}
@@ -133,7 +149,12 @@ func (c *Context) activity(f *openFile) uint64 {
 	case f.kind == fkTimer:
 		return uint64(f.timer.next)
 	case f.reads() || f.writes() || f.kind == fkSocket:
-		return c.pipeSeq[f.pipeID] + c.pipeSeq[f.peerPipe]
+		n := c.pipeSeq[f.pipeID] + c.pipeSeq[f.peerPipe]
+		f.sock.outsides(func(o *outside) {
+			_, _, events, _ := o.state()
+			n += events
+		})
+		return n
 	}
 	return f.seq
 }
@@ -410,6 +431,9 @@ func sysIoctl(c *Context, a [6]uint64) int64 {
 		fioclex  = 0x5451
 		fionclex = 0x5450
 	)
+	if f != nil && f.sock != nil && f.sock.family != afUnixFamily && uint32(a[1])>>8 == 0x89 {
+		return c.interfaceIoctl(uint32(a[1]), a[2])
+	}
 	switch uint32(a[1]) {
 	case fionbio:
 		b, err := c.B.MemRead(a[2], 4)
@@ -433,6 +457,8 @@ func sysIoctl(c *Context, a [6]uint64) int64 {
 			for _, ev := range f.inotify.events {
 				n += len(ev.bytes())
 			}
+		case f.kind == fkSocket && f.sock != nil:
+			n = c.unread(f)
 		case f.reads() || f.writes() || f.kind == fkSocket:
 			n = len(c.pipes[f.pipeID])
 		case f.kind == fkEvent || f.kind == fkEpoll:

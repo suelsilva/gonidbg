@@ -30,10 +30,22 @@ type Region struct {
 	// how a large PROT_NONE mapping is kept, of which most is never used. Protect with
 	// any access ends it.
 	Unbacked bool
+	File     File // what is mapped there, if it is a file
+}
+
+// File is the part of a mapping that comes from a file.
+type File struct {
+	Path   string
+	Offset uint64
+	Shared bool // MAP_SHARED
+	Denied int  // the accesses that Protect cannot give
 }
 
 // sub is the part [lo, hi) of r.
 func (r Region) sub(lo, hi uint64) Region {
+	if r.File.Path != "" {
+		r.File.Offset += lo - r.Addr
+	}
 	r.Addr, r.Size = lo, hi-lo
 	return r
 }
@@ -239,6 +251,14 @@ func (s *Space) SetUnbacked(addr uint64) {
 	}
 }
 
+// SetFile says what is mapped in the region at addr.
+func (s *Space) SetFile(addr uint64, f File) {
+	i := sort.Search(len(s.regions), func(i int) bool { return s.regions[i].Addr >= addr })
+	if i < len(s.regions) && s.regions[i].Addr == addr {
+		s.regions[i].File = f
+	}
+}
+
 // Find returns the region containing addr, if any.
 func (s *Space) Find(addr uint64) (Region, bool) {
 	i := sort.Search(len(s.regions), func(i int) bool { return s.regions[i].End() > addr })
@@ -246,6 +266,13 @@ func (s *Space) Find(addr uint64) (Region, bool) {
 		return s.regions[i], true
 	}
 	return Region{}, false
+}
+
+// Clone is a copy of s, for a copy of the memory.
+func (s *Space) Clone() *Space {
+	c := *s
+	c.regions, c.reserved = append([]Region(nil), s.regions...), append([]Region(nil), s.reserved...)
+	return &c
 }
 
 func (s *Space) Regions() []Region { return s.regions }

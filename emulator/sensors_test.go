@@ -45,12 +45,10 @@ func TestNDKAsAndroid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Two mappings of one region are two copies here.
-	reference := strings.Replace(string(want), "two views: 9;", "two views: 0;", 1)
 	for _, lib := range []string{"ndk.so", "ndk-arm32.so"} {
 		e := bootNDK(t, lib, nil)
 		got := strings.Split(ndkText(t, e, "ndk"), "\n")
-		for i, line := range strings.Split(reference, "\n") {
+		for i, line := range strings.Split(string(want), "\n") {
 			if i >= len(got) || got[i] != line {
 				t.Errorf("%s, line %d: %q, want %q", lib, i+1, slices.Concat(got, []string{"nothing"})[min(i, len(got))], line)
 			}

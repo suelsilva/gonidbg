@@ -73,6 +73,7 @@ func run() int {
 	verbose := flag.Bool("v", false, "verbose syscall / JNI / linker logging")
 	strace := flag.Bool("strace", false, "log serviced Linux syscalls with decoded paths and errno names")
 	jnitrace := flag.Bool("jnitrace", false, "log JNIEnv upcalls with Java signatures and decoded return previews")
+	network := flag.Bool("net", false, "let the library use the network of this machine: what it connects to and sends is real")
 	logcat := flag.Bool("logcat", false, "print Android liblog (__android_log_print) messages")
 	licenses := flag.Bool("licenses", false, "print the licences of gonidbg and of the libraries in it, and exit")
 	infoOnly := flag.Bool("info", false, "boot library, list modules / RegisterNatives / JNI exports / stub hits, and exit")
@@ -137,6 +138,15 @@ func run() int {
 	}
 	if *strace {
 		cfg.Strace = os.Stdout
+	}
+	if *network {
+		cfg.Network = &emulator.Network{Log: func(network, to string, err error) {
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "[net] %s %s: %v\n", network, to, err)
+				return
+			}
+			fmt.Fprintf(os.Stderr, "[net] %s %s\n", network, to)
+		}}
 	}
 	if *jnitrace {
 		cfg.JNITrace = os.Stdout

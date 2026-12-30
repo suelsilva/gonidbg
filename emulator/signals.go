@@ -3,6 +3,7 @@ package emulator
 import (
 	"encoding/binary"
 	"errors"
+	"slices"
 
 	"github.com/sisi0318/gonidbg/internal/arm64"
 	"github.com/sisi0318/gonidbg/internal/emu"
@@ -27,8 +28,29 @@ type faultInfo struct {
 
 // signalFrame is what rt_sigreturn puts back besides what is in the ucontext.
 type signalFrame struct {
-	ctx emu.CPUContext
+	ctx *savedCPU
 	tid int
+}
+
+// copyFrames copies those of a thread, for another to have them, or those of all if from
+// is 0.
+func copyFrames(in map[uint64]*signalFrame, from, to int) map[uint64]*signalFrame {
+	out := map[uint64]*signalFrame{}
+	for at, f := range in {
+		switch from {
+		case 0:
+			out[at] = &signalFrame{f.ctx.retain(), f.tid}
+		case f.tid:
+			out[at] = &signalFrame{f.ctx.retain(), to}
+		}
+	}
+	return out
+}
+
+func releaseFrames(frames map[uint64]*signalFrame) {
+	for _, f := range frames {
+		f.ctx.release()
+	}
 }
 
 // Layout of the frame: siginfo_t, then ucontext_t with its sigcontext. This is the
@@ -66,7 +88,7 @@ func (e *Emulator) run(pc uint64, start func(pc uint64) (expired bool, err error
 		if !e.deliverPending() {
 			return false, nil
 		}
-		if pc, err = e.be.RegRead(emu.RegPC); err != nil {
+		if pc, err = e.be.RegRead(emu.RegPC); err != nil || e.kctx.Stopped() {
 			return false, err
 		}
 	}
@@ -90,6 +112,7 @@ func (e *Emulator) run(pc uint64, start func(pc uint64) (expired bool, err error
 		case fault != nil:
 			act, ok := e.kctx.FaultAction(fault.signo)
 			if !ok {
+				e.fatal = fault.signo
 				return expired, err
 			}
 			info := kernel.SigInfo{Signo: fault.signo, Code: fault.code, Addr: fault.addr}
@@ -104,7 +127,7 @@ func (e *Emulator) run(pc uint64, start func(pc uint64) (expired bool, err error
 		default:
 			return expired, err
 		}
-		if pc, err = e.be.RegRead(emu.RegPC); err != nil {
+		if pc, err = e.be.RegRead(emu.RegPC); err != nil || e.kctx.Stopped() {
 			return false, err
 		}
 	}
@@ -127,6 +150,14 @@ func (e *Emulator) deliverPending() bool {
 		if !ok {
 			return true
 		}
+		if !act.Handled() && e.current().child && slices.Contains([]int{kernel.SIGSTOP, kernel.SIGTSTP, kernel.SIGTTIN, kernel.SIGTTOU}, info.Signo) {
+			if r := e.restart; r != nil { // no handler comes in between: the call goes on
+				r.restarts = true
+			}
+			e.restartCall(true)
+			e.kctx.Stop(info.Signo)
+			return true
+		}
 		if !act.Handled() || !e.pushSignal(info, act) {
 			e.logf("[signal] %d ends the process", info.Signo)
 			e.kctx.Kill(info.Signo)
@@ -147,7 +178,7 @@ func (e *Emulator) pushSignal(info kernel.SigInfo, act kernel.SigAction) bool {
 	// Frames below SP belong to handlers that were left with longjmp.
 	for at, f := range e.sigFrames {
 		if f.tid == tid && at < sp && sp-at < fiberStackSize {
-			_ = f.ctx.Free()
+			f.ctx.release()
 			delete(e.sigFrames, at)
 		}
 	}
@@ -176,9 +207,9 @@ func (e *Emulator) pushSignal(info kernel.SigInfo, act kernel.SigAction) bool {
 		return false
 	}
 	if old := e.sigFrames[base]; old != nil {
-		_ = old.ctx.Free()
+		old.ctx.release()
 	}
-	e.sigFrames[base] = &signalFrame{ctx, tid}
+	e.sigFrames[base] = &signalFrame{&savedCPU{ctx, 1}, tid}
 	e.kctx.EnterHandler(info.Signo, act)
 
 	ret := e.sigReturn
@@ -242,10 +273,10 @@ func (e *Emulator) signalReturn(b emu.Backend) {
 		return
 	}
 	delete(e.sigFrames, sp)
-	defer f.ctx.Free()
+	defer f.ctx.release()
 	u, err := b.MemRead(sp+siginfoSize, mcReserved) // enough of either kind
 	if err == nil {
-		err = b.RestoreContext(f.ctx)
+		err = b.RestoreContext(f.ctx.CPUContext)
 	}
 	if err != nil {
 		e.stopNote = "rt_sigreturn: " + err.Error()
@@ -280,9 +311,7 @@ func (e *Emulator) memFault(addr, pc uint64) {
 }
 
 func (e *Emulator) dropSignalFrames() {
-	for _, f := range e.sigFrames {
-		_ = f.ctx.Free()
-	}
+	releaseFrames(e.sigFrames)
 	e.sigFrames = map[uint64]*signalFrame{}
 	e.fault, e.resume, e.restart = nil, false, nil
 }
