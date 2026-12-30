@@ -51,17 +51,18 @@ func (c *CPU) setS(n uint8, v uint64) {
 }
 
 func (c *CPU) vreg(n uint8, f format) uint64 {
-	switch f {
-	case double:
+	if f.width == 64 {
 		return c.D[n&31]
-	case half:
-		return c.s(n) & 0xffff
 	}
-	return c.s(n)
+	v := c.s(n)
+	if f.width == 16 {
+		v &= 0xffff
+	}
+	return v
 }
 
 func (c *CPU) setVreg(n uint8, v uint64, f format) {
-	if f == double {
+	if f.width == 64 {
 		c.D[n&31] = v
 	} else {
 		c.setS(n, v)
@@ -240,11 +241,20 @@ func opVmovImm(c *CPU, i *inst) {
 }
 
 func opVFP(c *CPU, i *inst) {
-	f, op := vfpFormats[i.ra&3], i.imm2
+	op := i.imm2
+	common := op >= vMUL && op <= vDIV && op != vNMUL
+	if i.ra == raSingle && common {
+		if r, ok := c.hard(op, c.s(i.rn), c.s(i.rm), single); ok {
+			c.setS(i.rd, r)
+			c.PC += uint64(i.n)
+			return
+		}
+	}
+	f := vfpFormats[i.ra&3]
 	a, b := c.vreg(i.rn, f), c.vreg(i.rm, f)
-	if op >= vMUL && op <= vDIV && op != vNMUL && i.ra != raHalf {
-		if r, ok := c.hard(op, a, b, f); ok {
-			c.setVreg(i.rd, r, f)
+	if i.ra == raDouble && common {
+		if r, ok := c.hard(op, a, b, double); ok {
+			c.D[i.rd&31] = r
 			c.PC += uint64(i.n)
 			return
 		}

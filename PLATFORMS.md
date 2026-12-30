@@ -7,7 +7,7 @@ to be downloaded first, under their terms.
 | | Android's own Java runtime | iOS | Frida's gadget |
 |---|---|---|---|
 | In unidbg | `unidbg-art`, 4.7k lines of Java | `unidbg-ios`, 65k lines | 0.4k lines |
-| Files needed | 444 MB from Google, 741 MB unpacked | a firmware of Apple, several GB | about 10 MB from the Frida project |
+| Files needed | 444 MB from Google, 741 MB unpacked | a firmware of Apple, of gigabytes | one library of the Frida project |
 | May the repository have them | no | no | yes, by its licence |
 | What there is to reuse here | nearly all of the emulator | the processors, memory, debuggers, traces | all |
 | Go only | yes | yes | yes |
@@ -36,8 +36,8 @@ of the files of a process, and copies of a booted emulator in milliseconds.
 
 1. A reader of the system image: a disk of the SDK's emulator, an ext4 partition and the
    modules (`.apex`) in it. unidbg has 0.6k lines for that.
-2. Files mapped a page at a time. A mapping copies the file now; the compiled classes of the
-   system are hundreds of megabytes.
+2. Files mapped a page at a time. A mapping reads the whole file now, and the classes of the
+   system with their compiled code are a good part of those 741 MB.
 3. What ART asks that nobody asked before. It is found by running it, one failure at a time:
    this is where the time goes, and what cannot be told beforehand.
 4. The bridge: objects of the guest in Go, methods answered by Go, and services of the system
@@ -67,9 +67,9 @@ debugger, the servers for gdb and agents, and the traces. Nothing of what is Lin
 | Part | Lines of Java |
 |---|---|
 | Mach traps and messages: ports, tasks, threads, memory | 10.5k |
-| System calls of Darwin, files, `sysctl`, `kevent`, signals, threads | about 10k |
+| System calls of Darwin, files, `kevent`, signals, threads | about 21k |
 | Structures of the kernel and of the libraries | 4.7k |
-| Mach-O, `dyld`, the shared cache of the system's libraries | about 10k |
+| Mach-O, `dyld`, the shared cache of the system's libraries, and the rest | about 19k |
 | Reading firmware: IPSW, HFS and APFS, LZFSE, encrypted images | 3.2k |
 | Keychain, entitlements, IOKit, the Objective-C runtime | 3.6k |
 
@@ -77,8 +77,9 @@ debugger, the servers for gdb and agents, and the traces. Nothing of what is Lin
 They cannot be in a repository, nor in its tests: those would run only where the files are.
 Without them there is nothing to compare with either.
 
-**Recommendation.** Not as a part of this work. It shares a third of the code with what is
-here and would double the size of the repository, for something that no Android library needs.
+**Recommendation.** Not as a part of this work. It shares no more than the processors
+and the tools with what is here, and by the size that it has in unidbg it would add as much as
+half of this repository again, for something that no Android library needs.
 If it is ever wanted, its place is a package of its own over `internal/emu`, beginning by
 Mach-O files that bring all they need, before the system's libraries.
 

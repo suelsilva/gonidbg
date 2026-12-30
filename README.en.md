@@ -343,6 +343,30 @@ Interactive Debugger (`e.NewDebugger()` or CLI `-debug`) commands:
 - **Registers**: `r` (`X0..X30`, `SP`, `LR`, `PC`, decoded `[N Z C V]` flags), `v` (`V0..V31` 128-bit SIMD vectors), `set REG VAL`
 - **Memory & Maps**: `x ADDR [LEN]` (hex + ASCII dump), `str ADDR` (C string), `w ADDR HEXBYTES` (live memory/code patch + icache flush), `maps` (`/proc/self/maps`)
 
+### 6. Other Debuggers, Agents, Backtraces and Dumps
+
+- **gdb, lldb, IDA**: `target remote 127.0.0.1:1234` in gdb, `gdb-remote 127.0.0.1:1234` in lldb, "Remote GDB debugger" in IDA. Tried with LLDB 20.
+- **AI agents**: the tools of a debugger over MCP, at `http://127.0.0.1:8765/mcp`, and one of your own that calls the target.
+- **Backtraces** by the tables of exceptions, through signal handlers; **KernelTrace** files; a library as it is in memory after it has **decrypted itself**, which loads again; and **leaks** of `malloc` and `mmap`.
+
+Both servers give whoever reaches them control of the guest: leave them on `127.0.0.1`.
+
+```go
+s, _ := e.ServeGDB("127.0.0.1:1234")   // or -gdb
+s.Break(addr)
+s.Wait()                               // until a debugger connects
+e.CallSymbol("sign", args...)
+
+m, _ := e.ServeMCP("127.0.0.1:8765")   // or -mcp
+m.AddTool("sign", "Signs a text", []string{"text"}, func(a map[string]string) (string, error) { ... })
+m.Run(ctx)
+
+for _, f := range e.Backtrace() { fmt.Println(f) }   // in a hook
+stop, _ := e.TraceKTR(e.MainModule(), "sign.ktr")    // or -ktr
+e.DumpModule(e.MainModule(), "decrypted.so")         // or -dump
+t, _ := e.TraceLeaks(); ...; leaks := t.Stop()
+```
+
 ---
 
 ## CPU Engines & Benchmarks

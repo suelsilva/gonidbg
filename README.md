@@ -345,6 +345,30 @@ stop()
 - **寄存器与向量**：`r`（`X0..X30`、`SP`、`LR`、`PC` 及解码后的 `[N Z C V]` 状态位）、`v`（`V0..V31` 128 位 SIMD 向量寄存器）、`set REG VAL`（在线改写寄存器）
 - **内存读写与映射**：`x ADDR [LEN]`（Hex + ASCII 对照转储）、`str ADDR`（读取 C 字符串）、`w ADDR HEXBYTES`（在线打内存/指令补丁并自动刷新指令缓存）、`maps`（查看实时 `/proc/self/maps`）
 
+### 6. 外部调试器、AI Agent、调用栈与内存转储
+
+- **gdb、lldb、IDA**：gdb 用 `target remote 127.0.0.1:1234`，lldb 用 `gdb-remote 127.0.0.1:1234`，IDA 选 "Remote GDB debugger"。已用 LLDB 20 实测。
+- **AI Agent**：通过 MCP（`http://127.0.0.1:8765/mcp`）提供调试器工具，并可添加自己的目标调用工具。
+- 基于异常表的**调用栈**（可穿过信号处理函数）、**KernelTrace** 文件、**自解密后的库**内存转储（可再次加载）、`malloc` 与 `mmap` 的**内存泄漏**追踪。
+
+两个服务都会把 guest 的控制权交给连接者，请只监听 `127.0.0.1`。
+
+```go
+s, _ := e.ServeGDB("127.0.0.1:1234")   // or -gdb
+s.Break(addr)
+s.Wait()                               // until a debugger connects
+e.CallSymbol("sign", args...)
+
+m, _ := e.ServeMCP("127.0.0.1:8765")   // or -mcp
+m.AddTool("sign", "Signs a text", []string{"text"}, func(a map[string]string) (string, error) { ... })
+m.Run(ctx)
+
+for _, f := range e.Backtrace() { fmt.Println(f) }   // in a hook
+stop, _ := e.TraceKTR(e.MainModule(), "sign.ktr")    // or -ktr
+e.DumpModule(e.MainModule(), "decrypted.so")         // or -dump
+t, _ := e.TraceLeaks(); ...; leaks := t.Stop()
+```
+
 ---
 
 ## CPU 引擎对比与实测性能
