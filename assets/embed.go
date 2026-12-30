@@ -21,6 +21,11 @@ var FS embed.FS
 //go:embed devices
 var Devices embed.FS
 
+// Sensors holds the lists of those of devices that have no description in Devices.
+//
+//go:embed sensors
+var Sensors embed.FS
+
 // Licenses holds the notices of the bundled libraries, under "licenses". They have to
 // go wherever the libraries do, and these go inside of every binary.
 //

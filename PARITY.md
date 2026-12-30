@@ -18,7 +18,8 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | RSA, `Signature`, keys | done | PKCS #1, OAEP, no padding; signatures of RSA (PKCS #1, PSS) and ECDSA on NIST's curves; `KeyFactory`, `KeyPairGenerator`, `BigInteger`, `SecureRandom`, the key of a certificate |
 | Other `Cipher`s, DSA, `KeyAgreement`, keys in hardware | no | Left to the handler |
 | APK | done | Manifest, v1/v2/v3 certificates, assets |
-| `libandroid`, `libjnigraphics` | done | Assets and bitmaps |
+| `libandroid`, `libjnigraphics` | done | Assets, bitmaps, looper, sensors, configuration and shared memory. Compared with a real Android line by line (`emulator/testdata/ndk.c`). The sensors are those of the device, and measure what a phone on a table would, or `Config.SensorReading`; Java's `SensorManager`, `DisplayMetrics` and `Configuration` agree. Windows, input, choreographer and hardware buffers are stubs |
+| Shared mappings | no | Two mappings of one file or `ashmem` region are two copies |
 | `libmediandk` | no | |
 | System calls | done | All that Android 14's libc makes but `clone`. An application is refused the privileged ones, and hard links |
 | Network sockets | no | `socket` fails with `EACCES`, as for an app without permission. Socket pairs work, and netlink tells of the loopback interface |

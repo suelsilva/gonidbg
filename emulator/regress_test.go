@@ -746,7 +746,7 @@ func testEmbeddedAssets(t *testing.T, version *android) {
 	}
 	// Of the others there is only what serves all.
 	for _, other := range androids {
-		if libs, _ := filepath.Glob(filepath.Join(other.root(dir), "lib*", "*")); other != version && len(libs) != map[string]int{"sdk23": 2}[other.dir] {
+		if libs, _ := filepath.Glob(filepath.Join(other.root(dir), "lib*", "*")); other != version && len(libs) != map[string]int{"sdk23": 4}[other.dir] {
 			t.Errorf("of %s too: %v", other.dir, libs)
 		}
 	}

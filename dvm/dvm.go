@@ -224,6 +224,8 @@ type VM struct {
 	nextID  Ref
 	jni     Jni
 
+	sensorObjects []*Object // the device's, once asked for
+
 	dexLoaded bool
 
 	// The Java library (java.go).

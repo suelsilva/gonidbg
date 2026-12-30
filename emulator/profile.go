@@ -29,6 +29,9 @@ type Device struct {
 	// KernelRelease and KernelVersion are what uname says (-r and -v).
 	KernelRelease string `json:"kernel_release"`
 	KernelVersion string `json:"kernel_version"`
+	// Screen and Sensors are what it has of them.
+	Screen  Screen   `json:"screen,omitzero"`
+	Sensors []Sensor `json:"sensors,omitempty"`
 	// Files are those of /proc and /sys that describe the machine, such as /proc/cpuinfo.
 	Files map[string]string `json:"files"`
 }

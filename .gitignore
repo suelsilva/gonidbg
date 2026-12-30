@@ -51,6 +51,7 @@ doubao-sign
 !/dvm/testdata/java_ref_crypto.txt
 !/emulator/testdata/app-v[123].apk
 !/emulator/testdata/libc.txt
+!/emulator/testdata/ndk.txt
 !/emulator/testdata/threads.txt
 !/emulator/testdata/threads-32.txt
 !/emulator/testdata/system.txt

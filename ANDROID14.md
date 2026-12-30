@@ -140,8 +140,8 @@ exists of 14.
      loopback interface, compared with Linux's.
    - `open` of a directory that does not exist gave `ENOTDIR`.
 
-What is left: a `liblog` of its own; `libandroid` beyond assets, on both versions
-(looper, sensors and configuration answer 0).
+What is left: a `liblog` of its own. `libandroid` has its looper, sensors and configuration
+now, on both versions (`assets/ndk/android.c`).
 
 ## The processor
 

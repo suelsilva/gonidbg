@@ -3,6 +3,8 @@ package kernel
 import (
 	"encoding/binary"
 	"time"
+
+	"github.com/sisi0318/gonidbg/internal/emu"
 )
 
 // Readiness: what poll, select and epoll report. They answer for the state of
@@ -141,10 +143,25 @@ func (c *Context) wrote(queue int) { set(&c.pipeSeq, queue, c.pipeSeq[queue]+1) 
 
 const epollEventSize = 16 // not packed on arm64
 
+// canPoll reports whether the file can be waited for: the plain ones are always ready,
+// and epoll does not take them.
+func (f *openFile) canPoll() bool {
+	switch f.kind {
+	case fkNormal, fkNull, fkZero, fkDir:
+		return false
+	case fkRandom:
+		return f.path == "/dev/random"
+	}
+	return true
+}
+
 func sysEpollCtl(c *Context, a [6]uint64) int64 {
 	ep, op, fd := c.fdTable()[int32(a[0])], a[1], int32(a[2])
 	if ep == nil || c.fdTable()[fd] == nil && (fd < 0 || fd > 2) {
 		return -EBADF
+	}
+	if f := c.fdTable()[fd]; f != nil && !f.canPoll() {
+		return -EPERM
 	}
 	if ep.kind != fkEpoll || int32(a[0]) == fd {
 		return -EINVAL
@@ -487,8 +504,13 @@ func (c *Context) ashmemIoctl(f *openFile, req uint32, arg uint64) int64 {
 	case ashmemGetSize:
 		return f.ashSize
 	case ashmemGetProt:
-		return 7 // PROT_READ|WRITE|EXEC: nothing was taken away
-	case ashmemSetProt, ashmemSetProt32, ashmemPin, ashmemUnpin, ashmemPinStatus:
+		return int64(emu.ProtAll &^ f.ashTaken)
+	case ashmemSetProt, ashmemSetProt32:
+		if int(arg)&f.ashTaken != 0 { // what was taken does not come back
+			return -EINVAL
+		}
+		f.ashTaken = emu.ProtAll &^ int(arg)
+	case ashmemPin, ashmemUnpin, ashmemPinStatus:
 	default:
 		return -ENOTTY
 	}

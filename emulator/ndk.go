@@ -9,12 +9,15 @@ import (
 	"github.com/sisi0318/gonidbg/internal/emu"
 )
 
-// The NDK libraries that a library may need besides libc and liblog, implemented
-// here like unidbg's virtual modules: the assets of libandroid.so and the bitmaps
+// The NDK libraries that a library may need besides libc and liblog: the assets of
+// libandroid.so, the rest of which is guest code (assets/ndk/android.c), and the bitmaps
 // of libjnigraphics.so. Their other functions are stubs that StubHits counts.
 
+// ndkLib is loaded for the libraries that need it, or open it.
+const ndkLib = "libandroid.so"
+
 // ndkLibs can be opened with dlopen though there is no file.
-var ndkLibs = map[string]bool{"libandroid.so": true, "libjnigraphics.so": true}
+var ndkLibs = map[string]bool{"libjnigraphics.so": true}
 
 const dlNDKHandle = 0x7fff0011
 
@@ -110,6 +113,9 @@ func assetClose(e *Emulator, arg func(int) uint64) uint64 {
 }
 
 var ndkFuncs = map[string]cFunc{
+	// What libandroid.so asks of here: see sensors.go.
+	"__gonidbg_sensors": listSensors, "__gonidbg_measure": measure, "__gonidbg_clock": sensorClock, "__gonidbg_configuration": fillConfiguration,
+
 	"AAssetManager_fromJava": func(e *Emulator, arg func(int) uint64) uint64 {
 		if e.vm.Deref(dvm.Ref(int32(arg(1)))) == nil {
 			return 0

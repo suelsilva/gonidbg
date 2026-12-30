@@ -1,0 +1,98 @@
+a thread: looper 0, poll -4, all -4
+made: 1, again the same 1 1
+no callback where none is allowed: -1
+nothing: -3 no fd 0 0
+nothing for 5 ms: -3 no fd 0 0
+woken twice: -1 no fd 0 0
+once: -3 no fd 0 0
+woken by another: -1 no fd 0 0
+add: 1, negative ident -1, bad fd -1
+quiet pipe: -3 no fd 0 0
+with something: 5 fd 1 55
+still: 5 fd 1 55
+callback in its place: 1
+  callback events 1 data 66 read 1
+called: -2 no fd 0 0
+  callback events 1 data 66 read 1
+called to go: -2 no fd 0 0
+gone: -3 no fd 0 0
+remove what is not there: 0 0
+  callback events 1 data 4 read 1
+one of each: 3 fd 1 0
+so far 3 calls
+the other: 3 fd 1 0
+  callback events 1 data 4 read 1
+all: 3 after 4 calls
+room to write: 8 fd 2 8
+changed: 8 fd 2 9
+no reader: 8 fd 6 9
+1
+nobody writes: 6 fd 8 0
+  removes 8: 1
+removes itself: -2 no fd 0 0
+then: -3 no fd 0 0
+  closes events 8 1
+closes itself: -2 no fd 0 0
+the set is made again: -1 no fd 0 0
+then: -1 no fd 0 0
+the same number for a file: 1, -1
+-1
+rebuilt: -1 no fd 0 0
+another: 21 fd 1 21
+all for 30 ms: -3, 1
+new: language 0 country 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+Mcc 9029 diff 0x1
+Mcc 2 diff 0x1
+Mnc 9029 diff 0x2
+Mnc 2 diff 0x2
+Orientation 69 diff 0x80
+Orientation 2 diff 0x80
+Touchscreen 69 diff 0x8
+Touchscreen 2 diff 0x8
+Density 9029 diff 0x100
+Density 2 diff 0x100
+Keyboard 69 diff 0x10
+Keyboard 2 diff 0x10
+Navigation 69 diff 0x40
+Navigation 2 diff 0x40
+KeysHidden 1 diff 0x20
+KeysHidden 2 diff 0x20
+NavHidden 1 diff 0x20
+NavHidden 2 diff 0x20
+SdkVersion 9029 diff 0x400
+SdkVersion 2 diff 0x400
+ScreenSize 5 diff 0x800
+ScreenSize 2 diff 0x800
+ScreenLong 1 diff 0x800
+ScreenLong 2 diff 0x800
+UiModeType 5 diff 0x1000
+UiModeType 2 diff 0x1000
+UiModeNight 1 diff 0x1000
+UiModeNight 2 diff 0x1000
+ScreenWidthDp 9029 diff 0x200
+ScreenWidthDp 2 diff 0x200
+ScreenHeightDp 9029 diff 0x200
+ScreenHeightDp 2 diff 0x200
+SmallestScreenWidthDp 9029 diff 0x2000
+SmallestScreenWidthDp 2 diff 0x2000
+LayoutDirection 1 diff 0x4000
+LayoutDirection 2 diff 0x4000
+ptBR diff 0x4
+sensors 1, the same count without a list 1, no manager -22 0
+none of a type there is not: 1
+NULL sensor: 1 1 1 -1 -2147483648 -1 -1 -1 0 -1 0
+its resolution is a number: 0
+queues: 0 0
+empty: -1 0 -22 -22
+wrong: -22 -22 -22 -22 -22
+not enabled: -22; rate 0 -22
+enable: 0, twice 0
+rate: 0
+events: 1 from 11, wrong 0, on time 1, gravity 1
+disable: 0, again -22
+quiet: -3
+destroy: -22 -22 0
+by callback: -2 5
+shared: 1, 5000 bytes, none for 0: -22
+two views: 9; only to read: 0, then 1; more than there was: -1
+not one: 0 0

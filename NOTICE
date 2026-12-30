@@ -15,9 +15,14 @@ respective licenses:
     libcpp.so) — The Android Open Source Project, Apache License 2.0.
   - libcrypto.so / libssl.so — BoringSSL / OpenSSL-derived, under their
     respective (OpenSSL/ISC/SSLeay) licenses.
+  - libandroid.so — written for this project (assets/ndk/android.c) after the
+    behaviour of AOSP's libandroid and libutils, Apache License 2.0.
   - libz.so — zlib, under the zlib license.
 
-These libraries are unmodified system components included only so the emulator
+The list of sensors in assets/sensors/nexus-5x.json is taken from AOSP's
+device/lge/bullhead (sensorhal/sensorlist.cpp), Apache License 2.0.
+
+But for libandroid.so and libcompat.so, these libraries are unmodified system components included only so the emulator
 can resolve and execute the standard C runtime an Android native library expects.
 All trademarks and copyrights in those components belong to their respective
 owners.

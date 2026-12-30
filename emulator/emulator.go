@@ -83,6 +83,10 @@ type Config struct {
 	// Device is the phone to be: one of KnownDevices, or read with ReadDevice. Without
 	// it, Android 6 is a Nexus 5X, as in unidbg, and Android 14 a Motorola Edge 50 Pro.
 	Device *Device
+	// SensorReading, if not nil, is what a sensor measures at a time, counted from when
+	// the device started: the values of ASensorEvent.data. nil is Sensor.Reading or, if
+	// there is none, that of a phone lying still on a table.
+	SensorReading func(s *Sensor, at time.Duration) []float32
 	// Properties supplies static Android system property values for
 	// __system_property_get (checked before PropertyProvider). Additional values
 	// can be set dynamically with Emulator.SetProperty.
@@ -613,6 +617,9 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Exists:   e.fs.Exists,
 		Is32Bit:  e.abi.ptr == 4,
 		API:      e.android.api,
+
+		Sensors:       e.appSensors,
+		Configuration: e.configuration,
 	})
 	e.kctx = &kernel.Context{
 		B:        be,
@@ -859,6 +866,9 @@ func (e *Emulator) locateNeeded(needed, parentPath string) (hostPath string, sys
 		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
 			return cand, true
 		}
+	}
+	if base == ndkLib {
+		return e.ownLibrary(base), true
 	}
 	return "", false
 }

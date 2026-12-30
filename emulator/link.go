@@ -415,7 +415,7 @@ func (e *Emulator) resolveAnywhere(name string, ref loader.Ref) (uint64, bool) {
 	}
 	if !e.compatTried && !e.cfg.DisableAutoNeeded {
 		e.compatTried = true
-		if m, err := e.loadModuleInternal(e.compatPath(), compatLib, true); err == nil {
+		if m, err := e.loadModuleInternal(e.ownLibrary(compatLib), compatLib, true); err == nil {
 			m.init.done = true
 		}
 		if a, ok := e.syms[name]; ok {
@@ -425,10 +425,10 @@ func (e *Emulator) resolveAnywhere(name string, ref loader.Ref) (uint64, bool) {
 	return e.makeStub(name), true
 }
 
-// compatPath is where compatLib is: with the first version's libraries, whichever runs.
-// The one that runs may still not have all that a library asks for.
-func (e *Emulator) compatPath() string {
-	in := func(assets string) string { return filepath.Join(androids[0].root(assets), e.abi.lib, compatLib) }
+// ownLibrary is where a library that was written for the emulator is, compatLib or
+// ndkLib: with the first version's, whichever runs.
+func (e *Emulator) ownLibrary(name string) string {
+	in := func(assets string) string { return filepath.Join(androids[0].root(assets), e.abi.lib, name) }
 	path := in(e.cfg.AssetRoot)
 	if _, err := os.Stat(path); err != nil {
 		if assets, err := embeddedAssetRoot(e.android); err == nil {

@@ -317,6 +317,7 @@ type openFile struct {
 	eventVal  uint64
 	epoll     []epollItem // fkEpoll; replaced, never modified in place
 	ashSize   int64       // /dev/ashmem
+	ashTaken  int         // what ASHMEM_SET_PROT_MASK took from it, of PROT_*
 	ashName   string
 	seq       uint64 // fkEvent: writes
 	semaphore bool   // fkEvent: a read takes one
@@ -910,6 +911,14 @@ func sysMmap(c *Context, a [6]uint64) int64 {
 		f := c.fdTable()[fd]
 		if f == nil {
 			return -EBADF
+		}
+		if f.unlinkedFrom == "/dev/ashmem" {
+			if f.ashSize == 0 {
+				return -EINVAL
+			}
+			if prot&f.ashTaken != 0 {
+				return -EPERM
+			}
 		}
 		data := c.fileData(f)
 		if offset < uint64(len(data)) {

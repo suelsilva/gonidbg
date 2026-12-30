@@ -30,6 +30,10 @@ type Host struct {
 	Exists   func(path string) bool
 	Is32Bit  bool // the process runs 32-bit code, on a 64-bit device
 	API      int  // API level; 0: 23
+
+	// Sensors and Configuration describe the device further.
+	Sensors       func() []Sensor
+	Configuration func() Configuration
 }
 
 // SetHost connects the VM to the device around it.

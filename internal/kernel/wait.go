@@ -184,6 +184,9 @@ type timer struct {
 	value uint64
 }
 
+// TimerClock is what timers go by, since the device started.
+func (c *Context) TimerClock() time.Duration { return c.Uptime + c.virtualNow() }
+
 // virtualNow moves with the guest's clock and also over the time the scheduler
 // skips, which a clock that is not pinned does not show.
 func (c *Context) virtualNow() time.Duration {

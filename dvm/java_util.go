@@ -698,6 +698,12 @@ type Locale struct{ Language, Country string }
 
 func (Locale) javaKind() string { return "Locale" }
 
+// Locale is the language and the country that the device is set to.
+func (vm *VM) Locale() (language, country string) {
+	l := vm.locale()
+	return l.Language, l.Country
+}
+
 func (vm *VM) locale() Locale {
 	lang, country, _ := strings.Cut(vm.property("persist.sys.locale", vm.property("ro.product.locale", "en-US")), "-")
 	return Locale{lang, country}

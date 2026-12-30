@@ -39,11 +39,11 @@ func embeddedAssetRoot(version *android) (string, error) {
 	return root.dir, root.err
 }
 
-// walkEmbedded calls fn for the files that a version needs: its own, and compatLib, which
-// is with the first one's.
+// walkEmbedded calls fn for the files that a version needs: its own, and the emulator's
+// own libraries, which are with the first one's.
 func walkEmbedded(version *android, fn func(p string, data []byte) error) error {
 	return fs.WalkDir(assets.FS, "android", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasPrefix(p, "android/"+version.dir+"/") && path.Base(p) != compatLib {
+		if err != nil || d.IsDir() || !strings.HasPrefix(p, "android/"+version.dir+"/") && path.Base(p) != compatLib && path.Base(p) != ndkLib {
 			return err
 		}
 		data, err := assets.FS.ReadFile(p)

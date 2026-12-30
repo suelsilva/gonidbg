@@ -359,6 +359,9 @@ func init() {
 				class = x
 			}
 			c.unknown = c.unknown || class == ""
+			if c.str(0) == "sensor" {
+				return c.vm.object(class, android("SensorManager"))
+			}
 			return c.vm.object(class, nil)
 		},
 	})
