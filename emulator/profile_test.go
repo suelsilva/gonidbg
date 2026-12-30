@@ -204,7 +204,10 @@ func TestDeviceOfAFile(t *testing.T) {
 
 	for name, bad := range map[string]string{"no property": `{}`, "ro.build.version.sdk is": `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"x"}}`,
 		"does not describe the machine": `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"files":{"/data/x":""}}`,
-		"from 1 to 8 cores":             `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"files":{"` + cpuDir + `/possible":"0-9"}}`, "invalid": `[`} {
+		"from 1 to 8 cores":             `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"files":{"` + cpuDir + `/possible":"0-9"}}`, "invalid": `[`,
+		`unknown field "sensor"`:   `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"sensor":[]}`,
+		`unknown field "max_rnge"`: `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"sensors":[{"max_rnge":1}]}`,
+		"after the end":            `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"}} {}`} {
 		_ = os.WriteFile(file, []byte(bad), 0o600)
 		if _, err := ReadDevice(file); err == nil || !strings.Contains(err.Error()+" invalid", name) {
 			t.Errorf("%s: %v", name, err)

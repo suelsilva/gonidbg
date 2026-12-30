@@ -1,0 +1,28 @@
+{
+  "java": {
+    "com/example/Kernel->mz()Z": true,
+    "com/example/Kernel->mb()B": -1,
+    "com/example/Kernel->mc()C": 65,
+    "com/example/Kernel->ms()S": -2,
+    "com/example/Kernel->mi()I": -3,
+    "com/example/Kernel->mj()J": -4,
+    "com/example/Kernel->mf()F": 1.25,
+    "com/example/Kernel->md()D": -2.5,
+    "com/example/Kernel->fz:Z": true,
+    "com/example/Kernel->fb:B": -1,
+    "com/example/Kernel->fc:C": 65,
+    "com/example/Kernel->fs:S": -2,
+    "com/example/Kernel->fi:I": -3,
+    "com/example/Kernel->fj:J": -4,
+    "com/example/Kernel->ff:F": 1.25,
+    "com/example/Kernel->fd:D": -2.5,
+    "com/example/Kernel->fo:[D": [
+      1.5,
+      -2
+    ],
+    "com/example/Pessoa->nv()I": -9
+  },
+  "arquivos": {
+    "/data/a.txt": "0123456789"
+  }
+}

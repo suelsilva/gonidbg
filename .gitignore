@@ -1,4 +1,5 @@
 # build outputs
+/sotrace
 /bin/
 /dist/
 *.exe
@@ -35,6 +36,9 @@ config.json
 *.txt
 *.bin
 *.log
+
+# Reports of sotrace, which may have identifiers and tokens in them.
+/saida/
 # ...except the research sources behind internal/arm64/PERF.md, which are kept
 # as .txt only so the Go tool does not build them.
 !/internal/arm64/testdata/*.txt

@@ -439,6 +439,7 @@ gonidbg/
 │   └── vfs/               Android 虚拟文件系统（动态 /proc/self/maps、sysroot 映射、内存文件注入与回退解析）
 ├── cmd/
 │   ├── gonidbg/           多功能 CLI：函数调用、JNI 探测 (-info)、反汇编 (-disasm)、追踪 (-trace)、调试 (-debug)、压测 (-bench)
+│   ├── sotrace/           报告 `.so` 的全部请求：JNI、系统属性、文件、内核、libc、传感器（[葡萄牙语文档](cmd/sotrace/README.md)）
 │   ├── elfscan/           ELF 静态导入面分类、弱符号、导出表与加固特征扫描工具
 │   ├── loadplan/          ELF 段映射计划与重定位直方图诊断工具
 │   ├── bsmoke/            CPU 后端中断、内存映射与上下文切换自检工具

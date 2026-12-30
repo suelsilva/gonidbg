@@ -445,6 +445,7 @@ gonidbg/
 │   └── vfs/               Android virtual filesystem (live /proc/self/maps, sysroot mapping, AddFile & FileResolver)
 ├── cmd/
 │   ├── gonidbg/           All-in-one CLI: runner, JNI inspector (-info), disasm, tracer, debugger & benchmarker
+│   ├── sotrace/           Reports all that a `.so` asks for: JNI, properties, files, kernel, libc, sensors ([in Portuguese](cmd/sotrace/README.md))
 │   ├── elfscan/           Static ELF import classifier, weak-sym & stripped-section-header analyzer
 │   ├── loadplan/          ELF segment load plan & relocation histogram printer
 │   ├── bsmoke/            CPU backend interrupt, mmap & context self-test

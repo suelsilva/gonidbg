@@ -1,0 +1,7 @@
+{
+  "java": {
+    "com/example/Last_Call->nums()[I": [7, 8],
+    "com/example/Last_Call->names()[Ljava/lang/String;": ["um", "três, 3"],
+    "com/example/Last_Call->info()Lcom/example/Info;": "obj:com/example/Info{v=int:40}"
+  }
+}

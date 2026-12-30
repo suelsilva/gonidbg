@@ -1,9 +1,11 @@
 package emulator
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"slices"
@@ -75,8 +77,13 @@ var usualDevice = sync.OnceValues(func() (*Device, error) { return KnownDevice(d
 
 func parseDevice(b []byte) (*Device, error) {
 	d := &Device{}
-	if err := json.Unmarshal(b, d); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields() // a misspelt name would be a part that silently is not there
+	if err := dec.Decode(d); err != nil {
 		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("there is something after the end of the device")
 	}
 	return d, d.check()
 }

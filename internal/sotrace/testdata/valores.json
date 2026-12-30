@@ -1,0 +1,8 @@
+{
+  "java": {
+    "com/example/Values->mistura(JDZLjava/lang/String;[B)J|texto -> com seta": 987654321012
+  },
+  "arquivos": {
+    "/data/teste.txt": "conteudo do arquivo"
+  }
+}

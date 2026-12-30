@@ -1,0 +1,14 @@
+{
+  "java": {
+    "com/example/App->getDeviceId()Ljava/lang/String;": "aparelho-de-teste",
+    "android/provider/Settings$Secure->getString(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;|android_id": "0123456789abcdef",
+    "android/os/Build->MODEL:Ljava/lang/String;": "PREENCHER"
+  },
+  "propriedades": {
+    "ro.product.model": "Modelo Teste",
+    "ro.teste.find": "achada"
+  },
+  "arquivos": {
+    "/system/xbin/teste-direto": "conteúdo"
+  }
+}
