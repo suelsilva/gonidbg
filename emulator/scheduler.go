@@ -486,6 +486,12 @@ const (
 	schedAborted                      // the guest exited or the call was interrupted (err says which)
 )
 
+// pausedThread is one that cannot leave the CPU and has others run on top of it.
+type pausedThread struct {
+	tid int
+	ctx *savedCPU
+}
+
 // runFibers runs guest threads on behalf of the one that is executing, whose
 // CPU state it saves and restores.
 func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) {
@@ -501,6 +507,8 @@ func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) 
 		e.mainAway = self
 		defer func() { e.mainAway = nil }()
 	}
+	held := &pausedThread{e.kctx.ThreadID(), &savedCPU{self, 2}} // one of them is for here
+	e.paused = append(e.paused, held)
 	ready := o.ready
 	if ready != nil && len(e.processes) > 0 {
 		ready = func() bool { back(); return o.ready() }
@@ -508,7 +516,11 @@ func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) 
 	defer func() {
 		e.callDepth--
 		back()
-		_ = e.be.RestoreContext(self)
+		e.paused = e.paused[:len(e.paused)-1]
+		_ = e.be.RestoreContext(held.ctx.CPUContext)
+		if held.ctx.CPUContext != self { // a debugger changed it
+			held.ctx.release()
+		}
 		_ = self.Free()
 	}()
 

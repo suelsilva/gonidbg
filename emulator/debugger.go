@@ -29,6 +29,7 @@ type Debugger struct {
 	steps   int             // remaining single-step instructions
 	remove  func()
 	sc      *bufio.Scanner
+	quiet   bool // without saying where it is, or a prompt
 
 	In  io.Reader // command input  (default os.Stdin)
 	Out io.Writer // command output (default os.Stdout)
@@ -98,14 +99,17 @@ func (d *Debugger) repl(pc uint64) {
 	if d.sc == nil {
 		d.sc = bufio.NewScanner(d.In)
 	}
-	if in, ok := d.e.nextInsn(pc); ok {
+	if d.quiet {
+	} else if in, ok := d.e.nextInsn(pc); ok {
 		fmt.Fprintf(d.Out, "\n* break @ 0x%x  %s  |  %s  %s\n", pc, in.Symbol, in.opcode(), in.Text)
 	} else {
 		fmt.Fprintf(d.Out, "\n* break @ 0x%x  %s\n", pc, d.e.NearestSym(pc))
 	}
 
 	for {
-		fmt.Fprint(d.Out, "(gonidbg) ")
+		if !d.quiet {
+			fmt.Fprint(d.Out, "(gonidbg) ")
+		}
 		if !d.sc.Scan() { // EOF -> clear step state and resume
 			d.steps = 0
 			return

@@ -80,6 +80,7 @@ func run() int {
 	disasmN := flag.Int("disasm", 0, "disassemble N instructions at target entry point before running")
 	noCall := flag.Bool("no-call", false, "skip invoking target function (use with -disasm)")
 	debugMode := flag.Bool("debug", false, "attach interactive console debugger and break at target entry")
+	gdbAddr := flag.String("gdb", "", "wait at this address, as 127.0.0.1:1234, for gdb, lldb or IDA, and break at target entry")
 	tracePath := flag.String("trace", "", "write full instruction trace to FILE ('-' for stdout)")
 	traceDis := flag.Bool("trace-disasm", false, "include mnemonics in -trace output")
 	traceMax := flag.Uint64("trace-max", 0, "cap number of traced instructions (0 = unlimited)")
@@ -243,6 +244,20 @@ func run() int {
 		}
 		defer dbg.Detach()
 		dbg.Break(targetAddr)
+	}
+
+	if *gdbAddr != "" {
+		srv, gerr := e.ServeGDB(*gdbAddr)
+		if gerr != nil {
+			fmt.Fprintln(os.Stderr, "gdb:", gerr)
+			return 1
+		}
+		defer srv.Close()
+		fmt.Printf("waiting for a debugger: target remote %s (gdb), gdb-remote %[1]s (lldb)\n", srv.Addr())
+		if gerr := srv.Wait(); gerr != nil {
+			fmt.Fprintln(os.Stderr, "gdb:", gerr)
+			return 1
+		}
 	}
 
 	ret, err := e.CallFunc(targetAddr, callArgs...)

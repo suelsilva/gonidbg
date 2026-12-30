@@ -298,8 +298,10 @@ type Emulator struct {
 	sigFrames map[uint64]*signalFrame // by frame address
 	sigReturn uint64                  // stub a handler returns to
 	fault     *faultInfo              // set by the engine's hooks for run
-	fatal     int                     // the signal of a fault that no handler took
-	resume    bool                    // the engine was stopped only to deliver signals
+	// debugFault, if not nil, is told of a fault first. true: the guest is not to know.
+	debugFault func(*faultInfo) bool
+	fatal      int  // the signal of a fault that no handler took
+	resume     bool // the engine was stopped only to deliver signals
 
 	threadList  uint64            // libc's g_thread_list, 0 if unknown
 	tlsDesc     uint64            // resolver of TLS descriptors, 0 until needed
@@ -375,6 +377,7 @@ type Emulator struct {
 	proc        *process           // the one in place (process.go)
 	held        map[int]*savedCPU  // registers of the threads that wait for a tracer where they are
 	mainAway    emu.CPUContext     // those of the main thread while nobody has called it
+	paused      []*pausedThread    // those of the threads that others run on top of
 	rewound     map[int]*callPoint // by tid, the call that a stop for a tracer interrupted
 	traceMe     bool               // PTRACE_TRACEME of the first process
 	debug       map[int]*debugRegs // hardware breakpoints, by tid

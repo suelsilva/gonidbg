@@ -137,6 +137,12 @@ func (e *Emulator) run(pc uint64, start func(pc uint64) (expired bool, err error
 		t = e.kctx.Traced() // which may be new
 		fault, resume := e.fault, e.resume
 		e.fault, e.resume = nil, false
+		if fault != nil && e.debugFault != nil && e.debugFault(fault) {
+			if pc, err = e.be.RegRead(emu.RegPC); err != nil {
+				return false, err
+			}
+			continue
+		}
 		switch {
 		case e.kctx.Exited, e.slice.yield != yieldNone && !resume && !stepping, e.interrupted() != nil, e.slice.yield == yieldTrace:
 			return expired, err
