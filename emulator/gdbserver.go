@@ -35,9 +35,10 @@ type GDBServer struct {
 	mu   sync.Mutex
 	conn net.Conn
 
-	packets   chan string // from the debugger, while the guest is stopped
-	interrupt atomic.Bool // the debugger wants it to stop
-	gone      atomic.Bool // nobody is there
+	packets   chan string   // from the debugger, while the guest is stopped
+	left      chan struct{} // closed when nobody takes them any more
+	interrupt atomic.Bool   // the debugger wants it to stop
+	gone      atomic.Bool   // nobody is there
 
 	remove  func()
 	noAck   bool
@@ -108,14 +109,16 @@ func (s *GDBServer) Wait() error {
 	s.packets = make(chan string)
 	s.gone.Store(false)
 	s.interrupt.Store(true)
-	go s.receive(conn, s.packets)
+	s.left = make(chan struct{})
+	go s.receive(conn, s.packets, s.left)
 	return nil
 }
 
 // Break stops at an address, as if the debugger had asked for it.
 func (s *GDBServer) Break(addr uint64) { s.breaks[s.e.abi.plain(addr)]++ }
 
-// Close tells the debugger that the program ended, and stops listening.
+// Close tells the debugger that the program ended, and stops listening. As with the rest of
+// the emulator, it is for the goroutine that runs the guest.
 func (s *GDBServer) Close() error {
 	if !s.gone.Load() {
 		s.send("W00")
@@ -142,6 +145,7 @@ func (s *GDBServer) leave() {
 	if s.conn != nil {
 		s.conn.Close()
 		s.conn = nil
+		close(s.left)
 	}
 	s.mu.Unlock()
 }
@@ -150,7 +154,7 @@ func (s *GDBServer) leave() {
 
 // receive reads what the debugger sends: packets for whoever runs the guest, and its
 // request to stop, which comes at any time.
-func (s *GDBServer) receive(conn net.Conn, packets chan<- string) {
+func (s *GDBServer) receive(conn net.Conn, packets chan<- string, left <-chan struct{}) {
 	defer close(packets)
 	r := bufio.NewReader(conn)
 	for {
@@ -181,7 +185,11 @@ func (s *GDBServer) receive(conn net.Conn, packets chan<- string) {
 				s.write("-")
 				continue
 			}
-			packets <- unescapeGDB(body)
+			select {
+			case packets <- unescapeGDB(body):
+			case <-left:
+				return
+			}
 		}
 	}
 }
@@ -656,10 +664,10 @@ func (s *GDBServer) answerV(body string, signo int) (reply string, resume bool) 
 		self := s.e.kctx.ThreadID()
 		done := false
 		for _, action := range strings.Split(body[6:], ";") {
-			if action == "" {
+			what, who, named := strings.Cut(action, ":")
+			if what == "" {
 				continue
 			}
-			what, who, named := strings.Cut(action, ":")
 			tid := self
 			if named {
 				if v, err := strconv.ParseInt(who, 16, 32); err == nil && v > 0 {

@@ -24,11 +24,13 @@ func (e *Emulator) ModuleBytes(m *Module) ([]byte, error) {
 	if m == nil || m.Img == nil {
 		return nil, errors.New("no module")
 	}
-	img := m.Img
-	if raw, err := e.moduleFile(m); err == nil {
-		if img, err = loader.ParseBytes(m.path, raw); err != nil {
-			return nil, err
-		}
+	raw, err := e.moduleFile(m)
+	if err != nil {
+		return nil, err
+	}
+	img, err := loader.ParseBytes(m.Name, raw)
+	if err != nil {
+		return nil, err
 	}
 	return img.Rebuild(func(s loader.Segment, into []byte) error {
 		// A page may have been left without permissions: its bytes stay those of the file.
@@ -46,6 +48,9 @@ func (e *Emulator) ModuleBytes(m *Module) ([]byte, error) {
 
 // moduleFile reads the file that a library came from.
 func (e *Emulator) moduleFile(m *Module) ([]byte, error) {
+	if m.file != nil {
+		return m.file, nil
+	}
 	if entry, inAPK := strings.CutPrefix(m.path, apkPath); inAPK {
 		return e.vm.ReadAPK(entry)
 	}

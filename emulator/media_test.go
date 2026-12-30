@@ -114,6 +114,18 @@ func TestTouches(t *testing.T) {
 		vm := e.VM()
 		m := vm.Box(dvm.NewMotionEvent(vm, motion))
 		k := vm.Box(dvm.NewKeyEvent(vm, &dvm.KeyEvent{Action: 1, Key: 66, Repeat: 2, Meta: 1}))
+		if got := mediaText(t, e, "touch", e.JNIEnv(), uint64(k), uint64(k)); got != "none" {
+			t.Errorf("%s: a key as a touch: %s", lib, got)
+		}
+		most := *motion
+		most.Pointers, most.History = make([]dvm.Pointer, 16), nil
+		if got := mediaText(t, e, "touch", e.JNIEnv(), uint64(vm.Box(dvm.NewMotionEvent(vm, &most))), uint64(k)); strings.Count(got, "[") != 16 {
+			t.Errorf("%s: sixteen fingers: %s", lib, got)
+		}
+		most.Pointers = make([]dvm.Pointer, 17)
+		if got := mediaText(t, e, "touch", e.JNIEnv(), uint64(vm.Box(dvm.NewMotionEvent(vm, &most))), uint64(k)); got != "none" {
+			t.Errorf("%s: more fingers than there is room for: %s", lib, got)
+		}
 		if got := mediaText(t, e, "touch", e.JNIEnv(), uint64(m), uint64(k)); got != want {
 			t.Errorf("%s\n got %s\nwant %s", lib, got, want)
 		}

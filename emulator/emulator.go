@@ -198,6 +198,7 @@ type Module struct {
 	Base   uint64
 	Img    *loader.Image
 	path   string
+	file   []byte // of a library that LoadModuleBytes got, which has no path
 	sysLib bool
 	bionic bool // of the runtime's APEX, where the version has one
 	global bool // opened with RTLD_GLOBAL

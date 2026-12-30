@@ -564,7 +564,7 @@ func (s *MCPServer) stdString(at uint64, _ mcpArgs) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text := b[1 : 1+b[0]>>1]
+	var text []byte
 	if b[0]&1 != 0 { // a long one: capacity, size, pointer
 		n := e.abi.pointer(b[ptr:])
 		if n > mcpMaxRead {
@@ -573,7 +573,9 @@ func (s *MCPServer) stdString(at uint64, _ mcpArgs) (string, error) {
 		if text, err = e.be.MemRead(e.abi.pointer(b[2*ptr:]), n); err != nil {
 			return "", err
 		}
-	} else if uint64(b[0]>>1) > 3*ptr-2 {
+	} else if n := uint64(b[0] >> 1); n <= 3*ptr-2 {
+		text = b[1 : 1+n]
+	} else {
 		return "", errors.New("it is no std::string")
 	}
 	return fmt.Sprintf("%d bytes: %q", len(text), text), nil

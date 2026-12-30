@@ -76,7 +76,7 @@ func (e *Emulator) appSensors() []Sensor {
 // listSensors is int __gonidbg_sensors(ASensor* out, int max).
 func listSensors(e *Emulator, arg func(int) uint64) uint64 {
 	list := e.appSensors()
-	list = list[:min(len(list), int(arg(1)))]
+	list = list[:min(len(list), max(0, int(int32(arg(1)))))]
 	var b []byte
 	for i := range list {
 		s := &list[i]

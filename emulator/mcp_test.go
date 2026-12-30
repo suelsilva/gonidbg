@@ -195,6 +195,18 @@ func TestMCP(t *testing.T) {
 			c.refuse("not from", "free_memory", "address", where)
 			c.want([]string{","}, "twice", "with", "x")
 
+			pointer := func(vs ...uint64) string {
+				var b []byte
+				for _, v := range vs {
+					b = e.abi.appendPointer(b, v)
+				}
+				return fmt.Sprintf("0x%x", e.WriteScratch(b))
+			}
+			where2 := pointer(counter)
+			text := e.WriteCStringAlloc("hello, world")
+			long, none := pointer(0x21, 12, text), pointer(0x21, 1<<20, text)
+			short := pointer(4|'h'<<8|'i'<<16, 0, 0)
+
 			// Stopped inside a call.
 			c.want([]string{"leaf"}, "add_breakpoint_by_symbol", "module_name", lib, "symbol_name", "leaf")
 			c.want([]string{"leaf"}, "list_breakpoints")
@@ -211,6 +223,11 @@ func TestMCP(t *testing.T) {
 			c.refuse("stopped inside", "twice")
 			c.want([]string{"leaf+0x"}, "step_into")
 			c.want([]string{"middle+0x"}, "step_out")
+			c.want([]string{" = " + at, "counter"}, "read_pointer", "address", where2, "depth", 1)
+			c.want([]string{`12 bytes: "hello, world"`}, "read_std_string", "address", long)
+			c.want([]string{`2 bytes: "hi"`}, "read_std_string", "address", short)
+			c.refuse("no std::string", "read_std_string", "address", none)
+			c.want([]string{"tracing"}, "trace_read", "begin", at, "end", fmt.Sprintf("0x%x", counter+4))
 			c.want([]string{"breakpoint_hit"}, "next_block")
 			c.want([]string{"tracing"}, "trace_write", "begin", at, "end", fmt.Sprintf("0x%x", counter+4))
 			leaf, _ := e.Sym("leaf")
@@ -328,6 +345,21 @@ func TestDumpModule(t *testing.T) {
 		again := bootNDK(t, lib, func(c *Config) { c.SOPath = path })
 		if got, err := again.CallSymbol("middle", 5); err != nil || got != 43 {
 			t.Errorf("%s: %d, %v", lib, got, err)
+		}
+		// The same, of a library that has no file.
+		bytesOf, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m2, err := again.LoadModuleBytes(bytesOf, "from memory")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, err := again.ModuleBytes(m2); err != nil || !bytes.Equal(b, bytesOf) {
+			t.Errorf("%s: from memory: %d bytes, %v", lib, len(b), err)
+		}
+		if _, err := again.ModuleBytes(nil); err == nil {
+			t.Error("of no module")
 		}
 		if at, _ := again.Sym("counter"); func() uint32 { v, _ := again.ReadU32(at); return v }() != 105 {
 			t.Errorf("%s: its data are not there", lib)

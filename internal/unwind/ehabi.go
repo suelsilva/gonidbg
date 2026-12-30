@@ -20,7 +20,7 @@ func EHABI(read Reader, index, n uint64, s *State) error {
 	}
 	low, high := uint64(0), n
 	for low < high && c.err == nil {
-		if mid := (low + high) / 2; prel(index+8*mid) <= addr {
+		if mid := low + (high-low)/2; prel(index+8*mid) <= addr {
 			low = mid + 1
 		} else {
 			high = mid

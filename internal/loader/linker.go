@@ -59,6 +59,12 @@ type Linking struct {
 // sttGNUIfunc marks a symbol whose value is the address of such a resolver.
 const sttGNUIfunc = elf.SymType(10)
 
+// in says whether the file has all of the segment.
+func (s Segment) in(raw []byte) bool {
+	n := uint64(len(raw))
+	return s.Off <= n && s.FileSz <= n-s.Off
+}
+
 // Map puts the image's PT_LOAD segments into the backend at `base`, writable until
 // Relocate is done with them.
 func (img *Image) Map(be emu.Backend, base uint64) error {
@@ -80,7 +86,7 @@ func (img *Image) Map(be emu.Backend, base uint64) error {
 			return fmt.Errorf("map seg @0x%x: %w", va, err)
 		}
 		if s.FileSz > 0 {
-			if s.Off+s.FileSz > uint64(len(raw)) {
+			if !s.in(raw) {
 				return fmt.Errorf("segment @0x%x exceeds file size", s.Vaddr)
 			}
 			if err := be.MemWrite(base+s.Vaddr, raw[s.Off:s.Off+s.FileSz]); err != nil {
@@ -350,7 +356,7 @@ func (img *Image) Rebuild(read func(s Segment, into []byte) error) ([]byte, erro
 	}
 	out := slices.Clone(img.raw)
 	for _, s := range img.Segments {
-		if s.Off+s.FileSz > uint64(len(out)) {
+		if !s.in(out) {
 			return nil, fmt.Errorf("%s: a segment goes past its end", img.Path)
 		}
 		if err := read(s, out[s.Off:s.Off+s.FileSz]); err != nil {

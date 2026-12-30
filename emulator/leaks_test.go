@@ -2,6 +2,8 @@ package emulator
 
 import (
 	"fmt"
+	"maps"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -51,6 +53,38 @@ func TestTraceLeaks(t *testing.T) {
 		}
 		if e.leaks != nil {
 			t.Error("it goes on")
+		}
+	}
+}
+
+// Mappings and what is taken out of them, against a page at a time.
+func TestLeaksUnmap(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 1))
+	for range 300 {
+		tr, pages := &LeakTracker{}, map[uint64]int{}
+		for id := range 12 {
+			at, n := uint64(r.IntN(40)), uint64(1+r.IntN(9))
+			tr.unmap(at<<12, n<<12)
+			for p := range n {
+				delete(pages, at+p)
+			}
+			if r.IntN(3) != 0 {
+				tr.maps = append(tr.maps, Leak{Kind: fmt.Sprint(id), Addr: at << 12, Size: n << 12})
+				for p := range n {
+					pages[at+p] = id
+				}
+			}
+		}
+		got := map[uint64]int{}
+		for _, l := range tr.Leaks() {
+			for p := l.Addr >> 12; p < (l.Addr+l.Size)>>12; p++ {
+				var id int
+				_, _ = fmt.Sscan(l.Kind, &id)
+				got[p] = id
+			}
+		}
+		if !maps.Equal(got, pages) {
+			t.Fatalf("%v, want %v", got, pages)
 		}
 	}
 }

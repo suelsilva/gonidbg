@@ -158,7 +158,8 @@ func (s *MCPServer) Run(ctx context.Context) error {
 	return s.loop(ctx)
 }
 
-// Close stops serving. A guest that is stopped goes on.
+// Close stops serving. A guest that is stopped goes on. It is for the goroutine that runs
+// the guest; to end Run from another one, end its context.
 func (s *MCPServer) Close() error {
 	select {
 	case <-s.closing:

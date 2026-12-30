@@ -51,14 +51,25 @@ type cursor struct {
 	err  error
 }
 
+// Tables are the library's: nothing in them is to be trusted. These are more than any that a
+// compiler writes.
+const (
+	maxBytes  = 1 << 12 // of an expression
+	maxSteps  = 1 << 16 // instructions of an entry
+	maxStates = 64      // that an entry remembers
+)
+
 func (c *cursor) take(n uint64) []byte {
+	if c.err == nil && n > maxBytes {
+		c.fail("%d bytes at once", n)
+	}
 	if c.err != nil {
-		return make([]byte, n)
+		return make([]byte, 8) // enough for any number
 	}
 	b, err := c.read(c.at, n)
 	if err != nil {
 		c.err = err
-		return make([]byte, n)
+		return make([]byte, 8)
 	}
 	c.at += n
 	return b
@@ -70,7 +81,7 @@ func (c *cursor) u32() uint64 { return uint64(binary.LittleEndian.Uint32(c.take(
 func (c *cursor) u64() uint64 { return binary.LittleEndian.Uint64(c.take(8)) }
 
 func (c *cursor) uleb() (v uint64) {
-	for shift := uint(0); c.err == nil; shift += 7 {
+	for shift := uint(0); c.err == nil && shift < 70; shift += 7 {
 		b := c.u8()
 		v |= b & 0x7f << shift
 		if b < 0x80 {
@@ -83,7 +94,7 @@ func (c *cursor) uleb() (v uint64) {
 func (c *cursor) sleb() int64 {
 	var v int64
 	shift := uint(0)
-	for c.err == nil {
+	for c.err == nil && shift < 70 {
 		b := c.u8()
 		v |= int64(b&0x7f) << shift
 		if shift += 7; b < 0x80 {
@@ -187,7 +198,7 @@ func find(read Reader, hdr, addr uint64) (*entry, error) {
 	}
 	low, high := uint64(0), n // the last that starts at addr or before
 	for low < high && c.err == nil {
-		mid := (low + high) / 2
+		mid := low + (high-low)/2
 		if start, _ := at(mid); start <= addr {
 			low = mid + 1
 		} else {
@@ -230,7 +241,7 @@ func parse(read Reader, fde uint64) (*entry, error) {
 	}
 	version := cie.u8()
 	var augmentation []byte
-	for b := cie.u8(); b != 0 && cie.err == nil; b = cie.u8() {
+	for b := cie.u8(); b != 0 && cie.err == nil && len(augmentation) < 32; b = cie.u8() {
 		augmentation = append(augmentation, byte(b))
 	}
 	e.codeAlign, e.dataAlign = cie.uleb(), cie.sleb()
@@ -318,7 +329,10 @@ func (e *entry) run(c cursor, end uint64, r *row, initial *row, addr uint64) err
 		loc += n * e.codeAlign
 		return loc > addr
 	}
-	for c.at < end && c.err == nil {
+	for steps := 0; c.at < end && c.err == nil; steps++ {
+		if steps > maxSteps {
+			return errors.New("an entry without an end")
+		}
 		op := c.u8()
 		low := op & 0x3f
 		switch op >> 6 {
@@ -367,6 +381,9 @@ func (e *entry) run(c cursor, end uint64, r *row, initial *row, addr uint64) err
 			reg := c.uleb()
 			set(reg, rule{kind: ruleRegister, n: int64(c.uleb())})
 		case 10: // remember_state
+			if len(stack) == maxStates {
+				return errors.New("an entry that remembers too much")
+			}
 			stack = append(stack, *r)
 		case 11:
 			if len(stack) == 0 {

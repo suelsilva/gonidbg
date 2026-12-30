@@ -134,7 +134,16 @@ func Parse(path string) (*Image, error) {
 }
 
 // ParseBytes parses an ELF shared object from an in-memory byte slice.
-func ParseBytes(path string, raw []byte) (*Image, error) {
+func ParseBytes(path string, raw []byte) (img *Image, err error) {
+	defer func() { // debug/elf says of itself that it is not for files that somebody made to break it
+		if x := recover(); x != nil {
+			img, err = nil, fmt.Errorf("%s is damaged: %v", path, x)
+		}
+	}()
+	return parseBytes(path, raw)
+}
+
+func parseBytes(path string, raw []byte) (*Image, error) {
 	f, err := elf.NewFile(bytes.NewReader(raw))
 	if err != nil {
 		return nil, err

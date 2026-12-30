@@ -36,7 +36,7 @@ func (e *Emulator) loadBytes(raw []byte, name string, sysLib bool) (*Module, err
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", name, err)
 	}
-	return e.load(&Module{Name: name, Img: img, sysLib: sysLib}, !e.cfg.DisableAutoNeeded)
+	return e.load(&Module{Name: name, Img: img, file: raw, sysLib: sysLib}, !e.cfg.DisableAutoNeeded)
 }
 
 // loadModuleInternal loads a library of the host or of the APK. The dependencies of
@@ -97,7 +97,7 @@ func (e *Emulator) load(root *Module, withDeps bool) (*Module, error) {
 	skip := map[string]bool{}
 	for {
 		g := &linkGroup{skip: skip}
-		*root = Module{Name: root.Name, Img: root.Img, path: root.path, sysLib: root.sysLib}
+		*root = Module{Name: root.Name, Img: root.Img, path: root.path, file: root.file, sysLib: root.sysLib}
 		if err := e.place(g, root, withDeps); err != nil {
 			return nil, err
 		}
