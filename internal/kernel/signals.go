@@ -135,11 +135,18 @@ func (a SigAction) Handled() bool { return a.Handler != sigDFL && a.Handler != s
 
 // raise queues a signal for tid (0: the process).
 func (c *Context) raise(tid int, info SigInfo) {
+	if info.Signo == SIGKILL {
+		for _, t := range c.tracees {
+			if t.Of == c.Pid {
+				t.Stopped = false
+			}
+		}
+	}
 	if c.stopped != 0 && (info.Signo == SIGCONT || info.Signo == SIGKILL) {
 		c.Stop(0)
 	}
 	blocked := tid != 0 && c.sig.masks[tid]&sigBit(info.Signo) != 0
-	if !blocked && c.sig.actions[info.Signo].ignored(info.Signo) {
+	if !blocked && c.drops(tid, info.Signo) {
 		return
 	}
 	if info.Signo < firstRealTime {
@@ -153,11 +160,19 @@ func (c *Context) raise(tid int, info SigInfo) {
 	c.sig.pending = append(c.sig.pending, pendingSignal{tid, info})
 }
 
+// drops reports whether a signal does nothing, and nobody is to hear of it.
+func (c *Context) drops(tid, signo int) bool {
+	if tid == 0 {
+		tid = c.Pid
+	}
+	return c.sig.actions[signo].ignored(signo) && (len(c.tracees) == 0 || c.TraceeOf(tid) == nil)
+}
+
 func (c *Context) nextSignal() int { return c.pendingIn(^c.SigMask()) }
 
 // SignalReadyFor is SignalReady for another thread.
 func (c *Context) SignalReadyFor(tid int) bool {
-	if len(c.sig.pending) == 0 && len(c.timers) == 0 {
+	if len(c.sig.pending) == 0 && len(c.timers) == 0 && len(c.tracees) == 0 {
 		return false
 	}
 	defer func(running int) { c.Tid = running }(c.Tid)
@@ -167,13 +182,16 @@ func (c *Context) SignalReadyFor(tid int) bool {
 
 // SignalReady reports whether TakeSignal has something for the running thread.
 func (c *Context) SignalReady() bool {
+	if t := c.Traced(); t != nil && (t.Inject.Signo != 0 || t.Interrupt) {
+		return true
+	}
 	c.fireTimers()
 	for len(c.sig.pending) > 0 {
 		i := c.nextSignal()
 		if i < 0 {
 			return false
 		}
-		if signo := c.sig.pending[i].info.Signo; !c.sig.actions[signo].ignored(signo) {
+		if signo := c.sig.pending[i].info.Signo; !c.drops(c.tid(), signo) {
 			return true
 		}
 		c.takePending(i) // it was blocked when it came, and does nothing
@@ -189,11 +207,20 @@ func (c *Context) TakeSignal() (SigInfo, SigAction, bool) {
 			return SigInfo{}, SigAction{}, false
 		}
 		info := c.takePending(i)
-		if act := c.sig.actions[info.Signo]; !act.ignored(info.Signo) {
-			return info, act, true
+		if !c.drops(c.tid(), info.Signo) {
+			return info, c.sig.actions[info.Signo], true
 		}
 	}
 }
+
+// Action is what a signal does, and whether that is nothing.
+func (c *Context) Action(signo int) (act SigAction, ignored bool) {
+	act = c.sig.actions[signo]
+	return act, act.ignored(signo)
+}
+
+// Raise sends a signal to a thread of the process that runs.
+func (c *Context) Raise(tid int, info SigInfo) { c.raise(tid, info) }
 
 // FaultAction returns the handler for a signal the CPU raised. A blocked or
 // ignored one kills the process on Linux, so it has none.
@@ -377,6 +404,24 @@ func (c *Context) takePending(i int) SigInfo {
 	info := c.sig.pending[i].info
 	c.sig.pending = append(c.sig.pending[:i:i], c.sig.pending[i+1:]...)
 	return info
+}
+
+// ReadSigInfo is what Bytes wrote.
+func ReadSigInfo(b []byte, word uint64) (s SigInfo) {
+	le := binary.LittleEndian
+	s.Signo, s.Code = int(int32(le.Uint32(b))), int32(le.Uint32(b[8:]))
+	fault := s.Code > 0 && (s.Signo == SIGILL || s.Signo == SIGTRAP || s.Signo == SIGBUS || s.Signo == SIGSEGV)
+	switch {
+	case word == 4 && fault:
+		s.Addr = uint64(le.Uint32(b[12:]))
+	case word == 4:
+		s.Pid, s.Value = int(int32(le.Uint32(b[12:]))), uint64(le.Uint32(b[20:]))
+	case fault:
+		s.Addr = le.Uint64(b[16:])
+	default:
+		s.Pid, s.Value = int(int32(le.Uint32(b[16:]))), le.Uint64(b[24:])
+	}
+	return s
 }
 
 // Bytes is the siginfo_t, for longs of the given size.

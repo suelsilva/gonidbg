@@ -36,7 +36,10 @@ func (c *Context) StartThread(tid int) {
 }
 
 // EndThread forgets a thread.
-func (c *Context) EndThread(tid int) {
+func (c *Context) EndThread(tid, code int) {
+	if tid != c.Pid {
+		c.endTracee(tid, code&0xff<<8)
+	}
 	delete(c.sig.masks, tid)
 	delete(c.sig.stacks, tid)
 	delete(c.sig.suspended, tid)

@@ -1,0 +1,25 @@
+me: stop 19 0 -1 before 0 tracer 1 state t go 0 stop 28 after 7 0 exit 3 gone -3
+attach: none -3 self -1 ok 0 twice -1 stop 19 info 0 19 still 1 again 0 sees 1234 bad -5 signal -5 options -22 request -5 mask 0 0
+changes: 0 77 here 1234 detach 0 exit 77 then -3
+closed: -1 memory -1 maps 0
+signals: stop 19 stop 10 stop 10 stop 10 stop 17 exit 11; fault stop 11 at 8 code 1 again stop 11 signal 11; killed 0 signal 9
+calls: stop 19 parent 1 wrote 3 sees 4242 got 3 abc pairs 0 last 1 exit 9
+steps: stop 19 code 2 moved 1 function 20 exit 20
+breakpoint: stop 5 there 1 0 exit 18 ours 2
+events: 0 event 1 child 1 stop 19 mine 1 event 6 1500 0 exit 21
+then: stop 17 event 2 stop 19 event 6 exit 22 done 1 1 event 6 1700 exit 23
+threads: 0 stop 19 one stops 1 the other goes on 1 registers 1 main -3 both 1 exit 11
+new one: event 3 stop 19 waits 1 exit 0 exit 12
+waits: read stop 19 exit 1 sleep stop 19 exit 0 handler stop 19 exit 104
+seize: 0 quiet 0 runs -3 interrupt 0 event 128 stopped 1 info 0 8005 stop 12 exit 14 asleep event 128 signal 9
+guard: 0 stop 19 sees 1234 tracer 1 handled 1 told 1 late exit 1 signal 9 tracer 0
+tracer ends: 1 exit 15 with it 1 signal 9
+both: early 0 exit 16 tracer 16
+details: stranger exit 3 interrupt -5 size 0 1 odd -22 mask 0 kill stays 0 stop 10 value 5 0 exit 17
+stopped: 0 stop 19 exit 3 restarts exit 11
+by calls: 2 2 2 odd 0 marks 0 gets 1 0 -110 1 exit 42 after 0
+by steps: 0 0 0 odd 0 marks 0 gets 1 0 -110 1 exit 42 after 1
+jump: 0 exit 101 100
+told: 4 19 stop 19 signals 1 code 4 status 19 signal 9 signals 2 code 2 status 9 no stops: 4 19 stop 19 signals 0 signal 9 signals 1 code 2 status 9
+others: 0 0 group 1 event 128 own -10 signal 9 parent hears 0 then 1 signal 9 exit 0
+parent: 1 exit 0 seen 1 tracer 0

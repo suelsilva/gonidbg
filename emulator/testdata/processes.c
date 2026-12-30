@@ -976,6 +976,7 @@ static void times(void) {
 
 const char* processes(const char* dir) {
     at = 0, number = 1, stop = 0;
+    prctl(PR_SET_DUMPABLE, 1);  // an application is not, and nobody could look into its children
     sigset_t none;  // applications have some signals blocked
     sigemptyset(&none), sigprocmask(SIG_SETMASK, &none, NULL);
     basics(dir);

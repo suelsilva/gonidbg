@@ -86,6 +86,28 @@ func (b interpMemory) HookMemWrite(start, end uint64, fn func(Backend, uint64, i
 	return funcHook(rm), nil
 }
 
+// WatchMem implements MemWatcher.
+func (b interpMemory) WatchMem(begin, end uint64, reads, writes bool, fn func(addr uint64) bool) HookHandle {
+	const widest = 16 // of an access that begins before
+	hook := func(addr uint64, size int, _ int64) {
+		if addr <= end && addr+uint64(size) > begin && fn(max(addr, begin)) {
+			panic(&arm64.Fault{Kind: arm64.MemWatch, Addr: addr, Size: size})
+		}
+	}
+	var handles []func()
+	if reads {
+		handles = append(handles, b.mem.AddReadHook(begin-min(begin, widest-1), end, hook))
+	}
+	if writes {
+		handles = append(handles, b.mem.AddWriteHook(begin-min(begin, widest-1), end, hook))
+	}
+	return funcHook(func() {
+		for _, remove := range handles {
+			remove()
+		}
+	})
+}
+
 // Space and the others implement AddressSpaces.
 func (b interpMemory) Space() *Space                                  { return b.mem.Space() }
 func (b interpMemory) SwitchSpace(to *Space)                          { b.mem.Switch(to) }

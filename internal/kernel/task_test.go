@@ -18,7 +18,7 @@ func TestEndThread(t *testing.T) {
 	if c.SigMask() != sigBit(10) || c.ThreadName() != "a name" || sysSchedGetscheduler(c, [6]uint64{}) != schedBatch || c.pendingIn(sigBit(10)) < 0 {
 		t.Error("the thread did not inherit")
 	}
-	c.EndThread(7)
+	c.EndThread(7, 0)
 	for what, n := range map[string]int{"masks": len(c.sig.masks), "names": len(c.names), "schedulers": len(c.sched), "pending signals": len(c.sig.pending)} {
 		if n != 1 {
 			t.Errorf("%d %s left, want the main thread's", n, what)

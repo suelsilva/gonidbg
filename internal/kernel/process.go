@@ -38,6 +38,9 @@ func processVM(write bool) Handler {
 			return r
 		}
 		other := cmp.Or(c.processOf(int(int32(a[0]))), &c.Process)
+		if !c.MayTrace(other) {
+			return -EPERM
+		}
 		from, to := remote, local
 		if write {
 			from, to = local, remote

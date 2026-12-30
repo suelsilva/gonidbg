@@ -81,6 +81,17 @@ const (
 // interrupt it. It returns as start does: on the sentinel, on a stop someone
 // asked for, or with the error of a fault that no handler takes.
 func (e *Emulator) run(pc uint64, start func(pc uint64) (expired bool, err error)) (expired bool, err error) {
+	if t := e.kctx.Traced(); t != nil {
+		if err := e.be.RegWrite(emu.RegPC, pc); err != nil {
+			return false, err
+		}
+		if e.resumed(t) {
+			return false, nil
+		}
+		if pc, err = e.be.RegRead(emu.RegPC); err != nil {
+			return false, err
+		}
+	}
 	if e.kctx.SignalReady() { // sent to this thread while it was not running
 		if err := e.be.RegWrite(emu.RegPC, pc); err != nil {
 			return false, err
@@ -88,27 +99,55 @@ func (e *Emulator) run(pc uint64, start func(pc uint64) (expired bool, err error
 		if !e.deliverPending() {
 			return false, nil
 		}
-		if pc, err = e.be.RegRead(emu.RegPC); err != nil || e.kctx.Stopped() {
+		if pc, err = e.be.RegRead(emu.RegPC); err != nil || e.halted() {
 			return false, err
 		}
 	}
 	for {
 		e.fault, e.resume = nil, false
-		expired, err = start(pc)
+		t := e.kctx.Traced()
+		stepping := t != nil && t.Mode == kernel.TraceStep
+		if len(e.rewound) > 0 {
+			delete(e.rewound, e.kctx.ThreadID())
+		}
+		if stepping {
+			t.Mode = kernel.TraceCont
+			expired, err = e.step(pc)
+		} else {
+			expired, err = start(pc)
+		}
 		if err != nil {
 			var undefined *arm64.UndefinedError
 			if errors.As(err, &undefined) {
 				at, _ := e.be.RegRead(emu.RegPC) // with the Thumb bit, if it has one
 				e.fault = &faultInfo{kernel.SIGILL, illOpc, undefined.PC, at}
 			}
-		} else if e.fault == nil && !e.resume { // nearly every run
+		} else if e.fault == nil && !e.resume && !stepping { // nearly every run
 			return expired, nil
 		}
+		t = e.kctx.Traced() // which may be new
 		fault, resume := e.fault, e.resume
 		e.fault, e.resume = nil, false
 		switch {
-		case e.kctx.Exited, e.slice.yield != yieldNone && !resume, e.interrupted() != nil:
+		case e.kctx.Exited, e.slice.yield != yieldNone && !resume && !stepping, e.interrupted() != nil, e.slice.yield == yieldTrace:
 			return expired, err
+		case fault != nil && t != nil: // the tracer is the first to know
+			if err := e.be.RegWrite(emu.RegPC, fault.pc); err != nil {
+				return expired, err
+			}
+			if e.traceStop(t, fault.signo, kernel.SigInfo{Signo: fault.signo, Code: fault.code, Addr: fault.addr}) {
+				return false, nil
+			}
+			if !e.deliverPending() {
+				return false, nil
+			}
+		case stepping:
+			if err != nil || e.afterStep(t) {
+				return false, err
+			}
+			if !e.deliverPending() {
+				return false, nil
+			}
 		case fault != nil:
 			act, ok := e.kctx.FaultAction(fault.signo)
 			if !ok {
@@ -127,10 +166,16 @@ func (e *Emulator) run(pc uint64, start func(pc uint64) (expired bool, err error
 		default:
 			return expired, err
 		}
-		if pc, err = e.be.RegRead(emu.RegPC); err != nil || e.kctx.Stopped() {
+		if pc, err = e.be.RegRead(emu.RegPC); err != nil || e.halted() {
 			return false, err
 		}
 	}
+}
+
+// halted reports whether the running thread, or its process, is stopped.
+func (e *Emulator) halted() bool {
+	t := e.kctx.Traced()
+	return e.kctx.Stopped() || t != nil && t.Stopped
 }
 
 // signalsDue stops the engine if the syscall just serviced left a signal to
@@ -146,9 +191,35 @@ func (e *Emulator) signalsDue(b emu.Backend) {
 // top. It reports false if a signal without a handler ended the process.
 func (e *Emulator) deliverPending() bool {
 	for {
-		info, act, ok := e.kctx.TakeSignal()
-		if !ok {
-			return true
+		t := e.kctx.Traced()
+		if t != nil && t.Interrupt {
+			e.rewind()
+			status := eventStatus(kernel.EventStop)
+			if e.traceStop(t, status, trapInfo(status)) {
+				return true
+			}
+			continue
+		}
+		var info kernel.SigInfo
+		var act kernel.SigAction
+		if t != nil && t.Inject.Signo != 0 { // the tracer has seen it
+			info, t.Inject = t.Inject, kernel.SigInfo{}
+			ignored := false
+			if act, ignored = e.kctx.Action(info.Signo); ignored {
+				continue
+			}
+		} else {
+			ok := false
+			if info, act, ok = e.kctx.TakeSignal(); !ok {
+				return true
+			}
+			if t != nil && info.Signo != kernel.SIGKILL {
+				e.rewind()
+				if e.traceStop(t, info.Signo, info) {
+					return true
+				}
+				continue
+			}
 		}
 		if !act.Handled() && e.current().child && slices.Contains([]int{kernel.SIGSTOP, kernel.SIGTSTP, kernel.SIGTTIN, kernel.SIGTTOU}, info.Signo) {
 			if r := e.restart; r != nil { // no handler comes in between: the call goes on
@@ -169,6 +240,9 @@ func (e *Emulator) deliverPending() bool {
 // pushSignal makes the current thread enter act's handler. It reports false,
 // with nothing changed, if there is no stack to do it on.
 func (e *Emulator) pushSignal(info kernel.SigInfo, act kernel.SigAction) bool {
+	if len(e.rewound) > 0 {
+		e.unwind()
+	}
 	e.restartCall(act.Flags&kernel.SA_RESTART != 0)
 	regs, err := e.be.ReadGPRegs()
 	if err != nil {

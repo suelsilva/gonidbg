@@ -74,6 +74,7 @@ const (
 	yieldJoin
 	yieldPoll
 	yieldVfork
+	yieldTrace // stopped for a tracer (ptrace.go)
 	yieldExit
 )
 
@@ -264,7 +265,15 @@ func (e *Emulator) canRun(f *fiber) bool {
 		return false
 	}
 	e.enter(f.proc)
-	return !e.kctx.Stopped() && (f.ready(e.schedNow) || e.signalled(f))
+	return !e.frozen(f) && (f.ready(e.schedNow) || e.signalled(f))
+}
+
+// frozen reports whether nothing but another process can make f go on.
+func (e *Emulator) frozen(f *fiber) bool {
+	if t := e.kctx.TraceeOf(f.tid); t != nil && t.Stopped {
+		return true
+	}
+	return e.kctx.ProcessWith(e.pidOf(f.proc)).Stopped()
 }
 
 // back is what puts in place again the process, and the thread, that are there now.
@@ -488,6 +497,10 @@ func (e *Emulator) runFibers(o schedOpts) (res schedResult, ran int, err error) 
 	// recognised as nested even when this was called from the top level.
 	e.callDepth++
 	back := e.back()
+	if e.callDepth == 1 && e.slice.fiber == nil { // nobody called the main thread
+		e.mainAway = self
+		defer func() { e.mainAway = nil }()
+	}
 	ready := o.ready
 	if ready != nil && len(e.processes) > 0 {
 		ready = func() bool { back(); return o.ready() }
@@ -593,7 +606,7 @@ func (e *Emulator) nextDeadline(o schedOpts) (at time.Duration, ok bool) {
 			continue
 		}
 		timers = true
-		if !f.hasDeadline() {
+		if !f.hasDeadline() || e.frozen(f) {
 			continue
 		}
 		if !ok || f.deadline < at {
@@ -623,6 +636,7 @@ func (e *Emulator) nextDeadline(o schedOpts) (at time.Duration, ok bool) {
 // good. The TLS block stays, because its address is the pthread_t, until the
 // thread is joined.
 func (e *Emulator) finishFiber(f *fiber) {
+	e.dropDebug(f.tid)
 	f.state = fsDone
 	f.ctx.release()
 	f.ctx = nil
@@ -641,7 +655,7 @@ func (e *Emulator) finishFiber(f *fiber) {
 			*stack = 0
 		}
 	}
-	e.kctx.EndThread(f.tid)
+	e.kctx.EndThread(f.tid, e.slice.code)
 	if f.detached {
 		e.forgetFiber(f)
 	}
@@ -722,10 +736,11 @@ func (e *Emulator) startSlice(pc uint64) (expired bool, err error) {
 // the thread, not the process; the returned error means the process is over.
 func (e *Emulator) runFiberSlice(f *fiber) error {
 	outer, outerTid := e.slice, e.kctx.Tid
-	outerSC, outerSched, outerNote := e.scCount, e.schedOps, e.stopNote
+	outerSC, outerSched, outerNote, outerRestart := e.scCount, e.schedOps, e.stopNote, e.restart
+	e.restart = nil
 	defer func() {
 		e.slice, e.kctx.Tid = outer, outerTid
-		e.scCount, e.schedOps, e.stopNote = outerSC, outerSched, outerNote
+		e.scCount, e.schedOps, e.stopNote, e.restart = outerSC, outerSched, outerNote, outerRestart
 	}()
 	e.enter(f.proc)
 	e.slice = sliceState{fiber: f, depth: e.callDepth}
@@ -1047,7 +1062,7 @@ func isSchedSyscall(num uint64) bool {
 	case kernel.SYS_clone, sysNRexit, sysNRfutex, sysNRnanosleep, sysNRclockNanosleep, sysNRschedYield:
 		return true
 	}
-	return isWaitSyscall(num)
+	return num == kernel.SYS_ptrace || isWaitSyscall(num)
 }
 
 func isWaitSyscall(num uint64) bool {
@@ -1081,6 +1096,11 @@ func (e *Emulator) handleSchedSyscall(b emu.Backend, num uint64, args [6]uint64)
 		if ret, ok := e.futex(b, args); ok {
 			_ = b.RegWrite(emu.RegX0, ret)
 		}
+	case kernel.SYS_ptrace:
+		if e.spaces() == nil {
+			return false
+		}
+		_ = b.RegWrite(emu.RegX0, e.ptrace(b, args[0], args[1], args[2], args[3]))
 	case kernel.SYS_clone:
 		e.clone(b, args[0], args[1], args[2], args[3], args[4])
 	case sysNRschedYield:

@@ -256,6 +256,20 @@ type FastCaller interface {
 	FastCall(addr, until uint64, args []uint64) (x0, pc uint64, err error)
 }
 
+// FloatState is implemented by a backend whose SIMD and floating-point registers can be
+// changed, with the status and control ones.
+type FloatState interface {
+	FloatStatus() (status, control uint32)
+	SetFloatState(vecs [32][2]uint64, status, control uint32)
+}
+
+// MemWatcher is implemented by a backend that can stop before an access to memory.
+type MemWatcher interface {
+	// WatchMem calls fn for the reads or the writes that touch [begin, end]. If fn returns
+	// true the instruction does nothing, and the run ends with an error.
+	WatchMem(begin, end uint64, reads, writes bool, fn func(addr uint64) bool) HookHandle
+}
+
 // SharedPage is a page that can be at several addresses.
 type SharedPage = arm64.SharedPage
 

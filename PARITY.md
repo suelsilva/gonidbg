@@ -13,7 +13,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | C++ exceptions | done | |
 | Newer libc functions | done | `libcompat.so`, loaded when a library imports from it, and compared with Android 14's libc |
 | JNI | done | Every function of `JNINativeInterface`; missing classes and members follow the DEX |
-| Java library without a handler | done | `java.lang`, collections in Java's order, digests, AES/DES, Base64, streams, `Context`, `PackageManager` |
+| Java library without a handler | part | A quarter of its methods, the usual ones: see [What is missing](#what-is-missing). `java.lang`, collections in Java's order, digests, AES/DES, Base64, streams, `Context`, `PackageManager` |
 | Unanswered Java calls | done | `StrictJNI` stops as unidbg does; `JNIUnanswered` lists them |
 | RSA, `Signature`, keys | done | PKCS #1, OAEP, no padding; signatures of RSA (PKCS #1, PSS) and ECDSA on NIST's curves; `KeyFactory`, `KeyPairGenerator`, `BigInteger`, `SecureRandom`, the key of a certificate |
 | Other `Cipher`s, DSA, `KeyAgreement`, keys in hardware | no | Left to the handler |
@@ -24,7 +24,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | System calls | done | All that Android 14's libc makes. An application is refused the privileged ones, and hard links |
 | Network sockets | done | Off unless `Config.Network` says otherwise: `socket` fails with `EACCES`, as for an app without permission. See [Network](#network). TCP, UDP and Unix sockets, compared with Linux line by line (`emulator/testdata/network.c`). Out of the guest, only IPv4 and only what it starts. Descriptors sent through a Unix socket (`SCM_RIGHTS`) are lost |
 | `fork`, `vfork`, `clone` | done | `interp` engine only. The child really runs, with its own memory, as in unidbg. See [Processes](#processes) |
-| `ptrace` | no | `EPERM`. unidbg lets a thread or a child be traced |
+| `ptrace` | done | `interp` engine only. Threads and processes: stops for signals, system calls, single steps and events, memory, registers, `PTRACE_SEIZE`, hardware breakpoints and watchpoints. Compared with Linux line by line (`emulator/testdata/tracing.c`), except what only an ARM processor has |
 | Other programs (`execve`, `system`, `popen`) | part | There are none. `Config.Exec` says what each one writes and how it ends; without it, it is as if they did not exist |
 | Threads, signals, timers | done | `pthread_t` is libc's structure, so its functions work on it. Compared with a real Android, `emulator/testdata/threads.cc` |
 | Properties | done | From the property area, as in unidbg, minus the serial number. `Config.Device` changes the whole device: properties, kernel, processor and memory |
@@ -64,7 +64,65 @@ memory with its locks, pipes, `/proc/<pid>` and `pidfd` are compared with Linux 
   `RunThreads`. A parent that never waits leaves it stopped.
 - The Java side is one for all of them.
 - A child that returns to where the first process was called from ends there, with 0.
-- `ptrace` between them is not there.
+- A process that is not dumpable, as those of an application are not unless it is
+  debuggable, keeps the others from tracing it and reading its memory, as on a device.
+  `prctl(PR_SET_DUMPABLE, 1)` opens it.
+- `PTRACE_TRACEME` of the first process works once, as if whoever started it traced it, but
+  nobody is there to stop it. That was not compared with a device.
+- What `libc` does in Go here, such as making a thread, makes fewer system calls than a
+  device's for who traces them.
+
+## What is missing
+
+Every class of unidbg at commit `ad4004cc` (2026-12-30) was compared with this fork, and
+what these documents and the code admit was collected. This is the whole list, in the order
+it will be done. An item leaves it when it is done and compared, and what is found missing
+later comes in here.
+
+### What a library may notice
+
+1. Done: `ptrace`.
+2. The Java library. unidbg hands these classes to the JVM that runs it, so it has all of
+   their methods. Here, of the 3971 that Android 14 has in them, 1039 are answered (26%).
+   Of `Math`, `StrictMath`, `Objects` and others, none. Also about 30 methods of Android's
+   own classes: preferences, the text and colours of the resources, an application's files.
+   The other `Cipher`s, DSA, `KeyAgreement` and PBE are part of this.
+3. Descriptors sent through a Unix socket (`SCM_RIGHTS`), and who sent them.
+4. Locks on files between processes (`fcntl`, `F_OFD_*`, `flock`). All are granted.
+5. Filters of system calls (`seccomp`), which a program may set up for itself.
+6. Smaller calls: the rest of `prctl`, limits that are kept once set, the 32-bit
+   `sigsuspend`, `chown32` and `lchown32`, `setsockopt` for groups of UDP.
+7. Reading a mapped file beyond its end gives zeros; a device sends `SIGBUS`.
+8. An atomic instruction on an address that is not aligned, and `BTI`, which is told of but
+   does not stop a jump to the wrong place.
+9. The linker's own list of libraries (`soinfo`, `r_debug`), for who looks at it in memory,
+   and the versions of symbols.
+10. `libmediandk`. `libandroid`'s windows, touches and frames, which unidbg does not have
+    either.
+11. IPv6 beyond the guest, and groups of UDP.
+12. The answers of `/dev/binder` that native code asks for by itself.
+13. In 32 bits: half precision of ARMv8.2.
+
+### Tools
+
+14. Servers for gdb, lldb and IDA.
+15. The unwinder by `.eh_frame` and `.ARM.exidx`.
+16. An MCP server for the debugger, KernelTrace files, and writing a library to a file after
+    it has decrypted itself.
+17. Frida's gadget, which takes 1 and 9.
+
+### Platforms
+
+18. Android 4.4 (API 19) and 16 (API 36).
+19. The Java code of an application run by Android's own runtime (`unidbg-art`), which takes
+    a system image that Google does not let others distribute.
+20. iOS.
+
+### Different on purpose
+
+- Without `Config.Epoch`, a wait that is skipped does not show in the guest's clock: it would
+  run ahead of the real one. With it, it does.
+- The value of a signed pointer: on a device it comes from keys that change with every start.
 
 ## What is compared with what
 
@@ -84,7 +142,7 @@ memory with its locks, pipes, `/proc/<pid>` and `pidfd` are compared with Linux 
   library (`dvm/testdata/java_android.txt`, `java_framework.txt`).
 - **Functions newer than Android 6:** with Android 14's own libc,
   `emulator/testdata/newer.txt`.
-- **Network and processes:** the same C program on Linux and here, in both ABIs and on
+- **Network, processes and `ptrace`:** the same C program on Linux and here, in both ABIs and on
   both versions of Android.
 - **The order symbols are searched in:** with the source of Android 6's linker,
   `emulator/testdata/order`.

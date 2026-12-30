@@ -50,6 +50,7 @@ const (
 	MemWriteProt     = 22
 	MemReadProt      = 23
 	MemFetchProt     = 24
+	MemWatch         = 25 // not an error: somebody waited for the access
 )
 
 var zeroPage [PageSize]byte
@@ -602,7 +603,7 @@ func (f *Fault) Error() string {
 	what := map[int]string{
 		MemReadUnmapped: "read from unmapped", MemWriteUnmapped: "write to unmapped",
 		MemFetchUnmapped: "fetch from unmapped", MemReadProt: "read from non-readable",
-		MemWriteProt: "write to non-writable", MemFetchProt: "fetch from non-executable",
+		MemWriteProt: "write to non-writable", MemFetchProt: "fetch from non-executable", MemWatch: "access to watched",
 	}[f.Kind]
 	return fmt.Sprintf("%s memory 0x%x (size %d) at pc=0x%x", what, f.Addr, f.Size, f.PC)
 }

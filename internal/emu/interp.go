@@ -182,3 +182,13 @@ func (b *interpBackend) SetProcessor(midr, frequency uint64) {
 		b.c.CNTFRQ = frequency
 	}
 }
+
+// FloatStatus and SetFloatState implement FloatState.
+func (b *interpBackend) FloatStatus() (status, control uint32) { return b.c.FPSR, b.c.FPCR }
+
+func (b *interpBackend) SetFloatState(vecs [32][2]uint64, status, control uint32) {
+	for i, v := range vecs {
+		b.c.V[i] = arm64.Vec{v[0], v[1]}
+	}
+	b.c.FPSR, b.c.FPCR = status, control
+}

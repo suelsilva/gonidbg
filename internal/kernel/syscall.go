@@ -144,6 +144,7 @@ const (
 	E2BIG   = 7
 	EROFS   = 30
 	EIO     = 5
+	ENOSPC  = 28
 	ENXIO   = 6
 	ENODATA = 61
 	ELOOP   = 40
@@ -266,6 +267,7 @@ type Context struct {
 
 	slot    *Process                    // where the process that runs is kept while others do
 	others  []*Process                  // all of them; what slot has is old
+	tracees map[int]*Tracee             // threads that ptrace traces, by tid
 	pipeSeq map[int]uint64              // writes to each pipe or socket queue
 	peeking bool                        // Poll is only looking
 	modes   map[uint64]uint32           // chmod, by inode
@@ -380,6 +382,7 @@ type State struct {
 	process    Process
 	others     []*Process
 	slot       int // the place of process in those, or -1
+	tracees    map[int]*Tracee
 	pipes      map[int][]byte
 	nextPipeID int
 	nextPort   int
@@ -413,6 +416,7 @@ func (c *Context) Snapshot() State {
 		deleted:    copyBoolMap(c.deleted),
 		dirs:       copyBoolMap(c.dirs),
 		names:      copyMap(c.names),
+		tracees:    copyTracees(c.tracees),
 		pipeSeq:    copyMap(c.pipeSeq),
 		modes:      copyMap(c.modes),
 		times:      copyMap(c.times),
@@ -458,7 +462,7 @@ func (c *Context) Restore(st State) {
 	c.wfiles, c.shared = copyWfiles(st.wfiles), copyShared(st.shared)
 	c.deleted = copyBoolMap(st.deleted)
 	c.dirs = copyBoolMap(st.dirs)
-	c.names = copyMap(st.names)
+	c.names, c.tracees = copyMap(st.names), copyTracees(st.tracees)
 	c.pipeSeq = copyMap(st.pipeSeq)
 	c.modes, c.times, c.sched = copyMap(st.modes), copyMap(st.times), copyMap(st.sched)
 	c.links, c.fifos, c.xattrs, c.watching = copyMap(st.links), copyMap(st.fifos), copyMap(st.xattrs), st.watching
@@ -586,7 +590,7 @@ var table = map[uint64]Handler{
 	SYS_madvise:         sysMadvise,
 	SYS_fsync:           func(c *Context, _ [6]uint64) int64 { return 0 },
 	SYS_fdatasync:       func(c *Context, _ [6]uint64) int64 { return 0 },
-	SYS_ptrace:          func(c *Context, _ [6]uint64) int64 { return -EPERM },
+	SYS_ptrace:          fails(EPERM), // on an engine that has one process
 	SYS_kill:            sysKill,
 	SYS_tkill:           sysTkill,
 	SYS_tgkill:          sysTgkill,

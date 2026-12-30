@@ -219,6 +219,8 @@ func (c *Context) End() {
 			c.closeFd(fd)
 		}
 	}
+	c.ended = true
+	c.endTracing()
 	c.files, c.cloexec, c.timers = nil, nil, nil
 	c.sig = signalState{}
 	c.Exited, c.ended, c.stopped = true, true, 0
@@ -231,7 +233,9 @@ func (c *Context) End() {
 			c.as(p, func() { c.raise(0, SigInfo{Signo: sig, Code: siUser, Pid: c.Pid}) })
 		}
 	}
-	c.tellParent(cldExited)
+	if !c.tracedByOther(&c.Process) {
+		c.tellParent(cldExited)
+	}
 	c.forgetOrphans()
 }
 
@@ -253,7 +257,7 @@ func (c *Context) forgetOrphans() {
 		return
 	}
 	c.others = slices.DeleteFunc(slices.Clone(c.others), func(p *Process) bool {
-		return p != c.slot && p.ended && (p.reported || c.processOf(p.ParentPid) == nil)
+		return p != c.slot && p.ended && !c.tracedByOther(p) && (p.reported || c.processOf(p.ParentPid) == nil)
 	})
 }
 
@@ -313,6 +317,9 @@ func (c *Context) child(which func(*Process) bool, options uint64) (found *Proce
 			continue
 		}
 		any = true
+		if p.ended && c.tracedByOther(p) {
+			continue
+		}
 		if p.ended && options&waitExited != 0 || p.news == cldStopped && options&waitStopped != 0 || p.news == cldContinued && options&waitContinued != 0 {
 			if found == nil || p.Pid < found.Pid {
 				found = p
@@ -402,22 +409,32 @@ func sysWait4(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
+	t, traced := c.stopOf(which)
 	p, any := c.child(which, options)
+	status, pid := 0, 0
 	switch {
-	case !any:
+	case t != nil:
+		status, _, _ = t.status()
+		pid = t.Tid
+	case !any && !traced:
 		return -ECHILD
 	case p == nil:
 		return 0 // WNOHANG
+	default:
+		status, _, _ = p.status()
+		pid = p.Pid
 	}
-	status, _, _ := p.status()
 	if a[1] != 0 && c.B.MemWrite(a[1], binary.LittleEndian.AppendUint32(nil, uint32(status))) != nil {
 		return -EFAULT
 	}
 	if a[3] != 0 && c.B.MemWrite(a[3], make([]byte, 18*c.word())) != nil { // struct rusage
 		return -EFAULT
 	}
-	pid := p.Pid
-	c.told(p, options)
+	if t != nil {
+		c.toldOfTracee(t, options)
+	} else {
+		c.told(p, options)
+	}
 	return int64(pid)
 }
 
@@ -426,19 +443,25 @@ func sysWaitid(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
+	t, traced := c.stopOf(which)
 	p, any := c.child(which, options)
-	if !any {
+	if !any && !traced {
 		return -ECHILD
 	}
 	var info SigInfo
-	if p != nil {
+	if t != nil {
+		_, code, value := t.status()
+		info = SigInfo{Signo: SIGCHLD, Code: int32(code), Pid: t.Tid, Value: uint64(value)}
+	} else if p != nil {
 		_, code, value := p.status()
 		info = SigInfo{Signo: SIGCHLD, Code: int32(code), Pid: p.Pid, Value: uint64(value)}
 	}
 	if a[2] != 0 && c.B.MemWrite(a[2], info.Bytes(c.word())) != nil {
 		return -EFAULT
 	}
-	if p != nil {
+	if t != nil {
+		c.toldOfTracee(t, options)
+	} else if p != nil {
 		c.told(p, options)
 	}
 	return 0
@@ -451,8 +474,9 @@ func (c *Context) waitsForChild(num uint64, a [6]uint64) (ready func() bool, ok 
 		return nil, false
 	}
 	return func() bool {
+		t, traced := c.stopOf(which)
 		p, any := c.child(which, options)
-		return p != nil || !any
+		return t != nil || p != nil || !any && !traced
 	}, true
 }
 
@@ -618,6 +642,8 @@ func (c *Context) openForeign(other *Process, p, self string, flags uint32) int6
 	case !exists:
 		return -ENOENT
 	case isDir || flags&(oWRONLY|oRDWR) != 0:
+		return -EACCES
+	case !c.MayTrace(other) && slices.Contains([]string{"maps", "smaps", "mem", "environ", "auxv"}, strings.TrimPrefix(self, "/proc/self/")):
 		return -EACCES
 	}
 	var data []byte

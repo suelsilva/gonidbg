@@ -53,6 +53,8 @@ type Snapshot struct {
 	schedNow     time.Duration
 	waited       time.Duration
 	frames       map[uint64]*signalFrame
+	debug        map[int]*debugRegs
+	traceMe      bool
 	processes    []savedProcess // those that the guest made
 	link         linkSnapshot
 }
@@ -299,6 +301,8 @@ func (e *Emulator) Snapshot() (*Snapshot, error) {
 		schedNow:     e.schedNow,
 		waited:       e.waited,
 		processes:    e.saveProcesses(),
+		debug:        copyDebug(e.debug),
+		traceMe:      e.traceMe,
 		frames:       copyFrames(e.sigFrames, 0, 0),
 		link:         e.snapshotLink(),
 	}, nil
@@ -428,6 +432,10 @@ func (e *Emulator) Restore(snap *Snapshot) error {
 		}
 	}
 	e.restoreProcesses(snap.processes, e.fibers)
+	if e.traceMe = snap.traceMe; len(e.debug)+len(snap.debug) > 0 {
+		e.debug = copyDebug(snap.debug)
+		e.setTraps()
+	}
 	e.nextFiberID = snap.nextFiberID
 	e.slice, e.hostWaiters, e.schedNow = sliceState{}, nil, snap.schedNow
 	e.ranFor, e.waited = 0, snap.waited

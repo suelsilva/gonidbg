@@ -191,19 +191,29 @@ func (e *Emulator) clone(b emu.Backend, flags, stack, parentTID, tls, childTID u
 	}
 	e.logf("[process] %d makes %d (flags 0x%x)", e.kctx.Pid, tid, flags)
 	_ = b.RegWrite(emu.RegX0, uint64(tid))
+	if flags&kernel.CloneVfork != 0 && e.canSuspend() {
+		e.slice.yield, e.slice.vfork = yieldVfork, f.proc // unless its tracer has it stop as well
+	}
+	e.traceNew(b, flags, f.proc, tid)
 	if flags&kernel.CloneVfork == 0 {
 		return
 	}
+	t := e.kctx.Traced()
+	if t != nil {
+		t.Forked = true
+	}
 	// It goes on when the other has ended or runs another program.
 	if e.canSuspend() {
-		e.slice.vfork = f.proc
-		e.suspend(b, yieldVfork)
+		_ = b.Stop()
 		return
 	}
 	child := f.proc
 	if e.blockOn(b, "in vfork", noTimeout, func() bool { return child.over }) == schedIdle {
 		e.stopNote = "deadlock: blocked in vfork and the other process cannot run"
 		_ = b.Stop()
+	}
+	if t != nil && t.Forked {
+		e.resumed(t)
 	}
 }
 
@@ -241,6 +251,7 @@ func (e *Emulator) endProcess() {
 	e.kctx.End()
 	p.over = true
 	releaseFrames(p.frames)
+	e.dropDebug(p.k.Pid)
 	first := e.first()
 	e.enter(first)
 	e.processes = slices.DeleteFunc(slices.Clone(e.processes), func(q *process) bool { return q == p })

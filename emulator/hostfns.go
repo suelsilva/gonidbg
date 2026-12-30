@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/sisi0318/gonidbg/internal/kernel"
 )
 
 const dlGlobalHandle = 0x7fff0001 // returned by dlopen(NULL, ...)
@@ -386,6 +387,7 @@ func hostPthreadCreate(e *Emulator, b emu.Backend) {
 		e.putPtr(thr, f.handle())
 	}
 	_ = b.RegWrite(emu.RegX0, 0)
+	e.traceNew(b, kernel.CloneThread, f.proc, f.tid)
 }
 
 // askedScheduling is what a pthread_attr_t says of how to schedule the thread, if it does.

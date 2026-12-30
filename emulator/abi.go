@@ -35,6 +35,14 @@ var arm64ABI = &abi{
 }
 
 // allOnes is (void*)-1.
+// callReg has the number of a system call.
+func (a *abi) callReg() emu.Reg {
+	if a.ptr == 4 {
+		return emu.RegX7
+	}
+	return emu.RegX8
+}
+
 func (a *abi) allOnes() uint64 { return ^uint64(0) >> (64 - 8*a.ptr) }
 
 // pointer reads a pointer at the start of b, and appendPointer adds one.

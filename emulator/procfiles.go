@@ -156,6 +156,19 @@ func (e *Emulator) memoryPages() (size, resident uint64) {
 	return size, resident
 }
 
+// threadState is how /proc says what a thread of the process in place is doing.
+func (e *Emulator) threadState(tid int) string {
+	switch t := e.kctx.TraceeOf(tid); {
+	case t != nil && t.Stopped:
+		return "t (tracing stop)"
+	case e.kctx.Stopped():
+		return "T (stopped)"
+	case tid == e.kctx.ThreadID():
+		return "R (running)"
+	}
+	return "S (sleeping)"
+}
+
 func (e *Emulator) procStatus(t vfs.Task) []byte {
 	size, resident := e.memoryPages()
 	s := e.kctx.SignalSets(t.Tid)
@@ -163,14 +176,11 @@ func (e *Emulator) procStatus(t vfs.Task) []byte {
 	for _, g := range e.kctx.Groups {
 		fmt.Fprintf(&groups, "%d ", g)
 	}
-	state := "S (sleeping)"
-	if t.Tid == e.kctx.ThreadID() {
-		state = "R (running)"
-	}
+	state := e.threadState(t.Tid)
 	kb := func(name string, pages uint64) string { return fmt.Sprintf("%s:\t%8d kB\n", name, pages*4) }
 	id := fmt.Sprintf("%d\t%[1]d\t%[1]d\t%[1]d", kernel.AppUID)
-	b := fmt.Appendf(nil, "Name:\t%s\nUmask:\t0077\nState:\t%s\nTgid:\t%d\nNgid:\t0\nPid:\t%d\nPPid:\t%d\nTracerPid:\t0\nUid:\t%s\nGid:\t%s\nFDSize:\t128\nGroups:\t%s\n",
-		t.Name, state, e.kctx.Pid, t.Tid, e.kctx.ParentPid, id, id, groups.String())
+	b := fmt.Appendf(nil, "Name:\t%s\nUmask:\t0077\nState:\t%s\nTgid:\t%d\nNgid:\t0\nPid:\t%d\nPPid:\t%d\nTracerPid:\t%d\nUid:\t%s\nGid:\t%s\nFDSize:\t128\nGroups:\t%s\n",
+		t.Name, state, e.kctx.Pid, t.Tid, e.kctx.ParentPid, e.kctx.TracerOf(t.Tid), id, id, groups.String())
 	for _, line := range []string{kb("VmPeak", size), kb("VmSize", size), kb("VmLck", 0), kb("VmPin", 0), kb("VmHWM", resident), kb("VmRSS", resident), kb("RssAnon", resident/2),
 		kb("RssFile", resident-resident/2), kb("RssShmem", 0), kb("VmData", resident), kb("VmStk", 2048), kb("VmExe", 8), kb("VmLib", resident/2), kb("VmPTE", size/512+1), kb("VmSwap", 0)} {
 		b = append(b, line...)
@@ -186,10 +196,7 @@ func (e *Emulator) procStatus(t vfs.Task) []byte {
 
 func (e *Emulator) procStat(t vfs.Task) []byte {
 	size, resident := e.memoryPages()
-	state := 'S'
-	if t.Tid == e.kctx.ThreadID() {
-		state = 'R'
-	}
+	state := e.threadState(t.Tid)[0]
 	return fmt.Appendf(nil, "%d (%s) %c %d %d 0 0 -1 1077936448 2000 0 20 0 10 2 0 0 20 0 %d 0 %d %d %d 18446744073709551615 0 0 %d 0 0 0 4612 1 1073775864 0 0 0 17 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n",
 		t.Tid, t.Name, state, e.kctx.ParentPid, e.kctx.ParentPid, len(e.fs.Tasks()), int64(e.kctx.Uptime.Seconds()*100), size<<12, resident, e.fs.StackStart)
 }

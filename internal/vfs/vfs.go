@@ -50,8 +50,10 @@ type VFS struct {
 	shared   bool                              // custom is also held by a Files value; copy before writing
 	pid      int
 	parent   int
-	Others   func() []int // the other processes, if there can be any
-	procName string       // emulated process name (/proc/self/cmdline, status)
+	Others   func() []int         // the other processes, if there can be any
+	Tracer   func(tid int) int    // the process that traces a thread, or 0
+	State    func(tid int) string // what a thread is doing: "R (running)"
+	procName string               // emulated process name (/proc/self/cmdline, status)
 	// fallback is consulted before built-in mappings. (content, true, err)
 	// supplies/denies a path; (nil, false, nil) falls through. Set by the
 	// emulator from Config.FileResolver.
@@ -130,6 +132,20 @@ func New(root string, pid int, procName string) *VFS {
 // SetPid says which process is looking, and the one it comes from.
 func (v *VFS) SetPid(pid, parent int) { v.pid, v.parent = pid, max(1, parent) }
 
+func (v *VFS) state(tid int) string {
+	if v.State == nil {
+		return "R (running)"
+	}
+	return v.State(tid)
+}
+
+func (v *VFS) tracer(tid int) int {
+	if v.Tracer == nil {
+		return 0
+	}
+	return v.Tracer(tid)
+}
+
 // Task is a thread of the process.
 type Task struct {
 	Tid  int
@@ -178,16 +194,16 @@ func (v *VFS) taskStatus(t Task) []byte {
 		return v.Status(t)
 	}
 	return fmt.Appendf(nil,
-		"Name:\t%s\nState:\tR (running)\nTgid:\t%d\nPid:\t%d\nPPid:\t%d\nTracerPid:\t0\nUid:\t10000\t10000\t10000\t10000\nGid:\t10000\t10000\t10000\t10000\nThreads:\t%d\n",
-		t.Name, v.pid, t.Tid, v.parent, len(v.Tasks()))
+		"Name:\t%s\nState:\t%s\nTgid:\t%d\nPid:\t%d\nPPid:\t%d\nTracerPid:\t%d\nUid:\t10000\t10000\t10000\t10000\nGid:\t10000\t10000\t10000\t10000\nThreads:\t%d\n",
+		t.Name, v.state(t.Tid), v.pid, t.Tid, v.parent, v.tracer(t.Tid), len(v.Tasks()))
 }
 
 func (v *VFS) taskStat(t Task) []byte {
 	if v.Stat != nil {
 		return v.Stat(t)
 	}
-	return fmt.Appendf(nil, "%d (%s) R %d %d 1 0 -1 4194560 0 0 0 0 10 2 0 0 20 0 %d 0 100 134217728 4096 18446744073709551615 0 0 %d 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0\n",
-		t.Tid, t.Name, v.parent, v.pid, len(v.Tasks()), v.StackStart)
+	return fmt.Appendf(nil, "%d (%s) %c %d %d 1 0 -1 4194560 0 0 0 0 10 2 0 0 20 0 %d 0 100 134217728 4096 18446744073709551615 0 0 %d 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0\n",
+		t.Tid, t.Name, v.state(t.Tid)[0], v.parent, v.pid, len(v.Tasks()), v.StackStart)
 }
 
 // normalizeProc canonicalizes /proc/<pid>/... and /proc/self/task/<pid>/...

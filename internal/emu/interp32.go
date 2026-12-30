@@ -146,3 +146,13 @@ func (b *interp32Backend) Close() error {
 	b.c.Release()
 	return nil
 }
+
+// FloatStatus and SetFloatState implement FloatState. There is one register for both.
+func (b *interp32Backend) FloatStatus() (status, control uint32) { return b.c.FPSCR, 0 }
+
+func (b *interp32Backend) SetFloatState(vecs [32][2]uint64, status, _ uint32) {
+	for i := range b.c.D {
+		b.c.D[i] = vecs[i/2][i%2]
+	}
+	b.c.FPSCR = status
+}

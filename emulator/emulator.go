@@ -359,10 +359,16 @@ type Emulator struct {
 	dlStrCache map[string]uint64
 
 	// cooperative scheduler state (see scheduler.go)
-	proc        *process   // the one in place (process.go)
-	firstProc   *process   // the one that is not of the guest's making
-	processes   []*process // those that the guest made
-	fibers      []*fiber   // pthread_create'd threads
+	proc        *process           // the one in place (process.go)
+	held        map[int]*savedCPU  // registers of the threads that wait for a tracer where they are
+	mainAway    emu.CPUContext     // those of the main thread while nobody has called it
+	rewound     map[int]*callPoint // by tid, the call that a stop for a tracer interrupted
+	traceMe     bool               // PTRACE_TRACEME of the first process
+	debug       map[int]*debugRegs // hardware breakpoints, by tid
+	traps       []emu.HookHandle   // and what stands for them
+	firstProc   *process           // the one that is not of the guest's making
+	processes   []*process         // those that the guest made
+	fibers      []*fiber           // pthread_create'd threads
 	nextFiberID int
 	slice       sliceState    // the slice in progress (zero on the main thread)
 	hostWaiters []*hostWaiter // threads waiting on a futex without being suspended
@@ -655,7 +661,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 	}
 	e.kctx.Elapsed() // starts the clock
 	e.kctx.Net, e.kctx.Exec, e.kctx.Enter = cfg.Network, cfg.Exec, e.enterOf
-	e.fs.Others = e.kctx.Processes
+	e.fs.Others, e.fs.Tracer, e.fs.State = e.kctx.Processes, e.kctx.TracerOf, e.threadState
 	e.kctx.Skipped = func() time.Duration { return e.schedNow - e.waited }
 	e.kctx.HasThread = func(tid int) bool {
 		return slices.ContainsFunc(e.fibers, func(f *fiber) bool { return f.tid == tid && f.state != fsDone && f.proc == e.current() })
@@ -1034,8 +1040,15 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 		_ = b.RegWrite(emu.RegX0, 0)
 		return
 	}
-	num, args := e.kctx.Call()
+	t := e.kctx.Traced()
+	num, args := e.called(t)
 	e.abi.untagArgs(num, &args)
+	if t != nil {
+		if e.callEntry(b, t, num, args[0]) {
+			return
+		}
+		defer e.callExit(b, t)
+	}
 	sched := isSchedSyscall(num)
 	if !e.canSuspend() { // (a thread that can be suspended is preempted instead, below)
 		count := &e.scCount
