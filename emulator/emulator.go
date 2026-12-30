@@ -377,6 +377,7 @@ type Emulator struct {
 	proc        *process           // the one in place (process.go)
 	held        map[int]*savedCPU  // registers of the threads that wait for a tracer where they are
 	mainAway    emu.CPUContext     // those of the main thread while nobody has called it
+	leaks       *LeakTracker       // while they are traced
 	paused      []*pausedThread    // those of the threads that others run on top of
 	rewound     map[int]*callPoint // by tid, the call that a stop for a tracer interrupted
 	traceMe     bool               // PTRACE_TRACEME of the first process
@@ -1105,6 +1106,9 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 	}
 	if !sched || !e.handleSchedSyscall(b, num, args) {
 		e.kctx.Dispatch(num, args)
+	}
+	if e.leaks != nil {
+		e.leaks.called(num, args)
 	}
 	if e.slice.yield == yieldNone && !e.kctx.Exited {
 		e.signalsDue(b)

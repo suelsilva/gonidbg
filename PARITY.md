@@ -37,6 +37,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Stack unwinder | done | `Emulator.Backtrace`, and `bt` in the debugger: by `.eh_frame` and `.ARM.exidx`, through signal handlers, and by what a function saves where it has no table. Compared with the calls that really happen, one by one: 34000 stacks in both ABIs |
 | 32-bit libraries (`armeabi-v7a`) | done | `interp` engine, ARMv7 to ARMv8.6. See [ARM32.md](ARM32.md) |
 | Other Android versions | part | 14 (API level 34) runs everything that 6 does: see [ANDROID14.md](ANDROID14.md). unidbg bundles 19, 23 and 36 |
+| Leaks of memory | done | `Emulator.TraceLeaks`: of `mmap`, and of `malloc` too |
 | Agents (MCP), KernelTrace files | done | `Emulator.ServeMCP`, `Emulator.TraceKTR` |
 | iOS | no | |
 
@@ -120,14 +121,14 @@ later comes in here.
     (`Emulator.TraceKTR`, `-ktr`), read back by a test written from the format, and not by
     Cortex itself; and a library as it is in memory, to load or to read again
     (`Emulator.DumpModule`, `-dump`).
-17. Frida's gadget, which takes 1 and 9.
+17. Frida's gadget, which takes 1 and 9: see [PLATFORMS.md](PLATFORMS.md).
 
 ### Platforms
 
-18. Android 4.4 (API 19) and 16 (API 36).
+18. Android 4.4 (API 19) and 16 (API 36): not for now.
 19. The Java code of an application run by Android's own runtime (`unidbg-art`), which takes
     a system image that Google does not let others distribute.
-20. iOS.
+20. iOS. For what this and 19 would take, see [PLATFORMS.md](PLATFORMS.md).
 
 ### Different on purpose
 

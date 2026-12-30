@@ -107,16 +107,16 @@ func (e *Emulator) callerOf(s *unwind.State) bool {
 	}
 	err := unwind.ErrNoEntry
 	next := *s
-	if m.Img.ExidxSize != 0 {
-		err = unwind.EHABI(e.be.MemRead, m.Base+m.Img.ExidxAddr, m.Img.ExidxSize/8, &next)
-	}
-	if err != nil && m.Img.EhFrameHdrAddr != 0 {
+	if m.Img.EhFrameHdrAddr != 0 { // in 32 bits there is one for functions in assembly, whose .ARM.exidx says little
 		strip := arm64.StripPAC
 		if e.abi.ptr == 4 {
 			strip = func(p uint64) uint64 { return p }
 		}
-		next = *s
 		err = unwind.DWARF(e.be.MemRead, m.Base+m.Img.EhFrameHdrAddr, e.abi.ptr, &next, strip)
+	}
+	if err != nil && m.Img.ExidxSize != 0 {
+		next = *s
+		err = unwind.EHABI(e.be.MemRead, m.Base+m.Img.ExidxAddr, m.Img.ExidxSize/8, &next)
 	}
 	if err == nil && next.R[unwind.PC] != 0 {
 		*s = next

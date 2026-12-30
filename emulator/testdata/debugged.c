@@ -4,6 +4,9 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #define V __attribute__((visibility("default")))
 #define E V __attribute__((noinline))
@@ -39,4 +42,25 @@ E void on_fault(int s) {
 E int faulted(void) {
     signal(SIGSEGV, on_fault);
     return broken((int*)16) + 1;
+}
+V void* kept[8];
+E void* one(size_t n) {
+    char* p = malloc(n);
+    if (p) *p = 1;
+    return p;
+}
+E int leaks(void) {
+    free(one(10));
+    kept[0] = one(11);
+    kept[1] = calloc(3, 4);
+    kept[2] = realloc(one(13), 14);
+    posix_memalign(&kept[3], 64, 15);
+    kept[4] = strdup("sixteen bytes..");
+    free(realloc(one(17), 100000));
+    kept[5] = malloc(300000);  // which malloc maps
+    munmap(mmap(0, 0x3000, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0), 0x3000);
+    char* p = mmap(0, 0x4000, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    munmap(p + 0x1000, 0x1000);
+    kept[6] = p;
+    return 0;
 }
