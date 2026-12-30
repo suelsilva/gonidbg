@@ -1,0 +1,179 @@
+init AES iv16	ok
+encoded AES iv16	041030313233343536373839616263646566
+spec AES iv16 IvParameterSpec	iv 30313233343536373839616263646566
+spec AES iv16 GCMParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec AES iv16 ECParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec AES iv16 ECGenParameterSpec	!java.security.spec.InvalidParameterSpecException
+name AES iv16	AES
+init AES gcm128	!java.security.spec.InvalidParameterSpecException
+init AES gcm96	!java.security.spec.InvalidParameterSpecException
+init AES gcm104	!java.security.spec.InvalidParameterSpecException
+init AES secp256r1	!java.security.spec.InvalidParameterSpecException
+init AES secp384r1	!java.security.spec.InvalidParameterSpecException
+init AES secp521r1	!java.security.spec.InvalidParameterSpecException
+init DES iv8	ok
+encoded DES iv8	04083031323334353637
+spec DES iv8 IvParameterSpec	iv 3031323334353637
+spec DES iv8 GCMParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec DES iv8 ECParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec DES iv8 ECGenParameterSpec	!java.security.spec.InvalidParameterSpecException
+name DES iv8	DES
+init DES gcm128	!java.security.spec.InvalidParameterSpecException
+init DES gcm96	!java.security.spec.InvalidParameterSpecException
+init DES gcm104	!java.security.spec.InvalidParameterSpecException
+init DES secp256r1	!java.security.spec.InvalidParameterSpecException
+init DES secp384r1	!java.security.spec.InvalidParameterSpecException
+init DES secp521r1	!java.security.spec.InvalidParameterSpecException
+init DESede iv8	ok
+encoded DESede iv8	04083031323334353637
+spec DESede iv8 IvParameterSpec	iv 3031323334353637
+spec DESede iv8 GCMParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec DESede iv8 ECParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec DESede iv8 ECGenParameterSpec	!java.security.spec.InvalidParameterSpecException
+name DESede iv8	DESede
+init DESede gcm128	!java.security.spec.InvalidParameterSpecException
+init DESede gcm96	!java.security.spec.InvalidParameterSpecException
+init DESede gcm104	!java.security.spec.InvalidParameterSpecException
+init DESede secp256r1	!java.security.spec.InvalidParameterSpecException
+init DESede secp384r1	!java.security.spec.InvalidParameterSpecException
+init DESede secp521r1	!java.security.spec.InvalidParameterSpecException
+init Blowfish iv8	ok
+encoded Blowfish iv8	04083031323334353637
+spec Blowfish iv8 IvParameterSpec	iv 3031323334353637
+spec Blowfish iv8 GCMParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec Blowfish iv8 ECParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec Blowfish iv8 ECGenParameterSpec	!java.security.spec.InvalidParameterSpecException
+name Blowfish iv8	Blowfish
+init GCM iv16	!java.security.spec.InvalidParameterSpecException
+init GCM iv8	!java.security.spec.InvalidParameterSpecException
+init GCM gcm128	ok
+encoded GCM gcm128	3011040c303132333435363738396162020110
+spec GCM gcm128 IvParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec GCM gcm128 GCMParameterSpec	gcm 128 303132333435363738396162
+spec GCM gcm128 ECParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec GCM gcm128 ECGenParameterSpec	!java.security.spec.InvalidParameterSpecException
+name GCM gcm128	GCM
+init GCM gcm96	ok
+encoded GCM gcm96	3011040c30313233343536373839616202010c
+spec GCM gcm96 IvParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec GCM gcm96 GCMParameterSpec	gcm 96 303132333435363738396162
+spec GCM gcm96 ECParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec GCM gcm96 ECGenParameterSpec	!java.security.spec.InvalidParameterSpecException
+name GCM gcm96	GCM
+init GCM gcm104	ok
+encoded GCM gcm104	301504103031323334353637383961626364656602010d
+spec GCM gcm104 IvParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec GCM gcm104 GCMParameterSpec	gcm 104 30313233343536373839616263646566
+spec GCM gcm104 ECParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec GCM gcm104 ECGenParameterSpec	!java.security.spec.InvalidParameterSpecException
+name GCM gcm104	GCM
+init GCM secp256r1	!java.security.spec.InvalidParameterSpecException
+init GCM secp384r1	!java.security.spec.InvalidParameterSpecException
+init GCM secp521r1	!java.security.spec.InvalidParameterSpecException
+init EC iv16	!java.security.spec.InvalidParameterSpecException
+init EC iv8	!java.security.spec.InvalidParameterSpecException
+init EC gcm128	!java.security.spec.InvalidParameterSpecException
+init EC gcm96	!java.security.spec.InvalidParameterSpecException
+init EC gcm104	!java.security.spec.InvalidParameterSpecException
+init EC secp256r1	ok
+encoded EC secp256r1	06082a8648ce3d030107
+spec EC secp256r1 IvParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec EC secp256r1 GCMParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec EC secp256r1 ECParameterSpec	ec ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+spec EC secp256r1 ECGenParameterSpec	name 1.2.840.10045.3.1.7
+name EC secp256r1	EC
+init EC secp384r1	ok
+encoded EC secp384r1	06052b81040022
+spec EC secp384r1 IvParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec EC secp384r1 GCMParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec EC secp384r1 ECParameterSpec	ec ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973
+spec EC secp384r1 ECGenParameterSpec	name 1.3.132.0.34
+name EC secp384r1	EC
+init EC secp521r1	ok
+encoded EC secp521r1	06052b81040023
+spec EC secp521r1 IvParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec EC secp521r1 GCMParameterSpec	!java.security.spec.InvalidParameterSpecException
+spec EC secp521r1 ECParameterSpec	ec 1fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409
+spec EC secp521r1 ECGenParameterSpec	name 1.3.132.0.35
+name EC secp521r1	EC
+decode AES	!java.io.EOFException
+decode GCM	!java.io.EOFException
+decode EC	!java.io.EOFException
+mac 0 0	!javax.crypto.ShortBufferException
+mac after 0 0	8bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e21956974
+digest 0 0 0	!java.security.DigestException
+digest 0 0 31	!java.lang.IllegalArgumentException
+digest 0 0 32	!java.lang.IllegalArgumentException
+digest 0 0 33	!java.lang.IllegalArgumentException
+mac 0 5	!javax.crypto.ShortBufferException
+mac after 0 5	8bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e21956974
+digest 0 5 0	!java.lang.IllegalArgumentException
+digest 0 5 31	!java.lang.IllegalArgumentException
+digest 0 5 32	!java.lang.IllegalArgumentException
+digest 0 5 33	!java.lang.IllegalArgumentException
+mac 0 9	!javax.crypto.ShortBufferException
+mac after 0 9	8bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e21956974
+digest 0 9 0	!java.lang.IllegalArgumentException
+digest 0 9 31	!java.lang.IllegalArgumentException
+digest 0 9 32	!java.lang.IllegalArgumentException
+digest 0 9 33	!java.lang.IllegalArgumentException
+mac 31 0	!javax.crypto.ShortBufferException
+mac after 31 0	8bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e21956974
+digest 31 0 0	!java.security.DigestException
+digest 31 0 31	!java.security.DigestException
+digest 31 0 32	!java.lang.IllegalArgumentException
+digest 31 0 33	!java.lang.IllegalArgumentException
+mac 31 5	!javax.crypto.ShortBufferException
+mac after 31 5	8bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e21956974
+digest 31 5 0	!java.security.DigestException
+digest 31 5 31	!java.lang.IllegalArgumentException
+digest 31 5 32	!java.lang.IllegalArgumentException
+digest 31 5 33	!java.lang.IllegalArgumentException
+mac 31 9	!javax.crypto.ShortBufferException
+mac after 31 9	8bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e21956974
+digest 31 9 0	!java.security.DigestException
+digest 31 9 31	!java.lang.IllegalArgumentException
+digest 31 9 32	!java.lang.IllegalArgumentException
+digest 31 9 33	!java.lang.IllegalArgumentException
+mac 32 0	8bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e21956974
+mac after 32 0	496dc93fa2d26eae500ec0bc37a122706b88f8963cebf0899d0245fae313e241
+digest 32 0 0	!java.security.DigestException
+digest 32 0 31	!java.security.DigestException
+digest 32 0 32	32 924592b9b103f14f833faafb67f480691f01988aa457c0061769f58cd47311bc
+digest 32 0 33	!java.lang.IllegalArgumentException
+mac 32 5	!javax.crypto.ShortBufferException
+mac after 32 5	8bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e21956974
+digest 32 5 0	!java.security.DigestException
+digest 32 5 31	!java.lang.IllegalArgumentException
+digest 32 5 32	!java.lang.IllegalArgumentException
+digest 32 5 33	!java.lang.IllegalArgumentException
+mac 32 9	!javax.crypto.ShortBufferException
+mac after 32 9	8bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e21956974
+digest 32 9 0	!java.security.DigestException
+digest 32 9 31	!java.lang.IllegalArgumentException
+digest 32 9 32	!java.lang.IllegalArgumentException
+digest 32 9 33	!java.lang.IllegalArgumentException
+mac 40 0	8bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e219569740000000000000000
+mac after 40 0	496dc93fa2d26eae500ec0bc37a122706b88f8963cebf0899d0245fae313e241
+digest 40 0 0	!java.security.DigestException
+digest 40 0 31	!java.security.DigestException
+digest 40 0 32	32 924592b9b103f14f833faafb67f480691f01988aa457c0061769f58cd47311bc0000000000000000
+digest 40 0 33	32 924592b9b103f14f833faafb67f480691f01988aa457c0061769f58cd47311bc0000000000000000
+mac 40 5	00000000008bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e21956974000000
+mac after 40 5	496dc93fa2d26eae500ec0bc37a122706b88f8963cebf0899d0245fae313e241
+digest 40 5 0	!java.security.DigestException
+digest 40 5 31	!java.security.DigestException
+digest 40 5 32	32 0000000000924592b9b103f14f833faafb67f480691f01988aa457c0061769f58cd47311bc000000
+digest 40 5 33	32 0000000000924592b9b103f14f833faafb67f480691f01988aa457c0061769f58cd47311bc000000
+mac 40 9	!javax.crypto.ShortBufferException
+mac after 40 9	8bb9b0eeaa11d5133ff0b92e52429d6cfba12889337f16e8c285800e21956974
+digest 40 9 0	!java.security.DigestException
+digest 40 9 31	!java.security.DigestException
+digest 40 9 32	!java.lang.IllegalArgumentException
+digest 40 9 33	!java.lang.IllegalArgumentException
+digest null	!java.lang.IllegalArgumentException
+mac null	!javax.crypto.ShortBufferException
+max	2147483647
+maxspec	null
+seed	7
+seed -1	!java.lang.IllegalArgumentException

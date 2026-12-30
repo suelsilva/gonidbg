@@ -339,26 +339,17 @@ func init() {
 		}
 		return c.invoke(c.recv, "init("+Key_+")V", c.obj(0))
 	}
-	into := func(c *call, max int) any {
-		sum, _ := c.invoke(c.recv, map[string]string{"Mac": "doFinal()[B", "MessageDigest": "digest()[B"}[c.recv.Value.(*Digest).javaKind()]).(*Object)
-		if c.threw() || sum == nil {
-			return nil
-		}
-		out := c.bytes(0)
-		if n := len(sum.Value.([]byte)); max < n || c.int(1)+n > len(out) || c.int(1) < 0 {
-			if c.recv.Value.(*Digest).mac {
-				return c.throwf("javax/crypto/ShortBufferException", "Cannot store MAC in output buffer")
-			}
-			return c.throwf(exIllegal, "Output buffer too small for specified offset and length")
-		}
-		return int32(copy(out[c.int(1):], sum.Value.([]byte)))
-	}
+	// The MAC goes on as it was if there is no room for it; a digest starts anew.
 	methods["Mac.doFinal([BI)V"] = func(c *call) any {
-		if len(c.bytes(0)) == 0 {
+		out, at, d := []byte(nil), c.int(1), c.recv.Value.(*Digest)
+		if c.obj(0) != nil {
+			out = c.bytes(0)
+		}
+		if at < 0 || len(out)-at < newHash(d.alg[4:])().Size() {
 			return c.throwf("javax/crypto/ShortBufferException", "Cannot store MAC in output buffer")
 		}
-		if into(c, 1<<30); c.threw() {
-			return nil
+		if sum, _ := c.invoke(c.recv, "doFinal()[B").(*Object); sum != nil {
+			copy(out[at:], sum.Value.([]byte))
 		}
 		return nil
 	}
@@ -366,7 +357,21 @@ func init() {
 		if c.obj(0) == nil {
 			return c.throwf(exIllegal, "No output buffer given")
 		}
-		return into(c, c.int(2))
+		out, at, most := c.bytes(0), c.int(1), c.int(2)
+		if len(out)-at < most {
+			return c.throwf(exIllegal, "Output buffer too small for specified offset and length")
+		}
+		sum, _ := c.invoke(c.recv, "digest()[B").(*Object)
+		if sum == nil {
+			return nil
+		}
+		switch n := len(sum.Value.([]byte)); {
+		case most < n:
+			return c.throwf("java/security/DigestException", "partial digests not returned")
+		case at < 0 || len(out)-at < n:
+			return c.throwf("java/security/DigestException", "insufficient space in the output buffer to store the digest")
+		}
+		return int32(copy(out[at:], sum.Value.([]byte)))
 	}
 
 	// ---- SecureRandom
@@ -378,7 +383,11 @@ func init() {
 			return nil
 		}
 		if n < 0 {
-			return c.throwf("java/lang/NegativeArraySizeException", "%d", n)
+			class := exIllegal
+			if c.vm.app.api < 24 {
+				class = "java/lang/NegativeArraySizeException"
+			}
+			return c.throwf(class, "numBytes cannot be negative")
 		}
 		b := make([]byte, n)
 		c.vm.host.Random(b)
