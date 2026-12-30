@@ -53,12 +53,17 @@ var roundings = [4]uint8{toAway, toNearest, toPlusInf, toMinusInf}
 
 // decodeVFPv8 takes the instructions without a condition: 1111 1110 on top.
 func decodeVFPv8(in *inst, raw uint32) handler {
-	if raw&0x0e10 != 0x0a00 {
+	if raw&0xc00 != 0x800 || raw&0x300 == 0 {
+		return decodeNEONNewer(in, raw)
+	}
+	if raw&0x10 != 0 {
 		return nil
 	}
-	dbl := raw&0x100 != 0
-	in.ra = uint8(raw >> 8 & 1)
-	in.rd, in.rn, in.rm = vReg(raw, 12, 22, dbl), vReg(raw, 16, 7, dbl), vReg(raw, 0, 5, dbl)
+	if raw&0x00bf0f40 == 0x00b00a40 { // VMOVX, VINS
+		in.rd, in.rm, in.imm = sReg(raw, 12, 22), sReg(raw, 0, 5), raw>>7&1
+		return opHalfHigh
+	}
+	in.vfpOperands(raw)
 	op := raw >> 6 & 1
 	if raw&(1<<23) == 0 {
 		in.imm2, in.typ = vSEL, [4]uint8{0, 6, 10, 12}[raw>>20&3] // EQ, VS, GE, GT

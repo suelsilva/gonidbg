@@ -244,7 +244,7 @@ func decodeThumbCoproc(in *inst, raw, pc uint32) (handler, bool) {
 		if raw>>24 == 0xfe {
 			return decodeVFPv8(in, raw), false
 		}
-		return nil, false
+		return decodeNEONNewer(in, raw), false
 	}
 	return decodeCoproc(in, raw, (pc+4)&^3)
 }
@@ -497,6 +497,10 @@ func decodeThumbBranch(in *inst, raw, pc uint32) handler {
 			return opClrex
 		case 4, 5, 6:
 			return opNop
+		case 7: // SB
+			if raw == 0xf3bf8f70 {
+				return opNop
+			}
 		}
 	case 0x3c: // BXJ
 		in.rm = in.rn

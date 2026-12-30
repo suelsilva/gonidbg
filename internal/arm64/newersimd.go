@@ -472,6 +472,9 @@ func bfDot(acc uint64, n, m Vec, atN, atM int) uint64 {
 	return b32(bfAdd(f32(acc), p))
 }
 
+// BFDot is bfDot of the two lowest lanes of n and m, for 32-bit code.
+func BFDot(acc, n, m uint64) uint64 { return bfDot(acc, Vec{n}, Vec{m}, 0, 0) }
+
 func opBfdot(c *CPU, i *inst) {
 	n, m, d := c.V[i.rn], c.V[i.rm], c.V[i.rd]
 	var out Vec

@@ -43,11 +43,11 @@ const (
 func standard() fpu { return fpu{fz: true, dn: true} }
 
 func decodeNEON3FP(in *inst, raw uint32) handler {
-	if raw&(1<<20) != 0 { // the other size is ARMv8's half precision
-		return nil
-	}
 	high := raw >> 21 & 1
 	in.amt, in.imm = 32, 0
+	if raw&(1<<20) != 0 {
+		in.amt = 16
+	}
 	pair := false
 	switch raw>>7&0x1e | raw>>4&1 | raw>>19&0x20 { // op, bit 4, and U above
 	case 25:
@@ -90,16 +90,23 @@ func decodeNEON3FP(in *inst, raw uint32) handler {
 		if in.ra != 1 {
 			return nil
 		}
+		if in.amt == 16 {
+			return opNeonHalfPair
+		}
 		return opNeonFPPair
+	}
+	return neonFP3(in)
+}
+
+// neonFP3 is for the size of the lanes, in amt.
+func neonFP3(in *inst) handler {
+	if in.amt == 16 {
+		return opNeonHalf3
 	}
 	return opNeonFP3
 }
 
 const (
-	oneHalf32   = 0x3f000000
-	two32       = 0x40000000
-	oneAndHalf  = 0x3fc00000
-	three32     = 0x40400000
 	sign32      = 0x80000000
 	infinity32  = 0x7f800000
 	allOnes32   = 0xffffffff
@@ -117,60 +124,77 @@ func (c *CPU) lane32(p *fpu, op uint32, a, b, d uint64) uint64 {
 			return r
 		}
 	}
+	return p.lane(op, a, b, d, single)
+}
+
+// small has numbers that some operations are made of.
+type small struct{ half, oneAndHalf, two, three uint64 }
+
+var (
+	small32 = small{0x3f000000, 0x3fc00000, 0x40000000, 0x40400000}
+	small16 = small{0x3800, 0x3e00, 0x4000, 0x4200}
+)
+
+func (p *fpu) lane(op uint32, a, b, d uint64, f format) uint64 {
+	sign := f.sign()
 	switch op {
 	case fADD:
-		return p.add(a, b, single)
+		return p.add(a, b, f)
 	case fSUB:
-		return p.sub(a, b, single)
+		return p.sub(a, b, f)
 	case fMUL:
-		return p.mul(a, b, single)
+		return p.mul(a, b, f)
 	case fMLA:
-		return p.add(d, p.mul(a, b, single), single)
+		return p.add(d, p.mul(a, b, f), f)
 	case fMLS:
-		return p.sub(d, p.mul(a, b, single), single)
+		return p.sub(d, p.mul(a, b, f), f)
 	case fFMA:
-		return p.fma(d, a, b, single)
+		return p.fma(d, a, b, f)
 	case fFMS:
-		return p.fma(d, a^sign32, b, single)
+		return p.fma(d, a^sign, b, f)
 	case fABD:
-		return p.sub(a, b, single) &^ sign32
+		return p.sub(a, b, f) &^ sign
 	case fMAX, fMIN:
-		return p.extreme(a, b, op == fMAX, single)
+		return p.extreme(a, b, op == fMAX, f)
 	case fMAXNM, fMINNM:
-		return p.extremeNum(a, b, op == fMAXNM, single)
+		return p.extremeNum(a, b, op == fMAXNM, f)
 	case fCEQ:
-		return ones(p.compare(a, b, false, single)&flagZ != 0)
+		return ones(p.compare(a, b, false, f)&flagZ != 0)
 	case fCGE:
-		return ones(p.atLeast(a, b, false))
+		return ones(p.atLeast(a, b, false, f))
 	case fCGT:
-		return ones(p.atLeast(a, b, true))
+		return ones(p.atLeast(a, b, true, f))
 	case fCLE:
-		return ones(p.atLeast(b, a, false))
+		return ones(p.atLeast(b, a, false, f))
 	case fCLT:
-		return ones(p.atLeast(b, a, true))
+		return ones(p.atLeast(b, a, true, f))
 	case fACGE:
-		return ones(p.atLeast(a&^sign32, b&^sign32, false))
+		return ones(p.atLeast(a&^sign, b&^sign, false, f))
 	case fACGT:
-		return ones(p.atLeast(a&^sign32, b&^sign32, true))
+		return ones(p.atLeast(a&^sign, b&^sign, true, f))
 	case fRECPS, fRSQRTS: // 2 - a*b; (3 - a*b) / 2
-		x, y := p.unpack(a, single), p.unpack(b, single)
+		n := &small32
+		if f == half {
+			n = &small16
+		}
+		x, y := p.unpack(a, f), p.unpack(b, f)
 		if x.kind == isInf && y.kind == isZero || x.kind == isZero && y.kind == isInf {
 			if op == fRECPS {
-				return two32
+				return n.two
 			}
-			return oneAndHalf
+			return n.oneAndHalf
 		}
 		if op == fRECPS {
-			return p.sub(two32, p.mul(a, b, single), single)
+			return p.sub(n.two, p.mul(a, b, f), f)
 		}
-		return p.mul(p.sub(three32, p.mul(a, b, single), single), oneHalf32, single)
+		return p.mul(p.sub(n.three, p.mul(a, b, f), f), n.half, f)
 	}
 	return 0
 }
 
 // atLeast is a >= b, or a > b. It is invalid with any NaN.
-func (p *fpu) atLeast(a, b uint64, more bool) bool {
-	flags := p.compare(a, b, true, single)
+func (p *fpu) atLeast(a, b uint64, more bool, f format) bool {
+	flags := p.compare(a, b, true, f)
 	if flags&flagV != 0 {
 		return false
 	}
@@ -230,6 +254,10 @@ func opNeonFPPair(c *CPU, i *inst) {
 }
 
 func opNeonFP1(c *CPU, i *inst) {
+	if i.amt == 16 {
+		opNeonHalf1(c, i)
+		return
+	}
 	p := standard()
 	for k := range i.ra {
 		m := c.D[(i.rm+k)&31]
@@ -334,7 +362,11 @@ func opNeonToHalf(c *CPU, i *inst) {
 	var r uint64
 	for k := range uint8(4) {
 		v := c.D[(i.rm+k/2)&31] >> (k % 2 * 32) & allOnes32
-		r |= uint64(p.toHalf(v, c.FPSCR&fpscrAHP != 0, single)) << (16 * k)
+		if i.typ != 0 {
+			r |= p.convert(v, single, brain) << (16 * k)
+		} else {
+			r |= uint64(p.toHalf(v, c.FPSCR&fpscrAHP != 0, single)) << (16 * k)
+		}
 	}
 	c.D[i.rd&31] = r
 	c.FPSCR |= p.exc

@@ -22,6 +22,7 @@ const (
 const (
 	fpscrDN  = 1 << 25
 	fpscrFZ  = 1 << 24
+	fpscrFZH = 1 << 19 // FZ16
 	fpscrAHP = 1 << 26
 	fpscrQC  = 1 << 27
 )
@@ -40,6 +41,7 @@ type format struct{ width, frac uint }
 
 var (
 	half   = format{16, 10}
+	brain  = format{16, 7} // BF16
 	single = format{32, 23}
 	double = format{64, 52}
 )
@@ -56,7 +58,16 @@ func (f format) largest() uint64 { return f.inf() - 1 }
 type fpu struct {
 	mode   uint32
 	fz, dn bool
+	fz16   bool // of half precision, but for conversions to it and from it
 	exc    uint32
+}
+
+// flushes says that denormals are zero.
+func (p *fpu) flushes(f format) bool {
+	if f == half {
+		return p.fz16
+	}
+	return p.fz
 }
 
 func (c *CPU) fpu() fpu {
@@ -92,8 +103,10 @@ func (p *fpu) unpack(v uint64, f format) number {
 			n.kind = isSNaN
 		}
 	case e == 0 && m == 0:
-	case e == 0 && p.fz && f != half:
-		p.exc |= excID
+	case e == 0 && p.flushes(f):
+		if f != half {
+			p.exc |= excID
+		}
 	default:
 		n.kind = isNumber
 		if e == 0 {
@@ -154,7 +167,7 @@ func (p *fpu) round(neg bool, exp int, hi, lo uint64, f format) uint64 {
 	drop := 63 - f.frac // bits of hi that do not fit
 	tiny := e <= 0
 	if tiny {
-		if p.fz && f != half {
+		if p.flushes(f) {
 			p.exc |= excUF
 			return signed(neg, 0, f)
 		}
@@ -329,7 +342,16 @@ func (p *fpu) div(a, b uint64, f format) uint64 {
 
 // fma is d + a*b rounded once. The caller changes the signs of a and d.
 func (p *fpu) fma(d, a, b uint64, f format) uint64 {
-	z, x, y := p.unpack(d, f), p.unpack(a, f), p.unpack(b, f)
+	return p.fused(p.unpack(d, f), p.unpack(a, f), p.unpack(b, f), f)
+}
+
+// fmaLong is with two numbers of half precision, and a single to add to. It is for NEON,
+// where a NaN has no payload to keep.
+func (p *fpu) fmaLong(d, a, b uint64) uint64 {
+	return p.fused(p.unpack(d, single), p.unpack(a, half), p.unpack(b, half), single)
+}
+
+func (p *fpu) fused(z, x, y number, f format) uint64 {
 	neg := x.neg != y.neg
 	noProduct := x.kind == isInf && y.kind == isZero || x.kind == isZero && y.kind == isInf
 	switch {

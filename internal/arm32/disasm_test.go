@@ -35,7 +35,12 @@ func next(d *Disassembler, raw, pc uint32) string {
 // numbers are in one base: those of ref, and random ones of every pattern. Among them
 // are those that are no instruction for either.
 func TestDisasmAgainstLLVM(t *testing.T) {
-	f, err := os.Open("testdata/disasm.txt.gz")
+	againstLLVM(t, "testdata/disasm.txt.gz", 10000)
+	againstLLVM(t, "testdata/disasm-newer.txt.gz", 3000) // those of newer.go
+}
+
+func againstLLVM(t *testing.T, path string, atLeast int) {
+	f, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +63,7 @@ func TestDisasmAgainstLLVM(t *testing.T) {
 			}
 		}
 	}
-	if lines < 10000 || bad != 0 {
+	if lines < atLeast || bad != 0 {
 		t.Errorf("%d of %d are wrong", bad, lines)
 	}
 }
@@ -70,6 +75,8 @@ func TestDisasmForms(t *testing.T) {
 		thumb bool
 		want  string
 	}{
+		{0xf57ff070, false, "sb"},
+		{0xf3bf8f70, true, "sb"},
 		{0xe52de004, false, "push {lr}"},
 		{0xe49df004, false, "pop {pc}"},
 		{0xe59f0010, false, "ldr r0, [pc, #0x10] ; 0x1018"},

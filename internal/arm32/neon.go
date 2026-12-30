@@ -44,6 +44,8 @@ const (
 	nPMUL
 	nQDMULH
 	nQRDMULH
+	nQRDMLAH
+	nQRDMLSH
 	nQADD
 	nQSUB
 	nADD
@@ -174,6 +176,13 @@ func decodeNEON3(in *inst, raw uint32) handler {
 			return nil
 		}
 		return opCrypto
+	}
+	if u != 0 && b != 0 && (op == 11 || op == 12) { // VQRDMLAH, VQRDMLSH
+		in.imm2, in.typ = nQRDMLAH+op-11, 0
+		if size == 0 || size == 3 {
+			return nil
+		}
+		return opNeon3
 	}
 	if op >= 12 {
 		return decodeNEON3FP(in, raw)
@@ -407,6 +416,18 @@ func (c *CPU) lane3(op uint32, a, b, d uint64, size, unsigned uint8) uint64 {
 			v += 1 << (size - 1)
 		}
 		return uint64(v >> size)
+	case nQRDMLAH, nQRDMLSH:
+		v := x * y
+		if op == nQRDMLSH {
+			v = -v
+		}
+		// Half of what the architecture writes, so that it always fits 64 bits.
+		v = (extend(d, size, 0)<<(size-1) + v + 1<<(size-2)) >> (size - 1)
+		if most := int64(laneMask(size) >> 1); v > most || v < -most-1 {
+			c.FPSCR |= fpscrQC
+			v = min(max(v, -most-1), most)
+		}
+		return uint64(v)
 	}
 	return 0
 }
@@ -551,7 +572,7 @@ func decodeNEONImm(in *inst, raw uint32) handler {
 		in.imm = uint32(v)
 		return opNeonMovI64
 	case op == 0:
-		v = fill(uint64(expandFP(uint32(v), false)), 32)
+		v = fill(uint64(expandFP(uint32(v), raSingle)), 32)
 	default:
 		return nil
 	}
@@ -607,7 +628,7 @@ func decodeNEONShift(in *inst, raw uint32) handler {
 	left, right := by&(size-1), size-by&(size-1)
 	in.amt = uint8(size)
 	op, u, q := raw>>8&15, raw>>24&1, raw>>6&1
-	if op < 8 || op >= 14 {
+	if op < 8 || op >= 12 {
 		if !in.even(in.rd | in.rm) {
 			return nil
 		}
@@ -663,11 +684,13 @@ func decodeNEONShift(in *inst, raw uint32) handler {
 		}
 		in.imm = left
 		return opNeonWiden
-	case 14, 15:
-		if size != 32 {
+	case 12, 13, 14, 15:
+		if size != 32 || op < 14 && by < 48 {
 			return nil
 		}
-		in.imm2 = fFROMINT + op - 14
+		if in.imm2 = fFROMINT + op&1; op < 14 {
+			in.amt = 16
+		}
 		return opNeonFP1
 	}
 	return nil
@@ -916,11 +939,13 @@ func decodeNEONScalar(in *inst, raw uint32) handler {
 	case 12, 13:
 		in.imm2, in.typ = nQDMULH+op-12, 0
 	case 1, 5, 9:
-		if in.amt != 32 || !in.even(in.rd|in.rn) {
+		if !in.even(in.rd | in.rn) {
 			return nil
 		}
 		in.imm2 = [3]uint32{fMLA, fMLS, fMUL}[op>>2]
-		return opNeonFP3
+		return neonFP3(in)
+	case 14, 15:
+		in.imm2, in.typ = nQRDMLAH+op-14, 0
 	case 2, 6, 10, 3, 7, 11:
 		in.ra = 0
 		in.imm2 = [3]uint32{nMLAL, nMLSL, nMULL}[op>>2]
@@ -999,7 +1024,7 @@ func decodeNEONMisc(in *inst, raw uint32) handler {
 			return nil
 		}
 		if op&8 != 0 {
-			if size != 2 {
+			if size == 0 {
 				return nil
 			}
 			in.imm2 = [8]uint32{fCGT, fCGE, fCEQ, fCLE, fCLT, 0, fABS, fNEG}[op&7]
@@ -1014,7 +1039,7 @@ func decodeNEONMisc(in *inst, raw uint32) handler {
 	case 2:
 		return decodeNEONMix(in, raw, size, op)
 	}
-	if size != 2 {
+	if size != 2 && size != 1 || size == 1 && (op == 8 || op == 9) {
 		return nil
 	}
 	if op < 8 {
@@ -1033,7 +1058,7 @@ func decodeNEONMisc(in *inst, raw uint32) handler {
 // decodeNEONMix is what moves lanes around, or changes their size.
 func decodeNEONMix(in *inst, raw, size, op uint32) handler {
 	low := raw >> 6 & 1
-	if size == 2 && op >= 7 {
+	if size == 2 && op >= 7 || size == 1 && op >= 8 && op != 12 && op != 14 {
 		if op == 7 { // SHA1SU1, SHA256SU0
 			in.imm2 = uint32(arm64.SHA1SU1) + low
 			if (in.rd|in.rm)&1 != 0 {
@@ -1085,9 +1110,10 @@ func decodeNEONMix(in *inst, raw, size, op uint32) handler {
 		in.imm = uint32(in.amt)
 		return opNeonWiden
 	case 12:
-		if size != 1 || low != 0 || in.rm&1 != 0 {
+		if size != 1 || in.rm&1 != 0 {
 			return nil
 		}
+		in.typ = uint8(low) // to BF16
 		return opNeonToHalf
 	case 14:
 		if size != 1 || low != 0 || in.rd&1 != 0 {

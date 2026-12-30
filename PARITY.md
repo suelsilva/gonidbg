@@ -35,7 +35,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Hooks, tracing, debugger | done | In Go, instead of HookZz, Dobby, Whale and xHook |
 | gdb and IDA servers | no | |
 | Stack unwinder | no | |
-| 32-bit libraries (`armeabi-v7a`) | done | `interp` engine, ARMv7 and ARMv8.0. See [ARM32.md](ARM32.md) |
+| 32-bit libraries (`armeabi-v7a`) | done | `interp` engine, ARMv7 to ARMv8.6. See [ARM32.md](ARM32.md) |
 | Other Android versions | part | 14 (API level 34) runs everything that 6 does: see [ANDROID14.md](ANDROID14.md). unidbg bundles 19, 23 and 36 |
 | iOS | no | |
 
@@ -107,7 +107,8 @@ later comes in here.
     Android makes who draws wait.
 11. Done: IPv6 to the outside, with `Network.Address6`, and groups of UDP inside the device.
 12. Done: `/dev/binder`, with the service manager and `Config.Services` behind it.
-13. In 32 bits: half precision of ARMv8.2.
+13. Done: half precision of ARMv8.2 in 32 bits, and what came with it and after it: complex
+    numbers, dot products, matrices, BF16, `VQRDMLAH`, `VJCVT`.
 
 ### Tools
 

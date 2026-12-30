@@ -65,13 +65,16 @@ func decodeUncond(in *inst, raw, pc uint32) handler {
 		return opNop
 	case raw == 0xf57ff01f:
 		return opClrex
-	case raw&^0xf == 0xf57ff040, raw&^0xf == 0xf57ff050, raw&^0xf == 0xf57ff060: // DSB, DMB, ISB
+	case raw&^0xf == 0xf57ff040, raw&^0xf == 0xf57ff050, raw&^0xf == 0xf57ff060, raw == 0xf57ff070: // DSB, DMB, ISB, SB
 		return opNop
 	case raw == 0xf1010000, raw&0xfff1fe20 == 0xf1000000: // SETEND LE; CPS, which a program cannot
 		return opNop
 	}
 	if raw>>24 == 0xfe {
 		return decodeVFPv8(in, raw)
+	}
+	if raw>>25 == 0x7e {
+		return decodeNEONNewer(in, raw)
 	}
 	return decodeNEON(in, raw)
 }
@@ -443,7 +446,7 @@ func decodeMedia(in *inst, raw uint32) handler {
 // the same encodings, with 14 for a condition. pc is as read, and aligned.
 func decodeCoproc(in *inst, raw, pc uint32) (handler, bool) {
 	switch raw >> 8 & 15 {
-	case 10, 11:
+	case 9, 10, 11:
 		return decodeVFP(in, raw, pc)
 	case 15:
 		in.rd = uint8(raw >> 12 & 15)

@@ -147,9 +147,9 @@ func compile(table []pattern) []compiled {
 	return out
 }
 
-var tables = sync.OnceValue(func() (t struct{ arm, uncond, thumb16, thumb32, vfp, vfp8, neon []compiled }) {
+var tables = sync.OnceValue(func() (t struct{ arm, uncond, thumb16, thumb32, vfp, vfp8, neon, newer []compiled }) {
 	t.arm, t.uncond, t.thumb16, t.thumb32 = compile(armTable), compile(uncondTable), compile(thumb16Table), compile(thumb32Table)
-	t.vfp, t.vfp8, t.neon = compile(vfpTable), compile(vfp8Table), compile(neonTable)
+	t.vfp, t.vfp8, t.neon, t.newer = compile(vfpTable), compile(vfp8Table), compile(neonTable), compile(newerTable)
 	return t
 })
 
@@ -190,8 +190,10 @@ func (o *operands) text(size int) string {
 			return o.find(t.neon)
 		case raw>>26 == 0x3b:
 			return o.find(t.vfp)
-		case raw>>24 == 0xfe:
+		case raw>>24 == 0xfe && raw&0xc00 == 0x800 && raw&0x300 != 0:
 			return o.find(t.vfp8)
+		case raw>>26 == 0x3f:
+			return o.find(t.newer)
 		}
 		return o.find(t.thumb32)
 	default:
@@ -202,8 +204,11 @@ func (o *operands) text(size int) string {
 			if raw>>25 == 0x79 || raw&0xff100000 == 0xf4000000 {
 				return o.find(t.neon)
 			}
-			if raw>>24 == 0xfe {
+			if raw>>24 == 0xfe && raw&0xc00 == 0x800 && raw&0x300 != 0 {
 				return o.find(t.vfp8)
+			}
+			if raw>>25 == 0x7e || raw>>24 == 0xfe {
+				return o.find(t.newer)
 			}
 			return o.find(t.uncond)
 		}
@@ -300,7 +305,7 @@ var vectorAt = map[byte][2]uint32{'d': {12, 22}, 'n': {16, 7}, 'm': {0, 5}}
 func (o *operands) vector(kind, which byte) string {
 	at := vectorAt[which]
 	switch {
-	case kind == 'F' && o.bit(8), kind == 'V' && !o.bit(6), kind == 'W' && !o.bit(24):
+	case kind == 'F' && o.bits(8, 2) == 3, kind == 'V' && !o.bit(6), kind == 'W' && !o.bit(24):
 		kind = 'D'
 	case kind == 'F':
 		kind = 'S'
@@ -538,7 +543,21 @@ func init() {
 		},
 
 		// VFP and NEON.
-		"sz": func(o *operands) string { return b2s(o.bit(8), "f64", "f32") },
+		"sz":    func(o *operands) string { return [4]string{1: "f16", 2: "f32", 3: "f64"}[o.bits(8, 2)] },
+		"nf":    func(o *operands) string { return b2s(o.bits(20, 2)&1 != 0, "f16", "f32") },
+		"cf":    func(o *operands) string { return b2s(o.bit(20), "f32", "f16") },
+		"cfx":   func(o *operands) string { return b2s(o.bit(23), "f32", "f16") },
+		"item":  func(o *operands) string { return fmt.Sprintf("d%d[%d]", o.raw&15, o.raw>>5&1) },
+		"half0": func(o *operands) string { return fmt.Sprintf("s%d[%d]", o.raw&7<<1|o.raw>>5&1, o.raw>>3&1) },
+		"half1": func(o *operands) string { return fmt.Sprintf("d%d[%d]", o.raw&7, o.raw>>4&2|o.raw>>3&1) },
+		"complex": func(o *operands) string {
+			if o.bit(23) {
+				return fmt.Sprintf("d%d[0]", dReg(o.raw, 0, 5))
+			}
+			return fmt.Sprintf("d%d[%d]", o.raw&15, o.raw>>5&1)
+		},
+		"turn":  func(o *operands) string { return hexNumber(int64(o.bits(23, 2)) * 90) },
+		"turnx": func(o *operands) string { return hexNumber(int64(o.bits(20, 2)) * 90) },
 		"fimm": func(o *operands) string {
 			return "#" + strconv.FormatFloat(vfpNumber(o.raw>>12&0xf0|o.raw&15), 'e', 6, 64)
 		},
@@ -768,7 +787,11 @@ func vfpNumber(imm8 uint32) float64 {
 }
 
 func (o *operands) vfpAddress() string {
-	return o.immAddress(o.bits(16, 4), o.bits(0, 8)*4, true, o.bit(23), false)
+	scale := uint32(4)
+	if o.bits(8, 2) == 1 {
+		scale = 2
+	}
+	return o.immAddress(o.bits(16, 4), o.bits(0, 8)*scale, true, o.bit(23), false)
 }
 
 func (o *operands) vfpList() string {

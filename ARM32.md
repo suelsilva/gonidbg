@@ -136,7 +136,16 @@ Stages 2 and 3 are most of the code: 5.6k lines, to `internal/arm64`'s 8.9k.
 stores that release, CRC32, `VSEL`, `VMAXNM`, `VRINT`, `VCVT` with a rounding of its own,
 half precision from and to `double`, AES, SHA-1, SHA-256 and `VMULL.P64`. Newer
 libraries are built with them. How they were checked is in [ANDROID14.md](ANDROID14.md),
-stage 7. The half-precision arithmetic of ARMv8.2 is not there.
+stage 7.
+
+`internal/arm32/newer.go` has what came later: half precision (ARMv8.2), its products added
+to single ones, complex numbers, dot products and products of matrices, BF16, `VQRDMLAH` and
+`VJCVT`. 13500 random instructions, a third of them undefined, do what QEMU 8.2's `max`
+processor does, flags of exceptions included (`testdata/newer.txt.gz`). Where the two differ
+the manual decided: QEMU writes a register too many for `VCMLA` of `D` registers by an
+element, and says that a denormal that was flushed is exactly zero. The program that runs
+them loads the registers, jumps to the instruction and prints what changed:
+`testdata/newer.c`.
 
 ## Risks
 

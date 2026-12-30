@@ -34,8 +34,9 @@ const (
 	vSEL // typ: the condition for rn
 	vMAXNM
 	vMINNM
-	vRINT // amt: the rounding; typ: rintAsFPSCR, rintExact
-	vCVTM // as vCVTI, with the rounding in amt
+	vRINT  // amt: the rounding; typ: rintAsFPSCR, rintExact
+	vCVTM  // as vCVTI, with the rounding in amt
+	vCVTBF // to BF16, as vCVTG
 )
 
 func (c *CPU) s(n uint8) uint64 { return uint64(uint32(c.D[n>>1&31] >> (n & 1 * 32))) }
@@ -50,8 +51,11 @@ func (c *CPU) setS(n uint8, v uint64) {
 }
 
 func (c *CPU) vreg(n uint8, f format) uint64 {
-	if f == double {
+	switch f {
+	case double:
 		return c.D[n&31]
+	case half:
+		return c.s(n) & 0xffff
 	}
 	return c.s(n)
 }
@@ -78,6 +82,9 @@ func vReg(raw, at, bit uint32, dbl bool) uint8 {
 
 // pc is what an instruction reads as PC, aligned.
 func decodeVFP(in *inst, raw, pc uint32) (handler, bool) {
+	if raw&0xf00 == 0x900 {
+		return decodeHalf(in, raw, pc), false
+	}
 	switch {
 	case raw&0x0f000010 == 0x0e000000:
 		return decodeVFPData(in, raw), false
@@ -89,11 +96,25 @@ func decodeVFP(in *inst, raw, pc uint32) (handler, bool) {
 	return decodeVFPMem(in, raw, pc)
 }
 
-// sz of a VFP instruction is in ra: 1 for double.
+// The format of a VFP instruction is in ra.
+const (
+	raSingle = iota
+	raDouble
+	raHalf
+)
+
+var vfpFormats = [4]format{raSingle: single, raDouble: double, raHalf: half}
+
+// vfpOperands takes the format and the three registers.
+func (i *inst) vfpOperands(raw uint32) (dbl bool) {
+	i.ra = [4]uint8{1: raHalf, 2: raSingle, 3: raDouble}[raw>>8&3]
+	dbl = i.ra == raDouble
+	i.rd, i.rn, i.rm = vReg(raw, 12, 22, dbl), vReg(raw, 16, 7, dbl), vReg(raw, 0, 5, dbl)
+	return dbl
+}
+
 func decodeVFPData(in *inst, raw uint32) handler {
-	dbl := raw&0x100 != 0
-	in.ra = uint8(raw >> 8 & 1)
-	in.rd, in.rn, in.rm = vReg(raw, 12, 22, dbl), vReg(raw, 16, 7, dbl), vReg(raw, 0, 5, dbl)
+	dbl := in.vfpOperands(raw)
 	op := raw >> 6 & 1
 	switch raw >> 20 & 0xb {
 	case 0:
@@ -118,7 +139,7 @@ func decodeVFPData(in *inst, raw uint32) handler {
 			if raw&0xa0 != 0 {
 				return nil
 			}
-			in.imm = expandFP(raw>>12&0xf0|raw&15, dbl)
+			in.imm = expandFP(raw>>12&0xf0|raw&15, in.ra)
 			return opVmovImm
 		}
 		return decodeVFPOther(in, raw, dbl)
@@ -127,11 +148,14 @@ func decodeVFPData(in *inst, raw uint32) handler {
 }
 
 // expandFP is VFPExpandImm: the number, or its top half.
-func expandFP(imm8 uint32, dbl bool) uint32 {
+func expandFP(imm8 uint32, format uint8) uint32 {
 	v := imm8 & 0x80 << 24
 	b := imm8 >> 6 & 1
-	if dbl {
+	switch format {
+	case raDouble:
 		return v | (b^1)<<30 | b*0xff<<22 | imm8&0x3f<<16
+	case raHalf:
+		return v>>16 | (b^1)<<14 | b*3<<12 | imm8&0x3f<<6
 	}
 	return v | (b^1)<<30 | b*0x1f<<25 | imm8&0x3f<<19
 }
@@ -139,6 +163,15 @@ func expandFP(imm8 uint32, dbl bool) uint32 {
 func decodeVFPOther(in *inst, raw uint32, dbl bool) handler {
 	top := raw >> 7 & 1
 	opc2 := raw >> 16 & 15
+	if in.ra == raHalf {
+		switch {
+		case opc2 == 3: // VCVTB, VCVTT to BF16, from single
+			in.imm2, in.amt, in.ra = vCVTBF, uint8(top), raSingle
+			return opVFP
+		case opc2 == 0 && top == 0, opc2 == 2, opc2 == 7 && top != 0:
+			return nil
+		}
+	}
 	switch opc2 {
 	case 0:
 		in.imm2 = vMOV + top
@@ -185,6 +218,12 @@ func decodeVFPOther(in *inst, raw uint32, dbl bool) handler {
 		if opc2 >= 14 {
 			in.imm2 = vCVTX
 		}
+	case 9:
+		if !dbl || top == 0 {
+			return nil
+		}
+		in.rd = sReg(raw, 12, 22)
+		return opVjcvt
 	default:
 		return nil
 	}
@@ -192,7 +231,7 @@ func decodeVFPOther(in *inst, raw uint32, dbl bool) handler {
 }
 
 func opVmovImm(c *CPU, i *inst) {
-	if i.ra != 0 {
+	if i.ra == raDouble {
 		c.D[i.rd&31] = uint64(i.imm) << 32
 	} else {
 		c.setS(i.rd, uint64(i.imm))
@@ -201,12 +240,9 @@ func opVmovImm(c *CPU, i *inst) {
 }
 
 func opVFP(c *CPU, i *inst) {
-	f, op := single, i.imm2
-	if i.ra != 0 {
-		f = double
-	}
+	f, op := vfpFormats[i.ra&3], i.imm2
 	a, b := c.vreg(i.rn, f), c.vreg(i.rm, f)
-	if op >= vMUL && op <= vDIV && op != vNMUL {
+	if op >= vMUL && op <= vDIV && op != vNMUL && i.ra != raHalf {
 		if r, ok := c.hard(op, a, b, f); ok {
 			c.setVreg(i.rd, r, f)
 			c.PC += uint64(i.n)
@@ -214,6 +250,7 @@ func opVFP(c *CPU, i *inst) {
 		}
 	}
 	p := c.fpu()
+	p.fz16 = i.ra == raHalf && c.FPSCR&fpscrFZH != 0
 	neg := f.sign()
 	var r uint64
 	switch op {
@@ -284,11 +321,15 @@ func opVFP(c *CPU, i *inst) {
 		if i.typ == 0 && r>>(i.amt-1) != 0 { // fills the register
 			r |= ^uint64(0) << i.amt
 		}
-		if f == single {
+		if f != double {
 			r &= 0xffffffff
 		}
 	case vCVTY:
-		v := int64(c.vreg(i.rd, f)) << (64 - i.amt)
+		v := int64(c.D[i.rd&31])
+		if f != double {
+			v = int64(c.s(i.rd))
+		}
+		v <<= 64 - i.amt
 		if i.typ != 0 {
 			v = int64(uint64(v) >> (64 - i.amt))
 		} else {
@@ -301,6 +342,9 @@ func opVFP(c *CPU, i *inst) {
 		h := uint64(p.toHalf(b, c.FPSCR&fpscrAHP != 0, f))
 		at := 16 * i.amt
 		r, f = c.s(i.rd)&^(0xffff<<at)|h<<at, single
+	case vCVTBF:
+		at := 16 * i.amt
+		r = c.s(i.rd)&^(0xffff<<at) | p.convert(b, single, brain)<<at
 	case vSEL:
 		if r = b; condTab[i.typ&15]>>(c.NZCV>>28)&1 != 0 {
 			r = a
@@ -431,7 +475,7 @@ func opVmrs(c *CPU, i *inst) {
 }
 
 // fpscrMask are the bits a program can change: not the vector lengths of VFPv2.
-const fpscrMask = 0xf7c0009f
+const fpscrMask = 0xf7c8009f
 
 func opVmsr(c *CPU, i *inst) {
 	c.FPSCR = c.R[i.rm] & fpscrMask
