@@ -24,6 +24,15 @@ type faultInfo struct {
 	code  int32
 	addr  uint64
 	pc    uint64
+
+	filter *kernel.SigInfo // all of it, for a call that a filter of the program traps
+}
+
+func (f *faultInfo) info() kernel.SigInfo {
+	if f.filter != nil {
+		return *f.filter
+	}
+	return kernel.SigInfo{Signo: f.signo, Code: f.code, Addr: f.addr}
 }
 
 // signalFrame is what rt_sigreturn puts back besides what is in the ucontext.
@@ -120,7 +129,7 @@ func (e *Emulator) run(pc uint64, start func(pc uint64) (expired bool, err error
 			var undefined *arm64.UndefinedError
 			if errors.As(err, &undefined) {
 				at, _ := e.be.RegRead(emu.RegPC) // with the Thumb bit, if it has one
-				e.fault = &faultInfo{kernel.SIGILL, illOpc, undefined.PC, at}
+				e.fault = &faultInfo{signo: kernel.SIGILL, code: illOpc, addr: undefined.PC, pc: at}
 			}
 		} else if e.fault == nil && !e.resume && !stepping { // nearly every run
 			return expired, nil
@@ -135,7 +144,7 @@ func (e *Emulator) run(pc uint64, start func(pc uint64) (expired bool, err error
 			if err := e.be.RegWrite(emu.RegPC, fault.pc); err != nil {
 				return expired, err
 			}
-			if e.traceStop(t, fault.signo, kernel.SigInfo{Signo: fault.signo, Code: fault.code, Addr: fault.addr}) {
+			if e.traceStop(t, fault.signo, fault.info()) {
 				return false, nil
 			}
 			if !e.deliverPending() {
@@ -154,8 +163,7 @@ func (e *Emulator) run(pc uint64, start func(pc uint64) (expired bool, err error
 				e.fatal = fault.signo
 				return expired, err
 			}
-			info := kernel.SigInfo{Signo: fault.signo, Code: fault.code, Addr: fault.addr}
-			if e.be.RegWrite(emu.RegPC, fault.pc) != nil || !e.pushSignal(info, act) {
+			if e.be.RegWrite(emu.RegPC, fault.pc) != nil || !e.pushSignal(fault.info(), act) {
 				return expired, err
 			}
 			e.stopNote = ""
@@ -381,7 +389,7 @@ func (e *Emulator) memFault(addr, pc uint64) {
 	if _, err := e.be.MemRead(addr, 1); err == nil {
 		code = segvAccErr
 	}
-	e.fault = &faultInfo{kernel.SIGSEGV, code, addr, pc}
+	e.fault = &faultInfo{signo: kernel.SIGSEGV, code: code, addr: addr, pc: pc}
 }
 
 func (e *Emulator) dropSignalFrames() {

@@ -1,0 +1,140 @@
+== kind 1
+give 2
+take: 2 "ab" fds 1 flags 0
+read 5 of the same place: tents, cloexec 0, same file 1
+cloexec 1 flags 0
+next: 4 "abcd" fds 1 flags 0
+next: 4 "efgh" fds 1 flags 0
+next: -11
+next: -11
+a part: 1 "w" fds 2 flags 0
+the rest: 3 "xyz" fds 0 flags 0
+room for one: 1 "q" fds 1 flags 8
+no room: 1 "q" fds 0 flags 8
+a look: 1 "p" fds 1 flags 0
+and then: 1 "p" fds 1 flags 0
+nothing but it 0
+nothing: -11
+on its way: poll 0 0, lost: poll 1 10 read 0
+bad -9 of me 1 of init -1 of root -1
+not asked: 1 "m" fds 0 flags 0
+ask 0
+asked: 3 "who" fds 0 flags 0 from me 1 1
+both: 3 "who" fds 1 flags 0 from me 1 1
+of a child: 5 "child" fds 1 flags 0 from another 1 1
+exit 0
+mixed: 1 "1" fds 0 flags 0 from me 1 1
+mixed: 1 "2" fds 0 flags 0 from another 1 1
+mixed: 1 "3" fds 0 flags 0 from me 1 1
+peer 1 1
+to a child 1
+== kind 2
+give 2
+take: 2 "ab" fds 1 flags 0
+read 5 of the same place: tents, cloexec 0, same file 1
+cloexec 1 flags 0
+next: 2 "ab" fds 0 flags 0
+next: 2 "cd" fds 1 flags 0
+next: 2 "ef" fds 0 flags 0
+next: 2 "gh" fds 1 flags 0
+a part: 1 "w" fds 2 flags 20
+the rest: -11
+room for one: 1 "q" fds 1 flags 8
+no room: 1 "q" fds 0 flags 8
+a look: 1 "p" fds 1 flags 0
+and then: 1 "p" fds 1 flags 0
+nothing but it 0
+nothing: 0 "" fds 1 flags 0
+on its way: poll 0 0, lost: poll 1 10 read 0
+bad -9 of me 1 of init -1 of root -1
+not asked: 1 "m" fds 0 flags 0
+ask 0
+asked: 3 "who" fds 0 flags 0 from me 1 1
+both: 3 "who" fds 1 flags 0 from me 1 1
+of a child: 5 "child" fds 1 flags 0 from another 1 1
+exit 0
+mixed: 1 "1" fds 0 flags 0 from me 1 1
+mixed: 1 "2" fds 0 flags 0 from another 1 1
+mixed: 1 "3" fds 0 flags 0 from me 1 1
+peer 1 1
+to a child 1
+== kind 5
+give 2
+take: 2 "ab" fds 1 flags 0
+read 5 of the same place: tents, cloexec 0, same file 1
+cloexec 1 flags 0
+next: 2 "ab" fds 0 flags 0
+next: 2 "cd" fds 1 flags 0
+next: 2 "ef" fds 0 flags 0
+next: 2 "gh" fds 1 flags 0
+a part: 1 "w" fds 2 flags 20
+the rest: -11
+room for one: 1 "q" fds 1 flags 8
+no room: 1 "q" fds 0 flags 8
+a look: 1 "p" fds 1 flags 0
+and then: 1 "p" fds 1 flags 0
+nothing but it 0
+nothing: 0 "" fds 1 flags 0
+on its way: poll 0 0, lost: poll 1 10 read 0
+bad -9 of me 1 of init -1 of root -1
+not asked: 1 "m" fds 0 flags 0
+ask 0
+asked: 3 "who" fds 0 flags 0 from me 1 1
+both: 3 "who" fds 1 flags 0 from me 1 1
+of a child: 5 "child" fds 1 flags 0 from another 1 1
+exit 0
+mixed: 1 "1" fds 0 flags 0 from me 1 1
+mixed: 1 "2" fds 0 flags 0 from another 1 1
+mixed: 1 "3" fds 0 flags 0 from me 1 1
+peer 1 1
+to a child 1
+header 0: -22
+header 1: 1 then 1
+header 2: -22
+header 3: -22
+header 4: -22
+header 5: 1 then 1
+header 6: 1 then 1
+header 7: -22
+bind 0 listen 0 connect 0 give 5
+accepted: 5 "early" fds 1 flags 0
+peer 0 1 1 child 1
+of who ended: 3 "far" fds 1 flags 0
+to a name 2 2
+one: 2 "dg" fds 1 flags 0 from nobody 65534 65534
+two: 2 "dh" fds 0 flags 0 from me 1 1
+== locks
+own 0 0 0 wrong mode -9 -9 odd -22 -22 -22 end 0 back 0 -22 fd -9
+child [1 8+1 parent] [1 10+25 parent] [1 55+5 parent] [0 free] [0 100+1 parent] -11 0 -11
+a hole 0 [1 10+4 parent] [0 free] [1 20+15 parent] to read 0 [0 free] [1 25+10 parent] 0 joined 0 [1 8+1 parent] closed [0 free]
+small 0 0 [1 7+2 1] 0
+let go 0 waited 0 turn 2 exit 0
+both -35 exit 1 after it 0
+a signal -4
+open file 0 same 0 another -11 [1 0+15 file] [1 0+15 file] process -11 child 0 -11 pid -22 one closed -11 both 0
+flock 0 again 0 another -11 share -11 fcntl 0 down 0 share 0 up -11 lost 0 [0 -11] of a child exit 0 still -11 closed 0 odd -22 -22 -9 pipe 0
+waited 0 turn 2 exit 0
+== filters
+without -13 exit 0told 1 set 0 getppid -7 mode 2 child exit 7 exit 0
+ [signal 31 code 1 errno 33 call 1 arch 1] gives 777trap exit 0
+trap without a handler signal 31
+blocked trap signal 31
+kill signal 31 thread signal 31 unknown signal 31-38 trace exit 01 log exit 0
+-9 1by arguments exit 0
+-2three exit 0
+-203sums exit 0
+-4095 none 0a big error exit 0
+-22 -22 -22 -22 -22 -22 -22 -22wrong exit 0
+ 0 0 -95 -22 -22 0 -22call exit 0
+0 thread -11all threads exit 0
+0 thread 0 thread -11one thread exit 0
+tracer: stop 19 options 0 event 705 message 5 then exit 0
+== options
+caps keep 0 0 1 -22 read 0 -22 drop -1 bits 16 -1 ambient 0 -1 0 -22
+slack 50000 1234 child 1234 1234
+timing 0 0 -22 perf 0 0 memory failures 2 0 1 0 2 -22
+huge pages 0 0 1 child 1 odd -22 memory map -1 flusher -1 unknown -22 privileges -22 -22 1 child 1
+reaper 0 1 of a child 0 left to it 1 with 23 0 exit 0
+0 [50 100] last 49 -24 pair -24 dup 49 -24 high -9 -22 child [50 100] up 0 too far -1 crossed -22 none -22files exit 0
+0 0 [0 5] nobody -3 of the parent 1prlimit exit 0
+90 10 -27 -27 0size signal 25

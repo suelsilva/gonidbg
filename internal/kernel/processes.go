@@ -38,6 +38,7 @@ type Process struct {
 	prctl   map[int32]uint64 // by the PR_GET_ option
 	timers  map[int]timer    // POSIX timers by id
 	timerID int
+	limits  map[uint64][2]uint64
 
 	group, session int // 0: its own
 	tells          int // the signal for the parent when it ends
@@ -108,9 +109,26 @@ func (c *Context) allFiles() iter.Seq[*openFile] {
 				if !yield(f) {
 					return
 				}
+				if f.sock != nil {
+					for _, x := range f.sock.inbox {
+						if x.with != nil && !yieldAll(x.with.files, yield) {
+							return
+						}
+					}
+				}
 			}
 		}
+		c.inFlight(yield)
 	}
+}
+
+func yieldAll(files []*openFile, yield func(*openFile) bool) bool {
+	for _, f := range files {
+		if !yield(f) {
+			return false
+		}
+	}
+	return true
 }
 
 // Switch makes another process the one that runs. sameMemory says that they share it.
@@ -182,12 +200,17 @@ func (c *Context) Fork(pid int, flags uint64) *Process {
 	p := &Process{
 		Pid: pid, ParentPid: c.Pid, Comm: c.ThreadName(), Mem: c.Mem, CodeTouched: c.CodeTouched, brkCur: c.brkCur,
 		files: c.fdTable(), cloexec: c.cloexec, cwd: c.cwd, umask: c.umask, prctl: copyMap(c.prctl),
-		group: c.groupID(), session: c.sessionID(), tells: int(flags & 0xff),
+		group: c.groupID(), session: c.sessionID(), tells: int(flags & 0xff), limits: copyMap(c.limits),
 	}
+	c.inheritFilters(pid)
 	if flags&CloneParent != 0 {
 		p.ParentPid = c.ParentPid
 	}
 	delete(p.prctl, prGetPdeathsig)
+	delete(p.prctl, prGetSubreaper)
+	if v := c.timerSlack(); v != defaultSlack {
+		set(&p.prctl, slackAtStart, v)
+	}
 	if flags&CloneFiles == 0 {
 		p.files, p.cloexec = maps.Clone(c.files), copyMap(c.cloexec)
 	} else if c.cloexec == nil {
@@ -228,7 +251,10 @@ func (c *Context) End() {
 		if p.ParentPid != c.Pid || p == &c.Process {
 			continue
 		}
-		p.ParentPid = 1
+		p.ParentPid = c.reaper()
+		if parent := c.processOf(p.ParentPid); p.ended && parent != nil { // which hears of it now
+			c.tellOf(p, parent)
+		}
 		if sig := int(p.prctl[prGetPdeathsig]); sig != 0 && !p.ended {
 			c.as(p, func() { c.raise(0, SigInfo{Signo: sig, Code: siUser, Pid: c.Pid}) })
 		}
@@ -237,6 +263,26 @@ func (c *Context) End() {
 		c.tellParent(cldExited)
 	}
 	c.forgetOrphans()
+}
+
+// reaper is who gets the children of the process that runs: the nearest of those it comes
+// from that has asked for it, or init.
+func (c *Context) reaper() int {
+	for p := c.processOf(c.ParentPid); p != nil; p = c.processOf(p.ParentPid) {
+		if !p.ended && p.prctl[prGetSubreaper] != 0 {
+			return p.Pid
+		}
+	}
+	return 1
+}
+
+// tellOf sends a process the signal for the end of another.
+func (c *Context) tellOf(p, parent *Process) {
+	info := SigInfo{Signo: SIGCHLD, Code: cldExited, Pid: p.Pid, Value: uint64(p.ExitCode & 0xff)}
+	if p.Signal != 0 {
+		info.Code, info.Value = cldKilled, uint64(p.Signal)
+	}
+	c.as(parent, func() { c.raise(0, info) })
 }
 
 func sameMap(a, b map[int32]*openFile) bool {

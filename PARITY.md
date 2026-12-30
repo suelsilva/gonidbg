@@ -21,6 +21,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | APK | done | Manifest, v1/v2/v3 certificates, assets |
 | `libandroid`, `libjnigraphics` | done | Assets, bitmaps, looper, sensors, configuration and shared memory. Compared with a real Android line by line (`emulator/testdata/ndk.c`). The sensors are those of the device, and measure what a phone on a table would, or `Config.SensorReading`; Java's `SensorManager`, `DisplayMetrics` and `Configuration` agree. Windows, input, choreographer and hardware buffers are stubs |
 | Shared mappings | done | Of `memfd`, `ashmem` and files: one page at several addresses, each with its own protection, and code written at one runs at another. `read`, `write`, `ftruncate`, `mremap` and a private mapping see what Linux's do, line by line (`emulator/testdata/mappings.c`). Beyond the end of a file there are zeros, and not a `SIGBUS`. `interp` engine; on the others each mapping is a copy |
+| Between processes | done | Descriptors and credentials through Unix sockets; locks (`fcntl`, `F_OFD_*`, `flock`) with waiting and `EDEADLK`; `seccomp` filters, with every action and `PTRACE_EVENT_SECCOMP`; `setrlimit` kept, and obeyed for descriptors and the size of files. Compared with Linux line by line, in both ABIs (`emulator/testdata/sharing.c`) |
 | `libmediandk` | no | |
 | System calls | done | All that Android 14's libc makes. An application is refused the privileged ones, and hard links |
 | Network sockets | done | Off unless `Config.Network` says otherwise: `socket` fails with `EACCES`, as for an app without permission. See [Network](#network). TCP, UDP and Unix sockets, compared with Linux line by line (`emulator/testdata/network.c`). Out of the guest, only IPv4 and only what it starts. Descriptors sent through a Unix socket (`SCM_RIGHTS`) are lost |
@@ -89,11 +90,11 @@ later comes in here.
    files, `CertPath` and lists of revoked certificates, `FileTime` of a `ZipEntry`,
    encoders and decoders of charsets, charsets other than UTF and Latin-1, `AES/GCM-SIV`, new
    parameters for DSA and DH, and `X509Certificate.toString`, which is OpenSSL's.
-3. Descriptors sent through a Unix socket (`SCM_RIGHTS`), and who sent them.
-4. Locks on files between processes (`fcntl`, `F_OFD_*`, `flock`). All are granted.
-5. Filters of system calls (`seccomp`), which a program may set up for itself.
-6. Smaller calls: the rest of `prctl`, limits that are kept once set, the 32-bit
-   `sigsuspend`, `chown32` and `lchown32`, `setsockopt` for groups of UDP.
+3. Done: descriptors sent through a Unix socket, and who sent them.
+4. Done: locks on files, of processes, of open files, and `flock`.
+5. Done: filters of system calls that a program sets up for itself, but for the one that
+   answers through a descriptor (`SECCOMP_FILTER_FLAG_NEW_LISTENER`).
+6. Done: the rest of `prctl`, the limits of a process, and the old calls of 32 bits.
 7. Reading a mapped file beyond its end gives zeros; a device sends `SIGBUS`.
 8. An atomic instruction on an address that is not aligned, and `BTI`, which is told of but
    does not stop a jump to the wrong place.

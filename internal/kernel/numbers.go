@@ -81,12 +81,14 @@ const (
 	SYS_wait4                  = 260
 	SYS_syncfs                 = 267
 	SYS_memfd_create           = 279
+	SYS_seccomp                = 277
 	SYS_membarrier             = 283
 	SYS_close_range            = 436
 )
 
 func init() {
 	for n, s := range map[uint64]string{
+		SYS_seccomp:                "seccomp",
 		SYS_flock:                  "flock",
 		SYS_mount:                  "mount",
 		SYS_truncate:               "truncate",

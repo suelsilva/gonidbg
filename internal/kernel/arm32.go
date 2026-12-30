@@ -31,7 +31,7 @@ var arm32Names = map[uint64]string{
 	1: "exit", 2: "fork", 3: "read", 4: "write", 5: "open", 6: "close", 8: "creat", 9: "link", 10: "unlink", 11: "execve", 12: "chdir",
 	14: "mknod", 15: "chmod", 19: "lseek", 20: "getpid", 26: "ptrace", 29: "pause", 33: "access", 34: "nice", 36: "sync", 37: "kill", 38: "rename",
 	39: "mkdir", 40: "rmdir", 41: "dup", 42: "pipe", 43: "times", 45: "brk", 54: "ioctl", 55: "fcntl", 57: "setpgid", 60: "umask", 63: "dup2",
-	64: "getppid", 65: "getpgrp", 66: "setsid", 67: "sigaction", 73: "sigpending", 75: "setrlimit", 77: "getrusage", 78: "gettimeofday", 79: "settimeofday",
+	64: "getppid", 65: "getpgrp", 66: "setsid", 67: "sigaction", 72: "sigsuspend", 73: "sigpending", 75: "setrlimit", 77: "getrusage", 78: "gettimeofday", 79: "settimeofday",
 	83: "symlink", 85: "readlink", 88: "reboot", 91: "munmap", 92: "truncate", 93: "ftruncate", 94: "fchmod", 96: "getpriority", 97: "setpriority",
 	104: "setitimer", 105: "getitimer", 114: "wait4", 116: "sysinfo", 118: "fsync", 119: "sigreturn", 120: "clone", 122: "uname",
 	125: "mprotect", 126: "sigprocmask", 132: "getpgid", 133: "fchdir", 136: "personality", 140: "_llseek", 141: "getdents", 142: "_newselect",
@@ -41,7 +41,7 @@ var arm32Names = map[uint64]string{
 	174: "rt_sigaction", 175: "rt_sigprocmask", 176: "rt_sigpending", 177: "rt_sigtimedwait", 178: "rt_sigqueueinfo", 179: "rt_sigsuspend",
 	180: "pread64", 181: "pwrite64", 183: "getcwd", 186: "sigaltstack", 187: "sendfile", 190: "vfork", 191: "getrlimit", 192: "mmap2",
 	193: "truncate64", 194: "ftruncate64", 195: "stat64", 196: "lstat64", 197: "fstat", 199: "getuid", 200: "getgid", 201: "geteuid", 202: "getegid",
-	203: "setreuid", 204: "setregid", 205: "getgroups", 206: "setgroups", 207: "fchown", 208: "setresuid", 209: "getresuid", 210: "setresgid",
+	203: "setreuid", 204: "setregid", 205: "getgroups", 206: "setgroups", 198: "lchown32", 207: "fchown", 212: "chown32", 208: "setresuid", 209: "getresuid", 210: "setresgid",
 	211: "getresgid", 213: "setuid", 214: "setgid", 217: "getdents64", 219: "mincore", 220: "madvise", 221: "fcntl64", 224: "gettid", 225: "readahead",
 	238: "tkill", 239: "sendfile64", 240: "futex", 241: "sched_setaffinity", 242: "sched_getaffinity", 248: "exit_group", 250: "epoll_create",
 	251: "epoll_ctl", 252: "epoll_wait", 256: "set_tid_address", 257: "timer_create", 258: "timer_settime", 259: "timer_gettime",
@@ -86,6 +86,13 @@ var arm32Calls = map[string]func(c *Context, a [6]uint64) (num uint64, args [6]u
 	"fork": func(*Context, [6]uint64) (uint64, [6]uint64) { return SYS_clone, [6]uint64{SIGCHLD} },
 	"vfork": func(*Context, [6]uint64) (uint64, [6]uint64) {
 		return SYS_clone, [6]uint64{CloneVfork | CloneVM | SIGCHLD}
+	},
+
+	"chown32": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_fchownat, [6]uint64{workDirFd, a[0], a[1], a[2]}
+	},
+	"lchown32": func(_ *Context, a [6]uint64) (uint64, [6]uint64) {
+		return SYS_fchownat, [6]uint64{workDirFd, a[0], a[1], a[2], atSymlinkNofollow}
 	},
 
 	// A 64-bit argument starts at an even register: some have a gap before it.
@@ -250,8 +257,15 @@ func (c *Context) Call() (num uint64, args [6]uint64) {
 	return arm32Call | eabi, args
 }
 
+// ARM32fcntl64 is fcntl64 as Call gives it.
+const ARM32fcntl64 = arm32Call | 221
+
+// ARM32sigsuspend is the old one, with the mask in the third argument.
+const ARM32sigsuspend = arm32Call | 72
+
 // arm32Handlers are the calls that only 32-bit code has, by EABI number.
 var arm32Handlers = map[uint64]Handler{
+	72: func(*Context, [6]uint64) int64 { return -EINTR },
 	arm32SetTLS: func(c *Context, a [6]uint64) int64 {
 		_ = c.B.RegWrite(emu.RegTPIDR_EL0, a[0])
 		return 0
@@ -317,7 +331,11 @@ var arm32Handlers = map[uint64]Handler{
 	},
 	221: func(c *Context, a [6]uint64) int64 { // fcntl64: the locks have numbers of their own
 		if a[1] >= 12 && a[1] <= 14 { // F_GETLK64, F_SETLK64, F_SETLKW64
-			a[1] -= 7
+			f := c.fdTable()[int32(a[0])]
+			if f == nil {
+				return -EBADF
+			}
+			return c.lockCall(f, a[1]-7, a[2], true)
 		}
 		return sysFcntl(c, a)
 	},

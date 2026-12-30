@@ -874,7 +874,7 @@ func (e *Emulator) setTraps() {
 	running := func() *debugRegs { return e.debug[e.kctx.ThreadID()] }
 	trap := func(b emu.Backend, addr uint64) {
 		pc, _ := b.RegRead(emu.RegPC)
-		e.fault = &faultInfo{kernel.SIGTRAP, trapHW, addr, pc}
+		e.fault = &faultInfo{signo: kernel.SIGTRAP, code: trapHW, addr: addr, pc: pc}
 	}
 	at := map[debugReg]bool{}
 	for _, d := range e.debug {

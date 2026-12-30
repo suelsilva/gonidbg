@@ -60,6 +60,11 @@ func (c *Context) WaitFor(num uint64, a [6]uint64) (w Wait, ok bool) {
 		}
 		w.Timeout = forever(f.sock.sendWithin)
 		ready, w.Restarts = func() bool { return c.connected(f) }, w.Timeout < 0
+	case SYS_flock, SYS_fcntl, arm32Call | 221:
+		if ready, ok = c.waitToLock(num, a); !ok {
+			return w, false
+		}
+		w.Restarts = true
 	case SYS_accept, SYS_accept4:
 		f := c.fdTable()[int32(a[0])]
 		if f == nil || f.sock == nil || !f.sock.listening || f.flags&oNONBLOCK != 0 || num == SYS_accept4 && a[3]&^acceptFlags != 0 {
@@ -116,14 +121,18 @@ func (c *Context) WaitFor(num uint64, a [6]uint64) (w Wait, ok bool) {
 		}
 		want := binary.LittleEndian.Uint64(b)
 		ready = func() bool { return c.pendingIn(want) >= 0 }
-	case SYS_rt_sigsuspend:
-		b, err := c.B.MemRead(a[0], 8)
-		if err != nil {
-			return w, false
+	case SYS_rt_sigsuspend, ARM32sigsuspend:
+		mask := uint64(uint32(a[2]))
+		if num == SYS_rt_sigsuspend {
+			b, err := c.B.MemRead(a[0], 8)
+			if err != nil {
+				return w, false
+			}
+			mask = binary.LittleEndian.Uint64(b)
 		}
 		if _, repeated := c.sig.suspended[c.tid()]; !repeated {
 			set(&c.sig.suspended, c.tid(), c.SigMask())
-			c.SetSigMask(binary.LittleEndian.Uint64(b))
+			c.SetSigMask(mask)
 		}
 		ready = func() bool { return false }
 	default:
@@ -138,6 +147,7 @@ func (c *Context) WaitFor(num uint64, a [6]uint64) (w Wait, ok bool) {
 		case ready():
 			return WaitReady
 		case c.SignalReady():
+			delete(c.lockWaits, c.Pid)
 			return WaitInterrupted
 		}
 		return WaitMore

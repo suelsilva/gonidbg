@@ -33,6 +33,17 @@ func (c *Context) StartThread(tid int) {
 	if s := c.sched[c.tid()]; s != (schedState{}) {
 		set(&c.sched, tid, s)
 	}
+	c.inheritFilters(tid)
+}
+
+// inheritFilters gives a new thread or process those of the running one.
+func (c *Context) inheritFilters(tid int) {
+	if f := c.filters[c.tid()]; f != nil {
+		set(&c.filters, tid, f)
+	}
+	if c.strict[c.tid()] {
+		set(&c.strict, tid, true)
+	}
 }
 
 // EndThread forgets a thread.
@@ -45,6 +56,8 @@ func (c *Context) EndThread(tid, code int) {
 	delete(c.sig.suspended, tid)
 	delete(c.names, tid)
 	delete(c.sched, tid)
+	delete(c.filters, tid)
+	delete(c.strict, tid)
 	c.dropPending(func(p pendingSignal) bool { return p.tid == tid })
 }
 

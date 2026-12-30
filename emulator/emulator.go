@@ -670,6 +670,15 @@ func New(cfg Config) (_ *Emulator, err error) {
 		return slices.ContainsFunc(e.fibers, func(f *fiber) bool { return f.tid == tid && f.state != fsDone && f.proc == e.current() })
 	}
 
+	e.kctx.Threads = func() (tids []int) {
+		for _, f := range e.fibers {
+			if f.state != fsDone && f.proc == e.current() && f.tid != e.kctx.ThreadID() {
+				tids = append(tids, f.tid)
+			}
+		}
+		return tids
+	}
+
 	e.fs.Tasks = func() []vfs.Task {
 		tasks := []vfs.Task{{Tid: e.kctx.Pid, Name: e.kctx.NameOf(e.kctx.Pid)}}
 		for _, f := range e.fibers {
@@ -1005,7 +1014,7 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 		insn, _ := e.insnAt(at)
 		e.stopNote = fmt.Sprintf("non-syscall exception %d (insn %#08x)", intno, insn)
 		if insn&0xffe0001f == 0xd4200000 || e.abi.ptr == 4 { // BRK; BKPT, the only one there
-			e.fault = &faultInfo{kernel.SIGTRAP, trapBrkpt, at, pc}
+			e.fault = &faultInfo{signo: kernel.SIGTRAP, code: trapBrkpt, addr: at, pc: pc}
 		}
 		e.logf("[cpu] non-syscall exception at pc=0x%x (insn=%#08x intno=%d) %s — stopping",
 			pc, insn, intno, e.NearestSym(pc))
@@ -1051,6 +1060,9 @@ func (e *Emulator) onInterrupt(b emu.Backend, intno uint32) {
 			return
 		}
 		defer e.callExit(b, t)
+	}
+	if e.kctx.Filtering() && e.filtered(b, t) {
+		return
 	}
 	sched := isSchedSyscall(num)
 	if !e.canSuspend() { // (a thread that can be suspended is preempted instead, below)

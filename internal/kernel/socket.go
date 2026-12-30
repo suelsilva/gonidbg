@@ -27,7 +27,7 @@ func sysSocketpair(c *Context, a [6]uint64) int64 {
 	x, y := c.nextPipeID-1, c.nextPipeID
 	flags := uint32(a[1])&oNONBLOCK | oRDWR
 	mk := func(rx, tx int) int32 {
-		return c.allocFd(&openFile{path: "socket:", kind: fkSocket, pipeID: rx, peerPipe: tx, sockType: int(kind), flags: flags})
+		return c.allocFd(&openFile{path: "socket:", kind: fkSocket, pipeID: rx, peerPipe: tx, sockType: int(kind), flags: flags, peer: c.credentials()})
 	}
 	p, q := mk(x, y), mk(y, x)
 	if a[1]&oCLOEXEC != 0 {
@@ -82,10 +82,15 @@ func (c *Context) sendQueue(f *openFile, d []byte) int64 {
 	if len(c.pipes[f.peerPipe])+len(d) > maxPipeBuf {
 		return -EAGAIN
 	}
+	size := len(d)
 	if f.framed() {
+		size += 4
 		c.pipes[f.peerPipe] = binary.LittleEndian.AppendUint32(c.pipes[f.peerPipe], uint32(len(d)))
 	}
 	c.pipes[f.peerPipe] = append(c.pipes[f.peerPipe], d...)
+	if w := c.takeWith(f, c.asks(f.peerPipe)); size > 0 {
+		c.attach(f.peerPipe, size, w)
+	}
 	c.wrote(f.peerPipe)
 	return int64(len(d))
 }
@@ -125,7 +130,15 @@ func (c *Context) recvQueue(f *openFile, n uint64, peek bool) (d []byte, whole i
 		head, whole = 4, int(binary.LittleEndian.Uint32(q))
 	}
 	take := int(min(uint64(whole), n))
+	if s := c.controls[f.pipeID]; s != nil && !f.framed() {
+		take = s.upTo(take, f.passCred)
+	}
 	d = append([]byte(nil), q[head:head+take]...)
+	if f.framed() {
+		c.came.files, c.came.who = c.detach(f.pipeID, head+whole, peek)
+	} else {
+		c.came.files, c.came.who = c.detach(f.pipeID, take, peek)
+	}
 	if !peek {
 		used := head + take
 		if f.framed() { // the rest of a message that did not fit is lost
@@ -290,8 +303,17 @@ func sysSendmsg(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
+	if h[4] != 0 && h[5] != 0 && f.unix() {
+		if c.with, err = c.controlOf(h[4], h[5]); err != 0 {
+			return err
+		}
+	}
+	defer func() { c.with = nil }()
 	return c.send(f, d, to)
 }
+
+// unix reports whether f is a Unix socket, of a pair or not.
+func (f *openFile) unix() bool { return !f.netlink && (f.sock == nil || f.sock.family == afUnixFamily) }
 
 func sysRecvmsg(c *Context, a [6]uint64) int64 {
 	f, err := c.socket(a[0])
@@ -319,9 +341,9 @@ func sysRecvmsg(c *Context, a [6]uint64) int64 {
 		d = d[k:]
 	}
 	// msg_namelen, msg_controllen and msg_flags
-	flags := uint32(0)
+	flags := uint32(a[2] & msgCmsgCloexec)
 	if f.framed() && whole > n {
-		flags = msgTrunc
+		flags |= msgTrunc
 	}
 	if h[0] != 0 {
 		if len(from) > 0 {
@@ -329,7 +351,19 @@ func sysRecvmsg(c *Context, a [6]uint64) int64 {
 		}
 		_ = c.B.MemWrite(a[1]+c.word(), binary.LittleEndian.AppendUint32(nil, uint32(len(from))))
 	}
-	_ = c.putWords(a[1]+5*c.word(), 0)
+	used := uint64(0)
+	if f.unix() {
+		room := h[5]
+		if h[4] == 0 {
+			room = 0
+		}
+		var more uint32
+		if used, more, err = c.putControl(f, h[4], room, c.came, a[2]); err != 0 {
+			return err
+		}
+		flags |= more
+	}
+	_ = c.putWords(a[1]+5*c.word(), used)
 	_ = c.B.MemWrite(a[1]+6*c.word(), binary.LittleEndian.AppendUint32(nil, flags))
 	if a[2]&msgTrunc != 0 && f.framed() {
 		return int64(whole)
@@ -451,7 +485,11 @@ func (c *Context) pairOption(f *openFile, level, name uint64) []byte {
 	case soSndbuf, soRcvbuf:
 		v[0] = 212992
 	case soPeercred:
-		v = []uint32{uint32(c.Pid), AppUID, AppUID}
+		v = []uint32{uint32(f.peer.pid), f.peer.uid, f.peer.gid}
+	case soPasscred:
+		if f.passCred {
+			v[0] = 1
+		}
 	case soDomain:
 		if v[0] = afUnixFamily; f.netlink {
 			v[0] = afNetlink
@@ -471,6 +509,17 @@ func sysSetsockopt(c *Context, a [6]uint64) int64 {
 	f, err := c.socket(a[0])
 	if err != 0 {
 		return err
+	}
+	if a[1] == solSocket && a[2] == soPasscred && f.unix() {
+		b, e := c.B.MemRead(a[3], 4)
+		switch {
+		case a[4]&0xffffffff < 4:
+			return -EINVAL
+		case e != nil:
+			return -EFAULT
+		}
+		f.passCred = binary.LittleEndian.Uint32(b) != 0
+		return 0
 	}
 	if f.sock != nil {
 		return c.setOption(f, a[1], a[2], a[3], a[4]&0xffffffff)

@@ -155,6 +155,10 @@ const (
 	ENOSYS  = 38
 
 	ENOTEMPTY = 39
+	EMFILE    = 24
+	EDEADLK   = 35
+	EOVERFLOW = 75
+	ENOBUFS   = 105
 
 	ENOTSOCK        = 88
 	EDESTADDRREQ    = 89
@@ -239,6 +243,8 @@ type Context struct {
 	Arm32  bool // the guest is 32-bit code
 	// HasThread reports whether tid is a live thread other than the main one.
 	HasThread func(tid int) bool
+	// Threads are those of the process that runs, but for the running one.
+	Threads func() []int
 
 	// View is the policy on files: an error number for what the application may not do.
 	// nil: it may do anything.
@@ -279,6 +285,14 @@ type Context struct {
 	slept  time.Duration // sleeps added to a pinned clock (AdvanceClock)
 
 	pipes      map[int][]byte
+	controls   map[int]*sideband // what goes along with the messages of those
+	with       *attachment       // what the call that sends now sends along
+	came       arrival           // and what came along with what one receives now
+	locks      []fileLock
+	whole      []wholeLock      // flock's
+	lockWaits  map[int]fileLock // what each process waits for, by pid
+	filters    map[int]*filter  // seccomp's, by tid
+	strict     map[int]bool     // those that only read, write and end, by tid
 	nextPipeID int
 	nextPort   int                  // the last one given to a socket
 	wake       chan struct{}        // told when something happens outside
@@ -348,6 +362,9 @@ type openFile struct {
 	// unlinkedFrom is the path this file had before it was unlinked while open
 	// (path is then an orphanPrefix key).
 	unlinkedFrom string
+
+	passCred bool  // fkSocket: it is told who sends
+	peer     ucred // fkSocket: who made the other end; of one that listens, who has it listen
 }
 
 // name is the path to show for f (readlink on /proc/self/fd, strace).
@@ -384,6 +401,12 @@ type State struct {
 	slot       int // the place of process in those, or -1
 	tracees    map[int]*Tracee
 	pipes      map[int][]byte
+	controls   map[int]*sideband
+	locks      []fileLock
+	whole      []wholeLock
+	lockWaits  map[int]fileLock
+	filters    map[int]*filter
+	strict     map[int]bool
 	nextPipeID int
 	nextPort   int
 	nextOrphan int
@@ -425,8 +448,13 @@ func (c *Context) Snapshot() State {
 		fifos:      copyMap(c.fifos),
 		xattrs:     copyMap(c.xattrs),
 		watching:   c.watching,
+		lockWaits:  copyMap(c.lockWaits),
+		filters:    copyMap(c.filters),
+		strict:     copyMap(c.strict),
 	}
-	st.process, st.others, st.slot = copyProcesses(&c.Process, c.others, slices.Index(c.others, c.slot))
+	files := fileCopier{}
+	st.process, st.others, st.slot = copyProcesses(&c.Process, c.others, slices.Index(c.others, c.slot), files)
+	st.controls, st.locks, st.whole = files.controls(c.controls), files.locks(c.locks), files.whole(c.whole)
 	if c.rng != nil {
 		st.rng, _ = c.rng.MarshalBinary()
 	}
@@ -452,7 +480,11 @@ func (c *Context) Restore(st State) {
 	c.nextPipeID, c.nextPort = st.nextPipeID, st.nextPort
 	c.nextOrphan = st.nextOrphan
 	old, mem, touched := slices.Collect(c.allFiles()), c.Mem, c.CodeTouched
-	c.Process, c.others, _ = copyProcesses(&st.process, st.others, st.slot)
+	files := fileCopier{}
+	c.Process, c.others, _ = copyProcesses(&st.process, st.others, st.slot, files)
+	c.controls, c.locks, c.whole = files.controls(st.controls), files.locks(st.locks), files.whole(st.whole)
+	c.lockWaits, c.filters, c.strict = copyMap(st.lockWaits), copyMap(st.filters), copyMap(st.strict)
+	c.with, c.came = nil, arrival{}
 	c.Mem, c.CodeTouched, c.slot = mem, touched, nil
 	if st.slot >= 0 {
 		c.slot = c.others[st.slot]
@@ -480,12 +512,11 @@ func (c *Context) Restore(st State) {
 
 // copyProcesses copies all of them, and first the one that runs, which is at slot of the
 // others.
-func copyProcesses(running *Process, others []*Process, slot int) (Process, []*Process, int) {
-	seen := map[*openFile]*openFile{}
+func copyProcesses(running *Process, others []*Process, slot int, files fileCopier) (Process, []*Process, int) {
 	one := func(p *Process) Process {
 		q := *p
-		q.files, q.cloexec, q.sig = copyFiles(p.files, seen), copyMap(p.cloexec), p.sig.clone()
-		q.prctl, q.timers = copyMap(p.prctl), copyMap(p.timers)
+		q.files, q.cloexec, q.sig = files.table(p.files), copyMap(p.cloexec), p.sig.clone()
+		q.prctl, q.timers, q.limits = copyMap(p.prctl), copyMap(p.timers), copyMap(p.limits)
 		return q
 	}
 	first := one(running)
@@ -499,26 +530,6 @@ func copyProcesses(running *Process, others []*Process, slot int) (Process, []*P
 		list[i] = &q
 	}
 	return first, list, slot
-}
-
-func copyFiles(in map[int32]*openFile, seen map[*openFile]*openFile) map[int32]*openFile {
-	if in == nil {
-		return nil
-	}
-	// Descriptors made by dup share one open file description; keep them
-	// sharing in the copy.
-	out := make(map[int32]*openFile, len(in))
-	for k, v := range in {
-		cp := seen[v]
-		if cp == nil {
-			f := *v
-			f.sock = v.sock.clone()
-			cp = &f
-			seen[v] = cp
-		}
-		out[k] = cp
-	}
-	return out
 }
 
 func copyPipes(in map[int][]byte) map[int][]byte {
@@ -639,7 +650,8 @@ var table = map[uint64]Handler{
 
 	SYS_rt_tgsigqueueinfo: sysRtTgsigqueueinfo,
 
-	SYS_flock:           onFd,
+	SYS_flock:           sysFlock,
+	SYS_seccomp:         sysSeccomp,
 	SYS_sync:            ok,
 	SYS_syncfs:          onFd,
 	SYS_sync_file_range: onFd,
@@ -691,7 +703,7 @@ var table = map[uint64]Handler{
 	SYS_sched_get_priority_max: schedPriority(99),
 	SYS_sched_get_priority_min: schedPriority(1),
 	SYS_getrlimit:              sysGetrlimit,
-	SYS_setrlimit:              ok,
+	SYS_setrlimit:              sysSetrlimit,
 	SYS_settimeofday:           fails(EPERM),
 	SYS_clock_settime:          fails(EPERM),
 	SYS_perf_event_open:        fails(EACCES),
@@ -800,6 +812,9 @@ func (c *Context) Dispatch(num uint64, args [6]uint64) {
 	}
 	h := handlerOf(num)
 	var ret int64
+	if h != nil && c.lacksFiles(num, args) {
+		h = func(*Context, [6]uint64) int64 { return -EMFILE }
+	}
 	if num != SYS_clock_gettime && num != SYS_gettimeofday {
 		c.spins = 0
 	}
@@ -817,6 +832,10 @@ func (c *Context) Dispatch(num uint64, args [6]uint64) {
 	}
 	if ret == -EPIPE {
 		c.brokenPipe(num, args)
+	}
+	if lost := c.came.files; len(lost) > 0 {
+		c.came = arrival{}
+		c.lose(lost)
 	}
 	if c.Strace != nil {
 		who := ""
@@ -1087,6 +1106,11 @@ func sysMremap(c *Context, a [6]uint64) int64 {
 }
 
 func (c *Context) writeOverlay(f *openFile, off int64, d []byte, updatePos bool) int64 {
+	n, tooBig := c.fits(off, len(d))
+	if tooBig != 0 {
+		return tooBig
+	}
+	d = d[:n]
 	c.touch(f.path)
 	c.notify(f.path, inModify, 0)
 	w := c.wstore()
@@ -1871,6 +1895,12 @@ func (c *Context) closeFd(fd int32) {
 	if f == nil {
 		return
 	}
+	c.closeLocks(f)
+	c.release(f)
+}
+
+// release is what happens when a descriptor of f, or a message with one, has gone.
+func (c *Context) release(f *openFile) {
 	last := true // of the path, or of the pipe
 	for other := range c.allFiles() {
 		if other == f {
@@ -1879,6 +1909,8 @@ func (c *Context) closeFd(fd int32) {
 		last = last && other.path != f.path
 	}
 	c.notifyClosed(f)
+	c.releaseLocks(f)
+	c.dropMessages(f)
 	c.hangUp(f)
 	if !last {
 		return
@@ -1929,6 +1961,9 @@ func sysDup3(c *Context, a [6]uint64) int64 {
 	if oldfd == newfd || newfd < 0 {
 		return -EINVAL
 	}
+	if most, _ := c.Limit(limitFiles); uint64(newfd) >= most {
+		return -EBADF
+	}
 	var src *openFile
 	if oldfd >= 0 && oldfd <= 2 {
 		src = &openFile{path: "/dev/null", kind: fkNull}
@@ -1952,6 +1987,10 @@ func sysFcntl(c *Context, a [6]uint64) int64 {
 	}
 	switch cmd {
 	case 0, 1030: // F_DUPFD, F_DUPFD_CLOEXEC
+		most, _ := c.Limit(limitFiles)
+		if uint64(uint32(arg)) >= most {
+			return -EINVAL
+		}
 		if f == nil {
 			f = &openFile{path: "/dev/null", kind: fkNull}
 		}
@@ -1961,6 +2000,9 @@ func sysFcntl(c *Context, a [6]uint64) int64 {
 		}
 		t := c.fdTable()
 		for cand := minFd; cand < minFd+4096; cand++ {
+			if uint64(cand) >= most {
+				return -EMFILE
+			}
 			if _, busy := t[cand]; !busy {
 				t[cand] = f
 				set(&c.cloexec, cand, cmd == 1030)
@@ -1987,19 +2029,10 @@ func sysFcntl(c *Context, a [6]uint64) int64 {
 		}
 		return 0
 	case 5, 6, 7, 36, 37, 38: // F_GETLK, F_SETLK, F_SETLKW and the F_OFD_ ones
-		// Locks are between processes, and there is no other: all are granted.
-		const unlocked = 2            // F_UNLCK
-		b, err := c.B.MemRead(arg, 2) // l_type
-		if err != nil {
-			return -EFAULT
+		if f == nil {
+			f = &openFile{path: "/dev/null", kind: fkNull, flags: oRDWR}
 		}
-		if binary.LittleEndian.Uint16(b) > unlocked {
-			return -EINVAL
-		}
-		if cmd == 5 || cmd == 36 {
-			_ = c.B.MemWrite(arg, []byte{unlocked, 0})
-		}
-		return 0
+		return c.lockCall(f, cmd, arg, c.word() == 8 || cmd >= 36)
 	case 8, 9, 10, 11: // F_SETOWN, F_GETOWN, F_SETSIG, F_GETSIG: nobody is signalled
 		return 0
 	case 1031, 1032: // F_SETPIPE_SZ, F_GETPIPE_SZ
@@ -2056,6 +2089,9 @@ func sysFtruncate(c *Context, a [6]uint64) int64 {
 		return -EBADF
 	}
 	w := c.wstore()
+	if most, _ := c.Limit(limitFileSize); uint64(length) > most && length > int64(len(w[f.path])) {
+		return c.tooBig()
+	}
 	cur := w[f.path]
 	if int64(len(cur)) >= length {
 		w[f.path] = cur[:length]
@@ -3145,42 +3181,6 @@ func sysGetcwd(c *Context, a [6]uint64) int64 {
 		return -EFAULT
 	}
 	return int64(len(cwd))
-}
-
-// rlimit is the limits on a resource.
-// Limit is a resource limit, soft and hard.
-func (c *Context) Limit(resource uint64) (cur, max uint64) {
-	if l, ok := c.Limits[resource]; ok {
-		return l[0], l[1]
-	}
-	switch resource {
-	case 3: // RLIMIT_STACK
-		return 8 << 20, 8 << 20
-	case 7: // RLIMIT_NOFILE
-		return 1024, 4096
-	case 13: // RLIMIT_NICE: down to -20, for every process that init starts
-		return 40, 40
-	}
-	return ^uint64(0), ^uint64(0)
-}
-
-// sysGetrlimit uses longs, in which no limit is all ones too.
-func sysGetrlimit(c *Context, a [6]uint64) int64 {
-	cur, max := c.Limit(a[0])
-	return c.putWords(a[1], cur, max)
-}
-
-func sysPrlimit64(c *Context, a [6]uint64) int64 {
-	if old := a[3]; old != 0 {
-		cur, max := c.Limit(a[1])
-		var b [16]byte
-		binary.LittleEndian.PutUint64(b[0:], cur)
-		binary.LittleEndian.PutUint64(b[8:], max)
-		if err := c.B.MemWrite(old, b[:]); err != nil {
-			return -EFAULT
-		}
-	}
-	return 0
 }
 
 func sysSchedGetaffinity(c *Context, a [6]uint64) int64 {

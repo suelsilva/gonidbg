@@ -15,6 +15,7 @@ const (
 	SIGTRAP = 5
 	SIGBUS  = 7
 	SIGKILL = 9
+	SIGSYS  = 31
 	SIGSEGV = 11
 	SIGCHLD = 17
 	SIGCONT = 18
@@ -56,6 +57,9 @@ type SigInfo struct {
 	Pid   int    // kill and tkill: the sender
 	Value uint64 // sigqueue and timers: si_value
 	Timer int32  // si_timerid
+
+	Errno, Call int32  // SIGSYS of a filter: si_errno and si_syscall
+	Arch        uint32 // si_arch
 }
 
 // SigAction is struct kernel_sigaction.
@@ -410,6 +414,15 @@ func (c *Context) takePending(i int) SigInfo {
 func ReadSigInfo(b []byte, word uint64) (s SigInfo) {
 	le := binary.LittleEndian
 	s.Signo, s.Code = int(int32(le.Uint32(b))), int32(le.Uint32(b[8:]))
+	if s.Signo == SIGSYS && s.Code == 1 {
+		s.Errno = int32(le.Uint32(b[4:]))
+		if word == 4 {
+			s.Addr, s.Call, s.Arch = uint64(le.Uint32(b[12:])), int32(le.Uint32(b[16:])), le.Uint32(b[20:])
+		} else {
+			s.Addr, s.Call, s.Arch = le.Uint64(b[16:]), int32(le.Uint32(b[24:])), le.Uint32(b[28:])
+		}
+		return s
+	}
 	fault := s.Code > 0 && (s.Signo == SIGILL || s.Signo == SIGTRAP || s.Signo == SIGBUS || s.Signo == SIGSEGV)
 	switch {
 	case word == 4 && fault:
@@ -427,6 +440,22 @@ func ReadSigInfo(b []byte, word uint64) (s SigInfo) {
 // Bytes is the siginfo_t, for longs of the given size.
 func (s SigInfo) Bytes(word uint64) []byte {
 	b := make([]byte, 128)
+	if s.Arch != 0 { // of a filter
+		le := binary.LittleEndian
+		le.PutUint32(b, uint32(s.Signo))
+		le.PutUint32(b[4:], uint32(s.Errno))
+		le.PutUint32(b[8:], uint32(s.Code))
+		at := 16
+		if word == 4 {
+			at = 12
+			le.PutUint32(b[at:], uint32(s.Addr))
+		} else {
+			le.PutUint64(b[at:], s.Addr)
+		}
+		le.PutUint32(b[at+int(word):], uint32(s.Call))
+		le.PutUint32(b[at+int(word)+4:], s.Arch)
+		return b
+	}
 	if word == 4 {
 		// The fields start right after si_code, and a sigval has 4 bytes.
 		le := binary.LittleEndian
@@ -550,7 +579,28 @@ const (
 	prGetKeepCaps   = 7
 	prSetName       = 15
 	prGetName       = 16
+	prSetKeepCaps   = 8
+	prGetTiming     = 13
+	prSetTiming     = 14
 	prGetSeccomp    = 21
+	prSetSeccomp    = 22
+	prCapRead       = 23
+	prCapDrop       = 24
+	prGetSecureBits = 27
+	prSetSecureBits = 28
+	prPerfOff       = 31
+	prPerfOn        = 32
+	prMemoryKill    = 33
+	prGetMemoryKill = 34
+	prSetMM         = 35
+	prSetSubreaper  = 36
+	prGetSubreaper  = 37
+	prSetHugeOff    = 41
+	prGetHugeOff    = 42
+	prCapAmbient    = 47
+	prSetTagged     = 55
+	prGetTagged     = 56
+	prSetFlusher    = 57
 	prSetTimerSlack = 29
 	prGetTimerSlack = 30
 	prSetNoNewPriv  = 38
@@ -582,10 +632,20 @@ func sysPrctl(c *Context, a [6]uint64) int64 {
 		if err := c.B.MemWrite(a[1], b); err != nil {
 			return -EFAULT
 		}
-	case prGetDumpable, prGetNoNewPriv:
+	case prGetDumpable:
 		return int64(c.prctl[op])
+	case prGetNoNewPriv, prGetHugeOff:
+		if a[1]|a[2]|a[3]|a[4] != 0 {
+			return -EINVAL
+		}
+		return int64(c.prctl[op])
+	case prSetHugeOff:
+		if a[2]|a[3]|a[4] != 0 {
+			return -EINVAL
+		}
+		set(&c.prctl, prGetHugeOff, uint64(b2i(a[1] != 0)))
 	case prSetDumpable, prSetNoNewPriv:
-		if a[1] > 1 {
+		if a[1] > 1 || op == prSetNoNewPriv && (a[1] != 1 || a[2]|a[3]|a[4] != 0) {
 			return -EINVAL
 		}
 		get := int32(prGetDumpable)
@@ -603,18 +663,116 @@ func sysPrctl(c *Context, a [6]uint64) int64 {
 		}
 		set(&c.prctl, prGetPdeathsig, a[1])
 	case prGetTimerSlack:
-		return 50000 // ns, the default
-	case prGetSeccomp:
-		if c.Sandboxed {
-			return 2 // SECCOMP_MODE_FILTER
+		return int64(c.timerSlack())
+	case prSetTimerSlack:
+		if a[1] == 0 || int64(a[1]) < 0 {
+			a[1] = defaultSlack
+			if own := c.prctl[slackAtStart]; own != 0 {
+				a[1] = own
+			}
 		}
+		set(&c.prctl, prGetTimerSlack, a[1])
+	case prGetTiming, prPerfOff, prPerfOn:
+	case prSetTiming:
+		if a[1] != 0 {
+			return -EINVAL
+		}
+	case prSetSeccomp:
+		switch a[1] {
+		case seccompStrict:
+			return c.setStrict()
+		case seccompFilter:
+			return c.addFilter(a[2], 0)
+		}
+		return -EINVAL
+	case prCapRead:
+		if a[1] > lastCapability {
+			return -EINVAL
+		}
+		return 0 // none is left to an application
+	case prCapDrop, prSetSecureBits, prSetFlusher, prSetMM:
+		return -EPERM
+	case prGetSecureBits:
+		if c.prctl[prGetKeepCaps] != 0 {
+			return 1 << 4
+		}
+	case prCapAmbient:
+		const isSet, raise, lower, clearAll = 1, 2, 3, 4
+		switch {
+		case a[1] == clearAll && a[2]|a[3]|a[4] == 0:
+		case a[1] < isSet || a[1] > lower || a[3]|a[4] != 0 || a[2] > lastCapability:
+			return -EINVAL
+		case a[1] == raise:
+			return -EPERM
+		}
+	case prGetMemoryKill:
+		if a[1]|a[2]|a[3]|a[4] != 0 {
+			return -EINVAL
+		}
+		if v, ok := c.prctl[op]; ok {
+			return int64(v)
+		}
+		return 2 // PR_MCE_KILL_DEFAULT
+	case prMemoryKill:
+		if a[3]|a[4] != 0 || a[1] > 1 || a[1] == 0 && a[2] != 0 || a[2] > 2 {
+			return -EINVAL
+		}
+		v := a[2]
+		if a[1] == 0 {
+			v = 2
+		}
+		set(&c.prctl, prGetMemoryKill, v)
+	case prSetSubreaper:
+		set(&c.prctl, prGetSubreaper, uint64(b2i(a[1] != 0)))
+	case prGetSubreaper:
+		if err := c.B.MemWrite(a[1], binary.LittleEndian.AppendUint32(nil, uint32(c.prctl[op]))); err != nil {
+			return -EFAULT
+		}
+	case prSetTagged, prGetTagged:
+		switch {
+		case c.Arm32, op == prSetTagged && a[1]&^1 != 0, op == prGetTagged && a[1] != 0, a[2]|a[3]|a[4] != 0:
+			return -EINVAL
+		case op == prGetTagged:
+			return int64(c.prctl[op])
+		}
+		set(&c.prctl, prGetTagged, a[1])
+	case prSetKeepCaps:
+		if a[1] > 1 {
+			return -EINVAL
+		}
+		set(&c.prctl, prGetKeepCaps, a[1])
+	case prGetSeccomp:
+		return int64(c.mode())
 	case prGetKeepCaps:
+		if v, ok := c.prctl[op]; ok {
+			return int64(v)
+		}
 		if c.Sandboxed {
 			return 1 // as the zygote leaves it
 		}
-	case prSetTimerSlack, prSetVMA, prSetPtracer:
+	case prSetVMA, prSetPtracer:
 	default:
 		return -EINVAL
+	}
+	return 0
+}
+
+const (
+	defaultSlack   = 50000 // ns
+	slackAtStart   = -1    // in Process.prctl: what a process began with
+	lastCapability = 40
+)
+
+func (c *Context) timerSlack() uint64 {
+	if v, ok := c.prctl[prGetTimerSlack]; ok {
+		return v
+	}
+	return defaultSlack
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
 	}
 	return 0
 }

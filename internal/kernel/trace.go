@@ -37,6 +37,7 @@ type Tracee struct {
 	Finished bool // that call has ended, or the step, and it is to stop for that
 	ToldExit bool // PTRACE_EVENT_EXIT
 	Forked   bool // it waits in vfork, and is to stop after that
+	Asked    bool // PTRACE_EVENT_SECCOMP, for the call that it makes
 
 	ended bool
 	end   int // the status it ended with
@@ -54,7 +55,7 @@ const (
 	TraceSysGood  = 1
 	traceExitKill = 0x100000
 
-	EventFork, EventVfork, EventClone, EventVforkDone, EventExit, EventStop = 1, 2, 3, 5, 6, 128
+	EventFork, EventVfork, EventClone, EventVforkDone, EventExit, EventSeccomp, EventStop = 1, 2, 3, 5, 6, 7, 128
 
 	cldTrapped = 4
 )

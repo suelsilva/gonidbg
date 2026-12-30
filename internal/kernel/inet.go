@@ -51,12 +51,14 @@ type netSocket struct {
 type incoming struct {
 	rx, tx int
 	from   address
+	who    ucred
 }
 
 type datagram struct {
 	from address
 	by   int // the queue of the socket that sent it
 	data []byte
+	with *attachment
 }
 
 // address is that of a socket: one of the Internet or, of a Unix one, a path, which is of
@@ -436,6 +438,7 @@ func (c *Context) listen(f *openFile, backlog int32) int64 {
 	}
 	c.ensureBound(f, ip)
 	s.listening, s.backlog = true, int(min(uint32(backlog), 4096))
+	f.peer = c.credentials()
 	return 0
 }
 
@@ -458,7 +461,7 @@ func (c *Context) accept(f *openFile, at, size, flags uint64) int64 {
 	if s.family != afUnixFamily && local.Addr().IsUnspecified() {
 		local.AddrPort = netip.AddrPortFrom(in.from.Addr(), local.Port())
 	}
-	fd := c.allocFd(&openFile{path: "socket:", kind: fkSocket, pipeID: in.rx, peerPipe: in.tx, sockType: f.sockType, flags: uint32(flags)&oNONBLOCK | oRDWR,
+	fd := c.allocFd(&openFile{path: "socket:", kind: fkSocket, pipeID: in.rx, peerPipe: in.tx, sockType: f.sockType, flags: uint32(flags)&oNONBLOCK | oRDWR, peer: in.who,
 		sock: &netSocket{family: s.family, proto: s.proto, local: local, peer: in.from, connected: true}})
 	if flags&oCLOEXEC != 0 {
 		set(&c.cloexec, fd, true)
@@ -567,7 +570,8 @@ func (c *Context) connectHere(f *openFile, to address) int64 {
 	c.nextPipeID++
 	f.peerPipe = c.nextPipeID
 	from := s.local
-	other.sock.waiting = append(slices.Clone(other.sock.waiting), incoming{rx: f.peerPipe, tx: f.pipeID, from: from})
+	other.sock.waiting = append(slices.Clone(other.sock.waiting), incoming{rx: f.peerPipe, tx: f.pipeID, from: from, who: c.credentials()})
+	f.peer = other.peer
 	c.wrote(other.pipeID)
 	c.wrote(f.pipeID)
 	s.peer, s.connected = to, true
@@ -785,7 +789,7 @@ func (c *Context) sendDatagram(f *openFile, d []byte, to *address) int64 {
 		}
 		return int64(len(d)) // lost
 	}
-	other.sock.inbox = append(slices.Clone(other.sock.inbox), datagram{from, f.pipeID, slices.Clone(d)})
+	other.sock.inbox = append(slices.Clone(other.sock.inbox), datagram{from, f.pipeID, slices.Clone(d), c.takeWith(f, other.passCred)})
 	c.wrote(other.pipeID)
 	return int64(len(d))
 }
@@ -825,6 +829,10 @@ func (c *Context) receive(f *openFile, n uint64, peek bool) (d []byte, whole int
 					}
 					return o.pipeID == x.by
 				})
+			}
+			c.came = arrival{who: nobody}
+			if x.with != nil {
+				c.came = arrival{x.with.files, x.with.who}
 			}
 			return x.data[:min(uint64(len(x.data)), n)], len(x.data), x.from, 0, true
 		}
@@ -1120,7 +1128,9 @@ func (c *Context) option(f *openFile, level, name uint64) []byte {
 			if s.family != afUnixFamily || !s.connected {
 				return append(append(number(0), number(-1)...), number(-1)...)
 			}
-			return append(append(number(int64(c.Pid)), number(AppUID)...), number(AppUID)...)
+			return append(append(number(int64(f.peer.pid)), number(int64(f.peer.uid))...), number(int64(f.peer.gid))...)
+		case soPasscred:
+			return number(int64(b2i(f.passCred)))
 		}
 	}
 	if v, ok := s.options[[2]uint64{level, name}]; ok {
