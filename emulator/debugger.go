@@ -29,7 +29,9 @@ type Debugger struct {
 	steps   int             // remaining single-step instructions
 	remove  func()
 	sc      *bufio.Scanner
-	quiet   bool // without saying where it is, or a prompt
+	quiet   bool                 // without saying where it is, or a prompt
+	stopped func(pc uint64)      // instead of the commands, if not nil
+	until   func(pc uint64) bool // stops there too, if not nil
 
 	In  io.Reader // command input  (default os.Stdin)
 	Out io.Writer // command output (default os.Stdout)
@@ -59,8 +61,12 @@ func (e *Emulator) NewDebugger() (*Debugger, error) {
 				hitStep = true
 			}
 		}
-		if hitStep || hitTemp || d.bps[addr] {
-			d.repl(addr)
+		if hitStep || hitTemp || d.bps[addr] || d.until != nil && d.until(addr) {
+			if d.stopped != nil {
+				d.stopped(addr)
+			} else {
+				d.repl(addr)
+			}
 		}
 	})
 	if err != nil {

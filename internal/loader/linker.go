@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/sisi0318/gonidbg/internal/emu"
+	"slices"
 )
 
 // Resolver maps an imported symbol name to a guest address (e.g. a bionic
@@ -337,4 +338,44 @@ func protOf(f elf.ProgFlag) int {
 		p |= emu.ProtExec
 	}
 	return p
+}
+
+const rARMTLSDesc = 13 // R_ARM_TLS_DESC
+
+// Rebuild gives the file with the segments as read says that they are in memory, except for
+// what the linker writes: that stays as in the file, for it to be linked again.
+func (img *Image) Rebuild(read func(s Segment, into []byte) error) ([]byte, error) {
+	if len(img.raw) == 0 {
+		return nil, fmt.Errorf("%s: its file is no longer at hand", img.Path)
+	}
+	out := slices.Clone(img.raw)
+	for _, s := range img.Segments {
+		if s.Off+s.FileSz > uint64(len(out)) {
+			return nil, fmt.Errorf("%s: a segment goes past its end", img.Path)
+		}
+		if err := read(s, out[s.Off:s.Off+s.FileSz]); err != nil {
+			return nil, err
+		}
+	}
+	word := uint64(8)
+	if img.Machine == elf.EM_ARM {
+		word = 4
+	}
+	keep := func(at, n uint64) {
+		for _, s := range img.Segments {
+			if at >= s.Vaddr && at < s.Vaddr+s.FileSz {
+				from := s.Off + at - s.Vaddr
+				to := min(from+n, s.Off+s.FileSz)
+				copy(out[from:to], img.raw[from:to])
+			}
+		}
+	}
+	for _, r := range img.Relocs {
+		n := word
+		if img.Machine == elf.EM_AARCH64 && r.Type == uint32(elf.R_AARCH64_TLSDESC) || img.Machine == elf.EM_ARM && r.Type == rARMTLSDesc {
+			n *= 2
+		}
+		keep(r.Offset, n)
+	}
+	return out, nil
 }

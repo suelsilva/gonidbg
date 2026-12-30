@@ -37,6 +37,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | Stack unwinder | done | `Emulator.Backtrace`, and `bt` in the debugger: by `.eh_frame` and `.ARM.exidx`, through signal handlers, and by what a function saves where it has no table. Compared with the calls that really happen, one by one: 34000 stacks in both ABIs |
 | 32-bit libraries (`armeabi-v7a`) | done | `interp` engine, ARMv7 to ARMv8.6. See [ARM32.md](ARM32.md) |
 | Other Android versions | part | 14 (API level 34) runs everything that 6 does: see [ANDROID14.md](ANDROID14.md). unidbg bundles 19, 23 and 36 |
+| Agents (MCP), KernelTrace files | done | `Emulator.ServeMCP`, `Emulator.TraceKTR` |
 | iOS | no | |
 
 ## Network
@@ -114,8 +115,11 @@ later comes in here.
 
 14. Done: a server for gdb, lldb and IDA.
 15. Done: the unwinder by `.eh_frame` and `.ARM.exidx`.
-16. An MCP server for the debugger, KernelTrace files, and writing a library to a file after
-    it has decrypted itself.
+16. Done: an MCP server for agents (`Emulator.ServeMCP`, `-mcp`) with the tools of unidbg's,
+    but for those that assemble instructions and those of iOS; KernelTrace files
+    (`Emulator.TraceKTR`, `-ktr`), read back by a test written from the format, and not by
+    Cortex itself; and a library as it is in memory, to load or to read again
+    (`Emulator.DumpModule`, `-dump`).
 17. Frida's gadget, which takes 1 and 9.
 
 ### Platforms

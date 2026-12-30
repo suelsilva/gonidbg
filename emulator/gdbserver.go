@@ -1016,10 +1016,7 @@ func (s *GDBServer) file(request string) string {
 func (s *GDBServer) content(name string) ([]byte, error) {
 	for _, m := range s.e.modules {
 		if name == s.fileOf(m) || name == m.guestPath(s.e.vm.App()) {
-			if entry, inAPK := strings.CutPrefix(m.path, apkPath); inAPK {
-				return s.e.vm.ReadAPK(entry)
-			}
-			return os.ReadFile(m.path)
+			return s.e.moduleFile(m)
 		}
 	}
 	if !strings.HasPrefix(name, "/") {

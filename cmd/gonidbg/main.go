@@ -24,11 +24,13 @@
 package main
 
 import (
+	"context"
 	"encoding/hex"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"sort"
 	"strconv"
 	"strings"
@@ -81,6 +83,9 @@ func run() int {
 	noCall := flag.Bool("no-call", false, "skip invoking target function (use with -disasm)")
 	debugMode := flag.Bool("debug", false, "attach interactive console debugger and break at target entry")
 	gdbAddr := flag.String("gdb", "", "wait at this address, as 127.0.0.1:1234, for gdb, lldb or IDA, and break at target entry")
+	mcpAddr := flag.String("mcp", "", "serve an AI agent at this address, as 127.0.0.1:8765, with a tool that calls the target (MCP, at /mcp); break at target entry")
+	ktrPath := flag.String("ktr", "", "write a KernelTrace file of the library's instructions to FILE")
+	dumpPath := flag.String("dump", "", "after the call, write the library as it is in memory to FILE")
 	tracePath := flag.String("trace", "", "write full instruction trace to FILE ('-' for stdout)")
 	traceDis := flag.Bool("trace-disasm", false, "include mnemonics in -trace output")
 	traceMax := flag.Uint64("trace-max", 0, "cap number of traced instructions (0 = unlimited)")
@@ -244,6 +249,45 @@ func run() int {
 		}
 		defer dbg.Detach()
 		dbg.Break(targetAddr)
+	}
+
+	if *ktrPath != "" {
+		stop, kerr := e.TraceKTR(e.MainModule(), *ktrPath)
+		if kerr != nil {
+			fmt.Fprintln(os.Stderr, "ktr:", kerr)
+			return 1
+		}
+		defer func() {
+			if kerr := stop(); kerr != nil {
+				fmt.Fprintln(os.Stderr, "ktr:", kerr)
+			}
+		}()
+	}
+	if *dumpPath != "" {
+		defer func() {
+			if derr := e.DumpModule(e.MainModule(), *dumpPath); derr != nil {
+				fmt.Fprintln(os.Stderr, "dump:", derr)
+			}
+		}()
+	}
+
+	if *mcpAddr != "" {
+		srv, merr := e.ServeMCP(*mcpAddr)
+		if merr != nil {
+			fmt.Fprintln(os.Stderr, "mcp:", merr)
+			return 1
+		}
+		defer srv.Close()
+		srv.Break(targetAddr)
+		srv.AddTool("call_target", "Calls "+targetSpec+" with the arguments of the command line", nil, func(map[string]string) (string, error) {
+			r, cerr := e.CallFunc(targetAddr, callArgs...)
+			return fmt.Sprintf("returned 0x%x", r), cerr
+		})
+		fmt.Printf("agents connect to %s; interrupt to end\n", srv.URL())
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer cancel()
+		_ = srv.Run(ctx)
+		return 0
 	}
 
 	if *gdbAddr != "" {
