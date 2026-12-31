@@ -479,6 +479,23 @@ func TestRecipes(t *testing.T) {
 		if m, err := r.meminfo(); err != nil || m != d.Files["/proc/meminfo"] {
 			t.Errorf("%s: %v %s", r.Name, err, m)
 		}
+		n := 0
+		cores := strings.Split(d.Files["/proc/cpuinfo"], "\n\n")
+		for _, c := range r.Cores {
+			k := coreKinds[c.Kind]
+			for range c.Count {
+				if want := fmt.Sprintf("CPU variant\t: 0x%x\nCPU part\t: 0x%x\nCPU revision\t: %d", k.variant, k.part, k.revision); !strings.HasSuffix(cores[n], want) {
+					t.Errorf("%s: core %d is not a %s: %s", r.Name, n, c.Kind, cores[n])
+				}
+				if speed := d.Files[fmt.Sprintf("%s/cpu%d/cpufreq/cpuinfo_max_freq", cpuDir, n)]; c.Max != 0 && speed != fmt.Sprintln(c.Max) {
+					t.Errorf("%s: core %d goes to %s", r.Name, n, speed)
+				}
+				n++
+			}
+		}
+		if n != 0 && n != len(cores)-1 {
+			t.Errorf("%s: %d cores, and %d in the recipe", r.Name, len(cores)-1, n)
+		}
 		for _, line := range r.Set {
 			if k, v, _ := strings.Cut(line, "="); d.Properties[k] != properties(d.Properties).expand(v) {
 				t.Errorf("%s: %s = %q", r.Name, k, d.Properties[k])
