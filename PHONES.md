@@ -38,6 +38,7 @@ does not say: `poco-c71`, `redmi-note-12-pro-5g`, `redmi-note-13-5g` and `redmi-
 | `galaxy-m14` | SM-M146B | system, owner, parts, sheet, Anatel |
 | `galaxy-m35-android16` | SM-M356B | system, owner, parts, Play, sheet, Anatel |
 | `galaxy-m54` | SM-M546B | system, owner, parts, Play, sheet, Anatel |
+| `galaxy-s21-fe` | SM-G990E | system, owner, parts, Play, Anatel |
 | `galaxy-s21-ultra` | SM-G998B | system, owner, parts, Play, sheet, Anatel |
 | `galaxy-s21` | SM-G991B | system, owner, parts, Play, Anatel |
 | `galaxy-s23-fe-android15` | SM-S711B | system, owner, parts, Play, sheet, Anatel |
@@ -66,6 +67,7 @@ does not say: `poco-c71`, `redmi-note-12-pro-5g`, `redmi-note-13-5g` and `redmi-
 | `moto-g54-android15` | XT2343-1 | system, owner, parts, Play, sheet, GSMArena, Anatel |
 | `moto-g54` | XT2343-1 | system, owner, parts, Play, sheet, GSMArena, Anatel |
 | `moto-g55-android15` | XT2435-1 | system, parts, Play, Anatel, label |
+| `moto-g67-android16` | XT2621-1 | system, parts, Anatel, label |
 | `moto-g73` | XT2237-1 | system, owner, parts, Play, sheet, GSMArena, Anatel |
 | `moto-g75-android15` | XT2437-1 | system, parts, Play, Anatel |
 | `moto-g75-android16` | XT2437-1 | system, parts, Play, Anatel |
@@ -78,6 +80,7 @@ does not say: `poco-c71`, `redmi-note-12-pro-5g`, `redmi-note-13-5g` and `redmi-
 | `motorola-edge-30-neo` | XT2245-1 | system, owner, parts, Play, Anatel, label |
 | `motorola-edge-30-ultra` | XT2241-2 | system, owner, Play, sheet, Anatel, label |
 | `motorola-edge-30` | XT2203-1 | system, parts, Play, Anatel, label |
+| `motorola-edge-40-android15` | XT2303-2 | system, parts, Play, Anatel, label |
 | `motorola-edge-50-fusion-android15` | XT2429-1 | system, owner, parts, Play, sheet, GSMArena, Anatel, label |
 | `motorola-edge-50-fusion-android16` | XT2429-1 | system, owner, parts, Play, sheet, GSMArena, Anatel, label |
 | `motorola-edge-50-fusion` | XT2429-1 | system, owner, parts, Play, sheet, GSMArena, Anatel, label |
@@ -91,6 +94,7 @@ does not say: `poco-c71`, `redmi-note-12-pro-5g`, `redmi-note-13-5g` and `redmi-
 | `motorola-edge-60-fusion-android15` | XT2503-1 | system, owner, parts, sheet, GSMArena, Anatel, label |
 | `motorola-edge-60-pro-android16` | XT2507-1 | system, owner, parts, sheet, GSMArena, Anatel, label |
 | `motorola-edge-70-android16` | XT2601-3 | system, owner, parts, sheet, Anatel, label |
+| `motorola-edge-70-fusion-android16` | XT2605-3 | system, parts, Anatel, label |
 | `motorola-razr-50-android15` | XT2453-1 | system, owner, Play, sheet, Anatel, label |
 | `motorola-razr-50-ultra-android15` | XT2451-3 | system, owner, Play, sheet, Anatel, label |
 | `motorola-razr-50-ultra` | XT2451-3 | system, owner, Play, sheet, Anatel, label |
@@ -148,6 +152,8 @@ does not say: `poco-c71`, `redmi-note-12-pro-5g`, `redmi-note-13-5g` and `redmi-
 | `redmi-15-android16` | 25062RN2DL | system, owner, parts, sheet |
 | `redmi-a3x` | 24044RN32L | system, owner, parts, sheet |
 | `redmi-a5-android15` | 25028RN03L | system, owner, parts, sheet, Anatel |
+| `redmi-note-12-5g` | 22111317G | system, owner, Anatel |
+| `redmi-note-12-android15` | 23028RA60L | system, owner, parts, sheet, Anatel |
 | `redmi-note-12-pro-5g` | 22101316G | system, owner, parts, Play, sheet, Anatel |
 | `redmi-note-12` | 23028RA60L | system, owner, parts, sheet, Anatel |
 | `redmi-note-12s-android15` | 2303ERA42L | system, owner, parts |
@@ -164,6 +170,8 @@ does not say: `poco-c71`, `redmi-note-12-pro-5g`, `redmi-note-13-5g` and `redmi-
 | `xiaomi-12-android15` | 2201123G | system, owner, parts, Play, sheet, Anatel |
 | `xiaomi-13-android15` | 2211133G | system, owner, parts, Play, sheet |
 | `xiaomi-13-android16` | 2211133G | system, owner, parts, Play, sheet |
+| `xiaomi-13-lite-android15` | 2210129SG | system, owner, parts, Play, Anatel |
+| `xiaomi-13-lite` | 2210129SG | system, owner, parts, Play, Anatel |
 | `xiaomi-13-ultra-android15` | 2304FPN6DG | system, owner, parts, Play, sheet |
 | `xiaomi-13-ultra-android16` | 2304FPN6DG | system, owner, parts, Play, sheet |
 | `xiaomi-13` | 2211133G | system, owner, parts, Play, sheet |

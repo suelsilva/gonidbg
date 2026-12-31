@@ -221,6 +221,7 @@ go run ./cmd/sotrace -aparelhos BR
 | `galaxy-m35-android16` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-m54` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-s21` | Exynos 2100: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
+| `galaxy-s21-fe` | Exynos 2100: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
 | `galaxy-s21-ultra` | Exynos 2100: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
 | `galaxy-s23` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A715, 2 Cortex-A710 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-s23-fe` | Exynos 2200: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | BR |
@@ -248,6 +249,7 @@ go run ./cmd/sotrace -aparelhos BR
 | `moto-g54` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
 | `moto-g54-android15` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
 | `moto-g55-android15` | Dimensity 7025: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR, CL, CO, MX |
+| `moto-g67-android16` | Dimensity 6300: 2 Cortex-A76 and 6 Cortex-A55 | 5.15 | 64 bits only | BR, AR, MX |
 | `moto-g73` | Dimensity 930: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
 | `moto-g75` | Snapdragon 6 Gen 3: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
 | `moto-g75-android15` | Snapdragon 6 Gen 3: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
@@ -260,6 +262,7 @@ go run ./cmd/sotrace -aparelhos BR
 | `motorola-edge-30` | Snapdragon 778G+: 4 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR, AR, AU, CO, GB, IN, IT, KR, MX, PL, RU |
 | `motorola-edge-30-neo` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR, AR, CL, CO, GB, IT, MX, PE, PL |
 | `motorola-edge-30-ultra` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | BR, AR, GB, IN, MX, PE, PL |
+| `motorola-edge-40-android15` | Dimensity 8020: 4 Cortex-A78 and 4 Cortex-A55 | 6.6 | 64 and 32 bits | BR, AR, CL, CO, ES, GB, IN, IT, KR, MX, PE |
 | `motorola-edge-50-fusion` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR, AR, MX |
 | `motorola-edge-50-fusion-android15` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR, AR, MX |
 | `motorola-edge-50-fusion-android16` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR, AR, MX |
@@ -270,6 +273,7 @@ go run ./cmd/sotrace -aparelhos BR
 | `motorola-edge-60-fusion-android15` | Dimensity 7300: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR, AR, MX |
 | `motorola-edge-60-pro-android16` | Dimensity 8350: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only | BR, AR, ES, GB, IT, MX, PL, RU |
 | `motorola-edge-70-android16` | Snapdragon 7 Gen 4: 5 Cortex-A720 and 3 Cortex-A520 | 6.6 | 64 bits only | BR, AR, CL, CO, MX, PE |
+| `motorola-edge-70-fusion-android16` | Snapdragon 7s Gen 3: 4 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | BR, AR |
 | `motorola-razr-50` | Dimensity 7300X: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR, AU, ES, GB, IN, IT, MX, PL |
 | `motorola-razr-50-android15` | Dimensity 7300X: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR, AU, ES, GB, IN, IT, MX, PL |
 | `motorola-razr-50-ultra` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, AU, ES, GB, IN, IT, KR, MX |
@@ -328,6 +332,8 @@ go run ./cmd/sotrace -aparelhos BR
 | `redmi-a3x` | T603: 8 Cortex-A55 | 5.15 | 64 and 32 bits | |
 | `redmi-a5-android15` | T7250: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
 | `redmi-note-12` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo 265 Silver (as a Cortex-A53) | 5.15 | 64 and 32 bits | BR |
+| `redmi-note-12-5g` | Snapdragon 4 Gen 1: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
+| `redmi-note-12-android15` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits | BR |
 | `redmi-note-12-pro-5g` | Dimensity 1080: 2 Cortex-A78 and 6 Cortex-A55 | 4.19 | 64 and 32 bits | BR |
 | `redmi-note-12s` | Helio G96: 2 Cortex-A76 and 6 Cortex-A55 | 4.19 | 64 and 32 bits | |
 | `redmi-note-12s-android15` | Helio G96: 2 Cortex-A76 and 6 Cortex-A55 | 6.6 | 64 and 32 bits | |
@@ -344,6 +350,8 @@ go run ./cmd/sotrace -aparelhos BR
 | `xiaomi-13` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
 | `xiaomi-13-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
 | `xiaomi-13-android16` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
+| `xiaomi-13-lite` | Snapdragon 7 Gen 1: 4 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | BR |
+| `xiaomi-13-lite-android15` | Snapdragon 7 Gen 1: 4 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | BR |
 | `xiaomi-13-ultra-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
 | `xiaomi-13-ultra-android16` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
 | `xiaomi-14` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | |
