@@ -181,6 +181,21 @@ func testScriptMixesExportedFunctions(t *testing.T) {
 	wantInOrder(t, out, "[1] integrity_target -> 13 (0xd)") // 4*3+1
 }
 
+// -aparelhos lista e sai, sem precisar de uma .so.
+func TestListsThePhonesOfACountry(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if err := run([]string{"-aparelhos", "BR"}, &stdout, &stderr); err != nil || !strings.Contains(stdout.String(), "moto-g84") || strings.Contains(stdout.String(), "pixel") {
+		t.Errorf("%v\n%s", err, stdout.String())
+	}
+	stdout.Reset()
+	if err := run([]string{"-aparelhos", "todos"}, &stdout, &stderr); err != nil || !strings.Contains(stdout.String(), "pixel") {
+		t.Errorf("%v\n%s", err, stdout.String())
+	}
+	if err := run([]string{"-aparelhos", "ZZ"}, &stdout, &stderr); err == nil {
+		t.Error("não há aparelhos desse país")
+	}
+}
+
 func TestSingleCall(t *testing.T) { onBothABIs(t, testSingleCall) }
 
 func testSingleCall(t *testing.T) {

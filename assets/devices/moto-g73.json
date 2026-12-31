@@ -15,6 +15,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 160332200330"
+  },
   "kernel_release": "5.10.198-android12-9-00085-g226a9632f13d-ab11136126",
   "kernel_version": "#1 SMP PREEMPT Wed Nov 22 14:16:37 UTC 2023",
   "screen": {

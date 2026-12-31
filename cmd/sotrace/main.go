@@ -54,6 +54,7 @@ func run(argv []string, stdout, stderr io.Writer) (err error) {
 	dex := flags.String("apk", "", "APK ou classes.dex, para conferir classes e métodos")
 	android := flags.Int("android", 0, "versão do Android em que a .so roda: 6 (padrão), 14, 15 ou 16")
 	device := flags.String("aparelho", "", "aparelho que o emulador diz ser: "+strings.Join(emulator.KnownDevices(), ", ")+" ou um arquivo .json (padrão: Nexus 5X no Android 6, Motorola Edge 50 Pro nos outros)")
+	devices := flags.String("aparelhos", "", "lista os aparelhos de -aparelho homologados para venda num país, como BR, ou \"todos\", e sai")
 	process := flags.String("processo", "", "nome do pacote do app")
 	answersPath := flags.String("respostas", "", "arquivo JSON com as respostas")
 	templatePath := flags.String("modelo", "", "grava um arquivo de respostas com o que falta preencher")
@@ -76,6 +77,13 @@ func run(argv []string, stdout, stderr io.Writer) (err error) {
 		return nil
 	} else if err != nil {
 		return err
+	}
+	if *devices != "" {
+		country := *devices
+		if country == "todos" {
+			country = "all"
+		}
+		return emulator.WriteKnownDevices(stdout, country)
 	}
 	if flags.NArg() == 0 {
 		flags.Usage()

@@ -19,6 +19,8 @@ type Recipe struct {
 	Name string `json:"name"`
 	// About says where what the file has comes from, and what is estimated.
 	About []string `json:"about"`
+	// Countries are where the phone was approved for sale, with the record that says so.
+	Countries map[string]string `json:"countries,omitempty"`
 	// Source is the unpacked system: a directory, or an address with {path} in it.
 	Source string `json:"source"`
 	// Boot are the ro.boot properties that the boot loader gives, such as which phone it
@@ -108,7 +110,7 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 	if d.Files["/proc/meminfo"], err = r.meminfo(release); err != nil {
 		return nil, notes, err
 	}
-	d.StorageGB = r.StorageGB
+	d.StorageGB, d.Countries = r.StorageGB, r.Countries
 	if d.FileSystems, err = r.fileSystems(src, d.Properties["ro.hardware"], d.Properties["ro.board.platform"], &notes); err != nil {
 		return nil, notes, err
 	}

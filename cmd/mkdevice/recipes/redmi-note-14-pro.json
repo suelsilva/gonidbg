@@ -1,7 +1,7 @@
 {
   "name": "redmi-note-14-pro",
   "about": [
-    "Redmi Note 14 Pro (24116RACCG, obsidian), the 4G one, as sold around the world, with its Android 14 (HyperOS 1.0) of December 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
+    "Redmi Note 14 Pro (24116RACCG, obsidian), the 4G one, as sold around the world, Brazil too, with its Android 14 (HyperOS 1.0) of December 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "Properties: from the build.prop files of the system image V816.0.3.0.UOFMIXM (dumps.tadiphone.dev/dumps/redmi/obsidian), with those of its variant and of Brazil, merged as Android's init does.",
     "Properties that an application cannot read: by the SELinux policy of the same system.",
     "ro.soc.* are what phones of this model say (deviceinfo.app).",
@@ -15,6 +15,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 111592409185"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/redmi/obsidian/plain/{path}?h=missi_phone_global-user-14-UP1A.231005.007-V816.0.3.0.UOFMIXM-release-keys",
   "boot": {
     "ro.boot.product.hardware.sku": "obsidian_gl"

@@ -15,6 +15,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 000032309185"
+  },
   "source": "https://raw.githubusercontent.com/Hopireika/redmi_tapas_dump/missi_phone_global-user-14-UKQ1.230917.001-V816.0.9.0.UMTMIXM-release-keys/{path}",
   "boot": {
     "ro.boot.product.hardware.sku": "m7l",

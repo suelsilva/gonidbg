@@ -177,137 +177,156 @@ What is not as in a phone:
 `KnownDevice` has these, with the Android 14 that their makers published, unless the name says another. Each file in
 `assets/devices` says where every part of it comes from, and what in it is estimated.
 
-| Name | Processor | Kernel | Libraries |
-| --- | --- | --- | --- |
-| `motorola-edge-50-pro` (the default) | Snapdragon 7 Gen 3: 4 Cortex-A715 and 4 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `motorola-edge-50-pro-android15` (the default of 15) | the same phone, with Android 15 | 5.15 | 64 and 32 bits |
-| `motorola-edge-50-pro-android16` (the default of 16) | the same phone, with Android 16 | 5.15 | 64 and 32 bits |
-| `galaxy-a55` | Exynos 1480: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
-| `redmi-note-13-5g` | Dimensity 6080: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `galaxy-a15` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `moto-g84` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits |
-| `galaxy-s24` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
-| `galaxy-s23` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A715, 2 Cortex-A710 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `moto-g73` | Dimensity 930: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `moto-g54` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `galaxy-a54` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits |
-| `redmi-note-12` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo 265 Silver (as a Cortex-A53) | 5.15 | 64 and 32 bits |
-| `moto-g04` | Unisoc T606: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits |
-| `poco-x6` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `moto-g84-android15` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits |
-| `moto-g54-android15` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `galaxy-s23-ultra-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `galaxy-a34` | Dimensity 1080: 2 Cortex-A78 and 6 Cortex-A55 | 4.19 | 64 and 32 bits |
-| `galaxy-a15-android15` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `galaxy-s24-android15` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
-| `motorola-edge-60-pro-android16` | Dimensity 8350: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only |
-| `motorola-edge-60-fusion-android15` | Dimensity 7300: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
-| `moto-g85-android16` | Snapdragon 6s Gen 3: 2 Cortex-A78 and 6 Cortex-A55 | 6.1 | 64 bits only |
-| `motorola-edge-50-fusion-android16` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `pixel-8` | Tensor G3: 1 Cortex-X3, 4 Cortex-A715 and 4 Cortex-A510 | 5.15 | 64 bits only |
-| `pixel-9-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
-| `pixel-8-pro-android15` | Tensor G3: 1 Cortex-X3, 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only |
-| `pixel-9-pro-xl-android16` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
-| `pixel-7a` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 bits only |
-| `pixel-9a-android16` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
-| `pixel-7-android15` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
-| `pixel-6-android15` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 6.1 | 64 and 32 bits |
-| `galaxy-a25` | Exynos 1280: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `galaxy-s24-ultra-android15` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only |
-| `galaxy-a52s` | Snapdragon 778G: 4 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits |
-| `galaxy-s23-plus` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `galaxy-z-flip5` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `galaxy-z-flip6` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only |
-| `galaxy-a36-android15` | Snapdragon 6 Gen 3: 4 Cortex-A78 and 4 Cortex-A55 | 6.6 | 64 bits only |
-| `galaxy-a26-android15` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits |
-| `galaxy-a05s` | Snapdragon 680: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits |
-| `galaxy-a24` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `redmi-note-13-5g-android15` | Dimensity 6080: 2 Cortex-A76 and 6 Cortex-A55 | 6.6 | 64 and 32 bits |
-| `redmi-note-13-android15` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits |
-| `poco-f6-android16` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
-| `redmi-13c-android15` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 and 32 bits |
-| `poco-f7-android16` | Snapdragon 8s Gen 4: 1 Cortex-X4 and 7 Cortex-A720 | 6.6 | 64 bits only |
-| `poco-f5-android15` | Snapdragon 7+ Gen 2: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
-| `redmi-note-14-pro` | Helio G100 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `redmi-13-android15` | Helio G91 Ultra: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 and 32 bits |
-| `xiaomi-13-android16` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `redmi-12-android15` | Helio G88: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 and 32 bits |
-| `redmi-note-12s-android15` | Helio G96: 2 Cortex-A76 and 6 Cortex-A55 | 6.6 | 64 and 32 bits |
-| `poco-m6-pro-android15` | Helio G99 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `redmi-note-12-pro-5g` | Dimensity 1080: 2 Cortex-A78 and 6 Cortex-A55 | 4.19 | 64 and 32 bits |
-| `redmi-12c` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 4.19 | 64 and 32 bits |
-| `poco-x5` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits |
-| `redmi-15-android16` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits |
-| `pixel-6-pro-android15` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 6.1 | 64 and 32 bits |
-| `pixel-6a-android15` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 6.1 | 64 and 32 bits |
-| `pixel-7-pro-android15` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
-| `pixel-9-pro-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
-| `motorola-edge-50-ultra-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
-| `motorola-edge-30-ultra` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
-| `moto-g34-android15` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits |
-| `motorola-razr-50-android15` | Dimensity 7300X: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
-| `xiaomi-13-ultra-android16` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `poco-f5-pro-android15` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
-| `galaxy-a34-android15` | Dimensity 1080: 2 Cortex-A78 and 6 Cortex-A55 | 6.6 | 64 and 32 bits |
-| `galaxy-s24-plus` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
-| `galaxy-z-flip3` | Snapdragon 888: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits |
-| `galaxy-a52` | Snapdragon 720G: 2 Kryo-4xx-Gold and 6 Kryo-4xx-Silver | 4.14 | 64 and 32 bits |
-| `galaxy-a72` | Snapdragon 720G: 2 Kryo-4xx-Gold and 6 Kryo-4xx-Silver | 4.14 | 64 and 32 bits |
-| `xiaomi-14` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only |
-| `xiaomi-14-ultra-android15` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only |
-| `poco-f6-pro-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `xiaomi-12-android15` | Snapdragon 8 Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
-| `poco-x4-gt` | Dimensity 8100: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `poco-x6-pro-android15` | Dimensity 8300 Ultra: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only |
-| `redmi-a5-android15` | T7250: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits |
-| `redmi-a3x` | T603: 8 Cortex-A55 | 5.15 | 64 and 32 bits |
-| `moto-g15-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only |
-| `moto-g17-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only |
-| `motorola-edge-50-fusion-android15` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `motorola-razr-50-ultra-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
-| `redmi-note-13-pro-android15` | Helio G99 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `redmi-note-13-pro-5g-android15` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `galaxy-a16` | Exynos 1330: 2 Cortex-A78 and 6 Cortex-A55 | 5.15 | 64 and 32 bits |
-| `pixel-9-android16` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
-| `poco-m7-android16` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits |
-| `pixel-8-android15` | Tensor G3: 1 Cortex-X3, 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only |
-| `pixel-7a-android15` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
-| `redmi-note-13-nfc-android15` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits |
-| `poco-c71-android15` | T7250: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits |
-| `poco-c65-android15` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 and 32 bits |
-| `galaxy-s24-ultra` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only |
-| `galaxy-s23-ultra` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `xiaomi-13-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `motorola-edge-50-ultra` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
-| `redmi-12` | Helio G88: 2 Cortex-A75 and 6 Cortex-A55 | 4.19 | 64 and 32 bits |
-| `poco-f6-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
-| `poco-x6-android15` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `pixel-6` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `pixel-7` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 bits only |
-| `pixel-6a` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `pixel-9-pro-xl-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
-| `pixel-9a-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
-| `pixel-7-pro` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 bits only |
-| `poco-f5` | Snapdragon 7+ Gen 2: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
-| `poco-f5-pro` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
-| `poco-f6-pro` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `poco-f7-android15` | Snapdragon 8s Gen 4: 1 Cortex-X4 and 7 Cortex-A720 | 6.6 | 64 bits only |
-| `xiaomi-13` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `xiaomi-13-ultra-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `redmi-note-13-pro-5g` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `redmi-note-13` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits |
-| `motorola-razr-50-ultra` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
-| `moto-g34` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits |
-| `redmi-note-12s` | Helio G96: 2 Cortex-A76 and 6 Cortex-A55 | 4.19 | 64 and 32 bits |
-| `poco-m6-pro` | Helio G99 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `redmi-13c` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 4.19 | 64 and 32 bits |
-| `redmi-13` | Helio G91 Ultra: 2 Cortex-A75 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
-| `poco-x6-pro` | Dimensity 8300 Ultra: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only |
-| `motorola-razr-50` | Dimensity 7300X: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
-| `xiaomi-14-ultra` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only |
-| `galaxy-m35-android16` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits |
-| `motorola-edge-70-android16` | Snapdragon 7 Gen 4: 5 Cortex-A720 and 3 Cortex-A520 | 6.6 | 64 bits only |
-| `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
+The last column is `Countries`: where that exact model number was approved for sale, with the
+record that says so in the file. `BR` is always the number of its approval by Anatel, from
+[its open data](https://www.anatel.gov.br/dadosabertos/paineis_de_dados/certificacao_de_produtos/produtos_certificados.zip); the other countries are
+those of the regulatory labels that Motorola puts in the system for that number. An empty one
+says nothing of where the phone is sold: it was not found, or not looked for. To use only the
+phones of a country:
+
+```go
+for _, name := range emulator.KnownDevicesOf("BR") {
+	d, _ := emulator.KnownDevice(name) // d.Countries["BR"] is "Anatel 117072300330"
+	...
+}
+```
+
+```bash
+go run ./cmd/gonidbg -devices BR    # their names, numbers, versions of Android and records
+go run ./cmd/sotrace -aparelhos BR
+```
+
+| Name | Processor | Kernel | Libraries | Approved for sale in |
+| --- | --- | --- | --- | --- |
+| `motorola-edge-50-pro` (the default) | Snapdragon 7 Gen 3: 4 Cortex-A715 and 4 Cortex-A510 | 5.15 | 64 and 32 bits | BR, AR, ES, FR, GB, IT, MX, PL |
+| `motorola-edge-50-pro-android15` (the default of 15) | the same phone, with Android 15 | 5.15 | 64 and 32 bits | BR, AR, ES, FR, GB, IT, MX, PL |
+| `motorola-edge-50-pro-android16` (the default of 16) | the same phone, with Android 16 | 5.15 | 64 and 32 bits | BR, AR, ES, FR, GB, IT, MX, PL |
+| `galaxy-a05s` | Snapdragon 680: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits | |
+| `galaxy-a15` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | |
+| `galaxy-a15-android15` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | |
+| `galaxy-a16` | Exynos 1330: 2 Cortex-A78 and 6 Cortex-A55 | 5.15 | 64 and 32 bits | |
+| `galaxy-a24` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | |
+| `galaxy-a25` | Exynos 1280: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `galaxy-a26-android15` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits | |
+| `galaxy-a34` | Dimensity 1080: 2 Cortex-A78 and 6 Cortex-A55 | 4.19 | 64 and 32 bits | |
+| `galaxy-a34-android15` | Dimensity 1080: 2 Cortex-A78 and 6 Cortex-A55 | 6.6 | 64 and 32 bits | |
+| `galaxy-a36-android15` | Snapdragon 6 Gen 3: 4 Cortex-A78 and 4 Cortex-A55 | 6.6 | 64 bits only | |
+| `galaxy-a52` | Snapdragon 720G: 2 Kryo-4xx-Gold and 6 Kryo-4xx-Silver | 4.14 | 64 and 32 bits | |
+| `galaxy-a52s` | Snapdragon 778G: 4 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
+| `galaxy-a54` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits | |
+| `galaxy-a55` | Exynos 1480: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR |
+| `galaxy-a72` | Snapdragon 720G: 2 Kryo-4xx-Gold and 6 Kryo-4xx-Silver | 4.14 | 64 and 32 bits | |
+| `galaxy-m35-android16` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
+| `galaxy-s23` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A715, 2 Cortex-A710 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
+| `galaxy-s23-plus` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
+| `galaxy-s23-ultra` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
+| `galaxy-s23-ultra-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
+| `galaxy-s24` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | BR |
+| `galaxy-s24-android15` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | BR |
+| `galaxy-s24-plus` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | BR |
+| `galaxy-s24-ultra` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | BR |
+| `galaxy-s24-ultra-android15` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | BR |
+| `galaxy-z-flip3` | Snapdragon 888: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
+| `galaxy-z-flip5` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
+| `galaxy-z-flip6` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | BR |
+| `moto-g04` | Unisoc T606: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
+| `moto-g15-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only | BR |
+| `moto-g17-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only | BR |
+| `moto-g34` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
+| `moto-g34-android15` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR, MX |
+| `moto-g54` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `moto-g54-android15` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `moto-g73` | Dimensity 930: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `moto-g84` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR, AR, MX |
+| `moto-g84-android15` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR, AR, MX |
+| `moto-g85-android16` | Snapdragon 6s Gen 3: 2 Cortex-A78 and 6 Cortex-A55 | 6.1 | 64 bits only | BR, AR, MX |
+| `motorola-edge-30-ultra` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | BR, AR, GB, IN, MX, PE, PL |
+| `motorola-edge-50-fusion-android15` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR, AR, MX |
+| `motorola-edge-50-fusion-android16` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR, AR, MX |
+| `motorola-edge-50-ultra` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, CL, CO, IN, MX, PE |
+| `motorola-edge-50-ultra-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, CL, CO, IN, MX, PE |
+| `motorola-edge-60-fusion-android15` | Dimensity 7300: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR, AR, MX |
+| `motorola-edge-60-pro-android16` | Dimensity 8350: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only | BR, AR, ES, GB, IT, MX, PL, RU |
+| `motorola-edge-70-android16` | Snapdragon 7 Gen 4: 5 Cortex-A720 and 3 Cortex-A520 | 6.6 | 64 bits only | BR, AR, CL, CO, MX, PE |
+| `motorola-razr-50` | Dimensity 7300X: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR, AU, ES, GB, IN, IT, MX, PL |
+| `motorola-razr-50-android15` | Dimensity 7300X: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR, AU, ES, GB, IN, IT, MX, PL |
+| `motorola-razr-50-ultra` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, AU, ES, GB, IN, IT, KR, MX |
+| `motorola-razr-50-ultra-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, AU, ES, GB, IN, IT, KR, MX |
+| `pixel-6` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | |
+| `pixel-6-android15` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 6.1 | 64 and 32 bits | |
+| `pixel-6-pro-android15` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 6.1 | 64 and 32 bits | |
+| `pixel-6a` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | |
+| `pixel-6a-android15` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 6.1 | 64 and 32 bits | |
+| `pixel-7` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 bits only | |
+| `pixel-7-android15` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | |
+| `pixel-7-pro` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 bits only | |
+| `pixel-7-pro-android15` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | |
+| `pixel-7a` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 bits only | |
+| `pixel-7a-android15` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | |
+| `pixel-8` | Tensor G3: 1 Cortex-X3, 4 Cortex-A715 and 4 Cortex-A510 | 5.15 | 64 bits only | |
+| `pixel-8-android15` | Tensor G3: 1 Cortex-X3, 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only | |
+| `pixel-8-pro-android15` | Tensor G3: 1 Cortex-X3, 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only | |
+| `pixel-9-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | |
+| `pixel-9-android16` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | |
+| `pixel-9-pro-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | |
+| `pixel-9-pro-xl-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | |
+| `pixel-9-pro-xl-android16` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | |
+| `pixel-9a-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | |
+| `pixel-9a-android16` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | |
+| `poco-c65-android15` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 and 32 bits | BR |
+| `poco-c71-android15` | T7250: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
+| `poco-f5` | Snapdragon 7+ Gen 2: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | |
+| `poco-f5-android15` | Snapdragon 7+ Gen 2: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | |
+| `poco-f5-pro` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | |
+| `poco-f5-pro-android15` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | |
+| `poco-f6-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | |
+| `poco-f6-android16` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | |
+| `poco-f6-pro` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
+| `poco-f6-pro-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
+| `poco-f7-android15` | Snapdragon 8s Gen 4: 1 Cortex-X4 and 7 Cortex-A720 | 6.6 | 64 bits only | |
+| `poco-f7-android16` | Snapdragon 8s Gen 4: 1 Cortex-X4 and 7 Cortex-A720 | 6.6 | 64 bits only | |
+| `poco-m6-pro` | Helio G99 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | |
+| `poco-m6-pro-android15` | Helio G99 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | |
+| `poco-m7-android16` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits | |
+| `poco-x4-gt` | Dimensity 8100: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | |
+| `poco-x5` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
+| `poco-x6` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `poco-x6-android15` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `poco-x6-pro` | Dimensity 8300 Ultra: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only | BR |
+| `poco-x6-pro-android15` | Dimensity 8300 Ultra: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only | BR |
+| `redmi-12` | Helio G88: 2 Cortex-A75 and 6 Cortex-A55 | 4.19 | 64 and 32 bits | |
+| `redmi-12-android15` | Helio G88: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 and 32 bits | |
+| `redmi-12c` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 4.19 | 64 and 32 bits | BR |
+| `redmi-13` | Helio G91 Ultra: 2 Cortex-A75 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | |
+| `redmi-13-android15` | Helio G91 Ultra: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 and 32 bits | |
+| `redmi-13c` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 4.19 | 64 and 32 bits | BR |
+| `redmi-13c-android15` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 and 32 bits | BR |
+| `redmi-15-android16` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits | |
+| `redmi-a3x` | T603: 8 Cortex-A55 | 5.15 | 64 and 32 bits | |
+| `redmi-a5-android15` | T7250: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
+| `redmi-note-12` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo 265 Silver (as a Cortex-A53) | 5.15 | 64 and 32 bits | BR |
+| `redmi-note-12-pro-5g` | Dimensity 1080: 2 Cortex-A78 and 6 Cortex-A55 | 4.19 | 64 and 32 bits | BR |
+| `redmi-note-12s` | Helio G96: 2 Cortex-A76 and 6 Cortex-A55 | 4.19 | 64 and 32 bits | |
+| `redmi-note-12s-android15` | Helio G96: 2 Cortex-A76 and 6 Cortex-A55 | 6.6 | 64 and 32 bits | |
+| `redmi-note-13` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits | BR |
+| `redmi-note-13-5g` | Dimensity 6080: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `redmi-note-13-5g-android15` | Dimensity 6080: 2 Cortex-A76 and 6 Cortex-A55 | 6.6 | 64 and 32 bits | BR |
+| `redmi-note-13-android15` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits | BR |
+| `redmi-note-13-nfc-android15` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits | |
+| `redmi-note-13-pro-5g` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `redmi-note-13-pro-5g-android15` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `redmi-note-13-pro-android15` | Helio G99 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | |
+| `redmi-note-14-pro` | Helio G100 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `xiaomi-12-android15` | Snapdragon 8 Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | BR |
+| `xiaomi-13` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
+| `xiaomi-13-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
+| `xiaomi-13-android16` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
+| `xiaomi-13-ultra-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
+| `xiaomi-13-ultra-android16` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
+| `xiaomi-14` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | |
+| `xiaomi-14-ultra` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | |
+| `xiaomi-14-ultra-android15` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | |
+| `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits | |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.
 - What changes is what describes the machine: properties, kernel, processor, memory, screen

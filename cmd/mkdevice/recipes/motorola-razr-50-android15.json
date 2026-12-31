@@ -17,6 +17,16 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "AU": "Motorola's label vfau",
+    "BR": "Anatel 064302400330",
+    "ES": "Motorola's label tefes",
+    "GB": "Motorola's label retgb",
+    "IN": "Motorola's label retin",
+    "IT": "Motorola's label timit",
+    "MX": "Motorola's label altmx",
+    "PL": "Motorola's label pluspl"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/motorola/aito/plain/{path}?h=user-15-V2UC35.55-34-1-76915e-release-keys",
   "boot": {
     "ro.boot.hardware.sku": "XT2453-1",

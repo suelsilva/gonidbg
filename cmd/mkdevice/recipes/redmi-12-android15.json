@@ -1,7 +1,7 @@
 {
   "name": "redmi-12-android15",
   "about": [
-    "Redmi 12 (23053RN02L, fire), as sold in Brazil and the rest of Latin America, with its Android 15 (HyperOS 2.0) of December 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
+    "Redmi 12 (23053RN02L, fire), as sold in Latin America (it is not among the phones approved in Brazil), with its Android 15 (HyperOS 2.0) of December 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "Properties: from the build.prop files of the system image OS2.0.3.0.VMXMIXM (dumps.tadiphone.dev/dumps/redmi/fire), with those of its variant and of Brazil, merged as Android's init does.",
     "Properties that an application cannot read: by the SELinux policy of the same system.",
     "ro.soc.* are what phones of this model say (deviceinfo.app).",

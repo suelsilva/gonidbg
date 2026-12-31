@@ -1,7 +1,7 @@
 {
   "name": "poco-c71-android15",
   "about": [
-    "POCO C71 (25028PC03G, serenity), as sold around the world, with its Android 15 (HyperOS 1.0) of January 2025. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
+    "POCO C71 (25028PC03G, serenity), as sold around the world, Brazil too, with its Android 15 (HyperOS 1.0) of January 2025. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "It has no gyroscope.",
     "It has the Go edition of Android, for phones with little memory.",
     "Properties: from the build.prop files of the system image A15.0.1.0.VGWMIXM (dumps.tadiphone.dev/dumps/redmi/serenity), with those of its variant, merged as Android's init does. Of what its start-up scripts set by the size of the memory, only what is of Java is here.",
@@ -17,6 +17,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 011992509185"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/redmi/serenity/plain/{path}?h=missi_global-user-15-AP3A.240905.015.A2-A15.0.1.0.VGWMIXM-release-keys",
   "boot": {
     "ro.boot.product.hardware.sku": "serenity_GL"

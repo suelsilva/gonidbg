@@ -1,7 +1,7 @@
 {
   "name": "redmi-a3x",
   "about": [
-    "Redmi A3x (24044RN32L, klein), as sold in Brazil and the rest of Latin America, with its Android 14 (HyperOS 1.0) of May 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
+    "Redmi A3x (24044RN32L, klein), as sold in Latin America (it is not among the phones approved in Brazil), with its Android 14 (HyperOS 1.0) of May 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "It has no gyroscope.",
     "Properties: from the build.prop files of the system image V816.0.3.0.UGSMIXM (dumps.tadiphone.dev/dumps/redmi/klein), with those of its variant, merged as Android's init does. Of what its start-up scripts set by the size of the memory, only what is of Java is here.",
     "Properties that an application cannot read: by the SELinux policy of the same system.",

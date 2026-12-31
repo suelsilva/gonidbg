@@ -15,6 +15,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband and the sales code (ro.csc.*). The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 110482100953"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/samsung/a52sxq/plain/{path}?h=a52sxqzt-user-14-UP1A.231005.007-A528BZTS6FXC1-release-keys",
   "boot": {
     "ro.boot.product.vendor.sku": "yupik"

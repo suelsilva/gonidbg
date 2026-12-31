@@ -1,7 +1,7 @@
 {
   "name": "motorola-edge-60-fusion-android15",
   "about": [
-    "Motorola Edge 60 Fusion (XT2503-4, scout), as sold in Brazil, with its Android 15 of May 2025. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
+    "Motorola Edge 60 Fusion (XT2503-1, scout), as sold in Brazil, with its Android 15 of May 2025. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "It runs 64-bit applications only: it has no libraries nor zygote for 32 bits.",
     "Properties: from the build.prop files of the system image V2VC35.33-93-4 (dumps.tadiphone.dev/dumps/motorola/scout), merged as Android's init does. ro.build.id, ro.build.version.incremental, ro.build.fingerprint and ro.build.description are put together as Motorola's own init does.",
     "Properties that an application cannot read: by the SELinux policy of the same system.",
@@ -16,6 +16,11 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "AR": "Motorola's label retar",
+    "BR": "Anatel 108992400330",
+    "MX": "Motorola's label altmx"
+  },
   "kernel_release": "6.1.124-android14-11-g8d713f9e8e7b-ab13202960",
   "kernel_version": "#1 SMP PREEMPT Wed Mar 12 13:40:07 UTC 2025",
   "screen": {
@@ -737,7 +742,7 @@
     "ro.boot.dynamic_partitions": "true",
     "ro.boot.flash.locked": "1",
     "ro.boot.hardware": "mt6878",
-    "ro.boot.hardware.sku": "XT2503-4",
+    "ro.boot.hardware.sku": "XT2503-1",
     "ro.boot.mmi.bootlog": "true",
     "ro.boot.radio": "ROW",
     "ro.boot.sku_variant": "n",

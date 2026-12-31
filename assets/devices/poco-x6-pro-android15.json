@@ -1,7 +1,7 @@
 {
   "name": "poco-x6-pro-android15",
   "about": [
-    "POCO X6 Pro 5G (2311DRK48G, duchamp), as sold around the world, with its Android 15 (HyperOS 2.0) of February 2025. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
+    "POCO X6 Pro 5G (2311DRK48G, duchamp), as sold around the world, Brazil too, with its Android 15 (HyperOS 2.0) of February 2025. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "It runs 64-bit applications only: it has no libraries nor zygote for 32 bits.",
     "Properties: from the build.prop files of the system image OS2.0.100.0.VNLMIXM (dumps.tadiphone.dev/dumps/poco/duchamp), with those of its variant and of Brazil, merged as Android's init does.",
     "Properties that an application cannot read: by the SELinux policy of the same system.",
@@ -16,6 +16,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 217522314550"
+  },
   "kernel_release": "6.1.78-android14-11-gb6577b760481-ab12075023",
   "kernel_version": "#1 SMP PREEMPT Thu Jul 11 07:05:47 UTC 2024",
   "screen": {

@@ -16,6 +16,16 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "AR": "Motorola's label retar",
+    "BR": "Anatel 004972400330",
+    "ES": "Motorola's label tefes",
+    "FR": "Motorola's label bouyfr",
+    "GB": "Motorola's label retgb",
+    "IT": "Motorola's label timit",
+    "MX": "Motorola's label altmx",
+    "PL": "Motorola's label pluspl"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/motorola/eqe/plain/{path}?h=user-16-TUM3S3HV-W1-ST8.2-3ae30-release-keys",
   "boot": {
     "ro.boot.product.hardware.sku": "ds",

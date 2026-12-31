@@ -16,6 +16,11 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "AR": "Motorola's label retar",
+    "BR": "Anatel 033452400330",
+    "MX": "Motorola's label altmx"
+  },
   "kernel_release": "5.10.233-android12-9-00001-g3f8134695cb5-ab13232202",
   "kernel_version": "#1 SMP PREEMPT Mon Mar 17 01:55:38 UTC 2025",
   "screen": {

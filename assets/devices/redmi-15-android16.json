@@ -1,7 +1,7 @@
 {
   "name": "redmi-15-android16",
   "about": [
-    "Redmi 15 (25062RN2DL, creek), the 4G one, as sold in Brazil and the rest of Latin America, with its Android 16 (HyperOS 3.0) of December 2025. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
+    "Redmi 15 (25062RN2DL, creek), the 4G one, as sold in Latin America (it is not among the phones approved in Brazil), with its Android 16 (HyperOS 3.0) of December 2025. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "It has no gyroscope.",
     "Properties: from the build.prop files of the system image OS3.0.9.0.WBOMIXM (dumps.tadiphone.dev/dumps/redmi/creek), with those of its variant, merged as Android's init does.",
     "Properties that an application cannot read: by the SELinux policy of the same system.",

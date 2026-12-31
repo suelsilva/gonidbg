@@ -15,6 +15,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband and the sales code (ro.csc.*). The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 235492300953"
+  },
   "kernel_release": "6.1.43-android14-11",
   "kernel_version": "#1 SMP PREEMPT Wed Oct  2 10:06:03 UTC 2024",
   "screen": {

@@ -17,6 +17,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband and the sales code (ro.csc.*). The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 047712400953"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/samsung/b6q/plain/{path}?h=b6qxxx-user-14-UP1A.231005.007-F741BXXS2AYB2-release-keys",
   "boot": {
     "ro.boot.product.vendor.sku": "pineapple"

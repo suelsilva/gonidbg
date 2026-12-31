@@ -1,7 +1,7 @@
 {
   "name": "moto-g85-android16",
   "about": [
-    "Motorola Moto G85 5G (XT2427-3, malmo), as sold in Brazil, with its Android 16 of August 2026. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
+    "Motorola Moto G85 5G (XT2427-1, malmo), as sold in Brazil, with its Android 16 of August 2026. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "It runs 64-bit applications only: it has no libraries nor zygote for 32 bits.",
     "Properties: from the build.prop files of the system image UUO3S4HV-W1-ST31 (dumps.tadiphone.dev/dumps/motorola/malmo), merged as Android's init does. ro.build.id, ro.build.version.incremental, ro.build.fingerprint and ro.build.description are put together as Motorola's own init does.",
     "Properties that an application cannot read: by the SELinux policy of the same system.",
@@ -16,6 +16,11 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: which of its variants it is (ro.boot.sku_variant), which may add a letter to ro.product.name and to the fingerprint, ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "AR": "Motorola's label retar",
+    "BR": "Anatel 060322400330",
+    "MX": "Motorola's label altmx"
+  },
   "kernel_release": "6.1.145-android14-11-geaa643a2c0ee-ab14763719",
   "kernel_version": "#1 SMP PREEMPT Thu Jan 22 19:43:37 UTC 2026",
   "screen": {
@@ -797,7 +802,7 @@
     "ro.boot.dynamic_partitions": "true",
     "ro.boot.flash.locked": "1",
     "ro.boot.hardware": "qcom",
-    "ro.boot.hardware.sku": "XT2427-3",
+    "ro.boot.hardware.sku": "XT2427-1",
     "ro.boot.mmi.bootlog": "true",
     "ro.boot.product.vendor.sku": "blair",
     "ro.boot.radio": "ROW",

@@ -11,11 +11,14 @@
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Its library has no table that could be read: ranges, rates, buffers and power are those of the same kinds in a Redmi Note 13 5G, which has the same software of MediaTek. Estimated: the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in other phones with nearly the same chip and as much memory, which goes from 3.86 to 3.92 GB. The rest of /proc/meminfo is estimated, for the 4 GB model.",
-    "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
+    "Storage: that of a version sold in Brazil, by its press. What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
     "Estimated: the variant and the revision of the cores, and the list of features.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 082682400330"
+  },
   "kernel_release": "6.6.82-android15-8-g8e2fa29ae8f7-ab13857418-4k",
   "kernel_version": "#1 SMP PREEMPT Mon Jul 21 22:02:20 UTC 2025",
   "screen": {
@@ -1174,7 +1177,7 @@
     "wifi.interface",
     "wifi.tethering.interface"
   ],
-  "storage_gb": 128,
+  "storage_gb": 256,
   "file_systems": {
     "/": "erofs",
     "/data": "f2fs",

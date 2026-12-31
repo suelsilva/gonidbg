@@ -15,6 +15,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 117032300330"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/motorola/cancunf/plain/{path}?h=user-14-U1TDJ34.100-9ea96d-release-keys",
   "boot": {
     "ro.boot.hardware.sku": "XT2343-1",

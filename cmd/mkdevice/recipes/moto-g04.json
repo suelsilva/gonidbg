@@ -15,6 +15,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 205312300330"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/motorola/lion/plain/{path}?h=ussi_arm64_full-user-14-ULAS34.89-146-1-1-8c2d0f48-release-keys",
   "boot": {
     "ro.boot.hardware.sku": "XT2421-1",

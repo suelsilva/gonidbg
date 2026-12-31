@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"text/tabwriter"
 
 	"github.com/sisi0318/gonidbg/assets"
 	"github.com/sisi0318/gonidbg/internal/arm64"
@@ -25,6 +28,10 @@ type Device struct {
 	// Name is what KnownDevice calls it, and About says where what is here comes from.
 	Name  string   `json:"name,omitempty"`
 	About []string `json:"about,omitempty"`
+	// Countries are those where this model, by its exact number, was approved for sale, by
+	// their codes of ISO 3166 ("BR"), each with the record that says so. That one is not
+	// here says nothing: it was not found, or not looked for.
+	Countries map[string]string `json:"countries,omitempty"`
 	// KernelRelease and KernelVersion are what uname says (-r and -v).
 	KernelRelease string `json:"kernel_release"`
 	KernelVersion string `json:"kernel_version"`
@@ -50,6 +57,8 @@ var deviceFiles = []string{"/proc/cpuinfo", "/proc/meminfo", "/proc/version", cp
 
 const cpuDir = "/sys/devices/system/cpu"
 
+var country = regexp.MustCompile(`^[A-Z]{2}$`)
+
 // genericDevice is AOSP's own product, which is nobody's phone and says so.
 const genericDevice = "generic"
 
@@ -61,6 +70,49 @@ func KnownDevices() []string {
 		names = append(names, strings.TrimSuffix(f.Name(), ".json"))
 	}
 	return names
+}
+
+// KnownDevicesOf are those of KnownDevices approved for sale in a country, such as "BR"
+// (see Device.Countries).
+func KnownDevicesOf(country string) []string {
+	var names []string
+	for _, name := range KnownDevices() {
+		if d, err := KnownDevice(name); err == nil && d.Countries[strings.ToUpper(country)] != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// WriteKnownDevices lists those of a country, or all with "all", one phone to a line: the
+// name, the model, the version of Android, the record of Countries and the other countries.
+func WriteKnownDevices(w io.Writer, country string) error {
+	names := KnownDevices()
+	if country == "all" {
+		country = ""
+	} else if names = KnownDevicesOf(country); names == nil {
+		return fmt.Errorf("no phone is known to be sold in %q", country)
+	}
+	country = strings.ToUpper(country)
+	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, name := range names {
+		d, err := KnownDevice(name)
+		if err != nil {
+			return err
+		}
+		others := slices.Sorted(maps.Keys(d.Countries))
+		others = slices.DeleteFunc(others, func(c string) bool { return c == country })
+		model := d.Properties["ro.product.model"]
+		if sku := d.Properties["ro.boot.hardware.sku"]; sku != "" {
+			model += " " + sku // the number, where the model is a name
+		}
+		fmt.Fprintf(t, "%s\t%s\tAndroid %s\t", name, model, d.Properties["ro.build.version.release"])
+		if country != "" {
+			fmt.Fprintf(t, "%s\t", d.Countries[country])
+		}
+		fmt.Fprintln(t, strings.Join(others, " "))
+	}
+	return t.Flush()
 }
 
 // KnownDevice returns one of KnownDevices, which can be changed before it is used.
@@ -133,6 +185,11 @@ func (d *Device) check() error {
 	}
 	if d.SDK() == 0 {
 		return fmt.Errorf("ro.build.version.sdk is %q", d.Properties["ro.build.version.sdk"])
+	}
+	for c, record := range d.Countries {
+		if !country.MatchString(c) || record == "" {
+			return fmt.Errorf("countries: %q: %q: it has to be a code such as BR, with the record that says it", c, record)
+		}
 	}
 	for p := range d.Files {
 		if !slices.Contains(deviceFiles, p) && !isCPUFreq(p) {

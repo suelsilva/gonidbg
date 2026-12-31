@@ -10,12 +10,15 @@
     "Processor: which cores it has and their highest speeds are what phones of this model say (deviceinfo.app), and their lowest speeds and the timer's frequency those of the device tree in the same system.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Its library has no table that could be read: ranges, rates, buffers and power are those of the same kinds in a Redmi Note 13 5G, which has the same software of MediaTek. Estimated: the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
-    "Memory: MemTotal is what Google Play measures in a POCO C75, which has nearly the same chip and as much memory: 8.08 GB. The rest of /proc/meminfo is estimated, for the 8 GB model.",
-    "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
+    "Memory: MemTotal is what Google Play measures in other phones with nearly the same chip and as much memory, which goes from 3.86 to 3.92 GB. The rest of /proc/meminfo is estimated, for the 4 GB model.",
+    "Storage: that of a version sold in Brazil, by its press. What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
     "Estimated: the variant and the revision of the cores, and the list of features.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 067832500330"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/motorola/lamuc/plain/{path}?h=lamuc_g-user-15-VVTBS35.41-47-1-33151f-release-keys",
   "boot": {
     "ro.boot.hardware.sku": "XT2623-1",
@@ -33,8 +36,8 @@
     "height": 2400,
     "bars_dp": 72
   },
-  "memory_gb": 8,
-  "mem_total_kb": 7886716,
+  "memory_gb": 4,
+  "mem_total_kb": 3806640,
   "storage_gb": 256,
   "cores": [
     {

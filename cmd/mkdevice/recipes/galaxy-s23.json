@@ -15,6 +15,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband and the sales code (ro.csc.*). The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 171522200953"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/samsung/dm1q/plain/{path}?h=dm1qxxx-user-14-UP1A.231005.007-S911BXXS5CXDE-release-keys",
   "boot": {
     "ro.boot.product.vendor.sku": "kalama"

@@ -15,6 +15,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 160332200330"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/motorola/devonf/plain/{path}?h=user-14-U1TNS34.82-12-7-2-1a0f9-release-keys",
   "boot": {
     "ro.boot.hardware.sku": "XT2237-1",

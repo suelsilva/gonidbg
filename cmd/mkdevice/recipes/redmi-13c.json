@@ -16,6 +16,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 175342314550"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/redmi/gale/plain/{path}?h=missi_phone_global-user-14-UP1A.231005.007-V816.0.5.0.UGPMIXM-release-keys",
   "boot": {
     "ro.boot.product.hardware.sku": "c3ul"

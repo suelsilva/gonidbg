@@ -16,6 +16,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband and the sales code (ro.csc.*). The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 086972100953"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/samsung/b2q/plain/{path}?h=b2qxxx-user-14-UP1A.231005.007-F711BXXS9HXG6-release-keys",
   "boot": {
     "ro.boot.product.vendor.sku": "lahaina"

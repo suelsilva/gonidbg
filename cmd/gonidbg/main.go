@@ -70,6 +70,7 @@ func run() int {
 	api := flag.Int("api", 0, "API level of the Android libraries to run: 23 (Android 6, the default), 34 (Android 14), 35 (15) or 36 (16)")
 	target := flag.Int("target", 0, "API level the application is built for (default: the APK's, or the newest)")
 	deviceName := flag.String("device", "", "phone to be: "+strings.Join(emulator.KnownDevices(), ", ")+", or a file of ReadDevice (default: Android 6, a Nexus 5X; the others, a Motorola Edge 50 Pro)")
+	devices := flag.String("devices", "", "list the phones of -device approved for sale in a country, such as BR, or \"all\", and exit")
 	dexPath := flag.String("dex", "", "optional classes.dex or .apk/.zip for JNI metadata resolution")
 	procName := flag.String("proc", "", "emulated Android package/process name")
 	verbose := flag.Bool("v", false, "verbose syscall / JNI / linker logging")
@@ -105,6 +106,13 @@ func run() int {
 	}
 	flag.Parse()
 
+	if *devices != "" {
+		if err := emulator.WriteKnownDevices(os.Stdout, *devices); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
 	if *licenses {
 		if err := gonidbg.WriteLicenses(os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)

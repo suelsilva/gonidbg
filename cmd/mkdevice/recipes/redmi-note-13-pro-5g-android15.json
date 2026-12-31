@@ -1,7 +1,7 @@
 {
   "name": "redmi-note-13-pro-5g-android15",
   "about": [
-    "Redmi Note 13 Pro 5G (2312DRA50G, garnet), as sold around the world, with its Android 15 (HyperOS 2.0) of February 2025. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
+    "Redmi Note 13 Pro 5G (2312DRA50G, garnet), as sold around the world, Brazil too, with its Android 15 (HyperOS 2.0) of February 2025. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "Properties: from the build.prop files of the system image OS2.0.6.0.VNRMIXM (dumps.tadiphone.dev/dumps/redmi/garnet), with those of its variant and of Brazil, merged as Android's init does.",
     "Properties that an application cannot read: by the SELinux policy of the same system.",
     "ro.soc.model is what phones of this model say (deviceinfo.app), and Google Play knows.",
@@ -15,6 +15,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 175412314550"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/redmi/garnet/plain/{path}?h=missi-user-15-AQ3A.240912.001-OS2.0.6.0.VNRMIXM-release-keys",
   "boot": {
     "ro.boot.product.hardware.sku": "garnet",

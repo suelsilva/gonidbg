@@ -14,6 +14,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband and the sales code (ro.csc.*). The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 198292300953"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/samsung/a25x/plain/{path}?h=a25xdxx-user-14-UP1A.231005.007-A256EXXS1AXA4-release-keys",
   "boot": {},
   "locale": "pt-BR",

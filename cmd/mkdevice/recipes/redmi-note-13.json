@@ -15,6 +15,9 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "BR": "Anatel 221962314550"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/redmi/sapphire/plain/{path}?h=missi_phone_global-user-14-UKQ1.231207.002-V816.0.7.0.UNGMIXM-release-keys",
   "boot": {
     "ro.boot.product.hardware.sku": "n7l",

@@ -15,6 +15,11 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "AR": "Motorola's label retar",
+    "BR": "Anatel 117072300330",
+    "MX": "Motorola's label altmx"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/motorola/bangkk/plain/{path}?h=user-14-U1TC34.22-64-19-4-159e87-release-keys",
   "boot": {
     "ro.boot.hardware.sku": "XT2347-1",

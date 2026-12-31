@@ -16,6 +16,14 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "AR": "Motorola's label retar",
+    "BR": "Anatel 052132500330",
+    "CL": "Motorola's label amxcl",
+    "CO": "Motorola's label avaco",
+    "MX": "Motorola's label altmx",
+    "PE": "Motorola's label openpe"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/motorola/roadstr/plain/{path}?h=user-16-VVRS35V-7cfb13-release-keys",
   "boot": {
     "ro.boot.hardware.sku": "XT2601-3",

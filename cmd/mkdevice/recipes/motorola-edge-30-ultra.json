@@ -15,6 +15,15 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "AR": "Motorola's label retar",
+    "BR": "Anatel 067992200330",
+    "GB": "Motorola's label retgb",
+    "IN": "Motorola's label retin",
+    "MX": "Motorola's label amxmx",
+    "PE": "Motorola's label amxpe",
+    "PL": "Motorola's label pluspl"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/motorola/eqs/plain/{path}?h=user-14-U1SQS34.52-21-1-8-ad3814-release-keys",
   "boot": {
     "ro.boot.hardware.sku": "XT2241-2",

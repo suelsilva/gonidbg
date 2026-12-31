@@ -17,6 +17,17 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "AR": "Motorola's label retar",
+    "AU": "Motorola's label vfau",
+    "BR": "Anatel 038552400330",
+    "ES": "Motorola's label tefes",
+    "GB": "Motorola's label retgb",
+    "IN": "Motorola's label retin",
+    "IT": "Motorola's label timit",
+    "KR": "Motorola's label retkr",
+    "MX": "Motorola's label altmx"
+  },
   "kernel_release": "6.1.84-android14-11-g5c500deec3a7-ab12418271",
   "kernel_version": "#1 SMP PREEMPT Thu Sep 26 10:25:24 UTC 2024",
   "screen": {

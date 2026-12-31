@@ -16,6 +16,16 @@
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
   ],
+  "countries": {
+    "AR": "Motorola's label retar",
+    "BR": "Anatel 111082400330",
+    "ES": "Motorola's label tefes",
+    "GB": "Motorola's label retgb",
+    "IT": "Motorola's label timit",
+    "MX": "Motorola's label altmx",
+    "PL": "Motorola's label pluspl",
+    "RU": "Motorola's label retru"
+  },
   "source": "https://dumps.tadiphone.dev/dumps/motorola/cybert/plain/{path}?h=user-16-W1VVS36H.7-21-5-1-8fb6dd-release-keys",
   "boot": {
     "ro.boot.hardware.sku": "XT2507-1",
