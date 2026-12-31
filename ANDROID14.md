@@ -263,6 +263,11 @@ What is not as in a phone:
 | `redmi-a3x` | T603: 8 Cortex-A55 | 5.15 | 64 and 32 bits |
 | `moto-g15-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only |
 | `moto-g17-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only |
+| `motorola-edge-50-fusion-android15` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `motorola-razr-50-ultra-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
+| `redmi-note-13-pro-android15` | Helio G99 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `redmi-note-13-pro-5g-android15` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `galaxy-a16` | Exynos 1330: 2 Cortex-A78 and 6 Cortex-A55 | 5.15 | 64 and 32 bits |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.

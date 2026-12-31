@@ -5,7 +5,7 @@
     "The phones that deviceinfo.app has are of its other edition (cuscoi), sold in Europe with a Snapdragon 7s Gen 2: the sensors are those of that one, and the processor and the memory those of this one, by its maker, GSMArena and Google Play.",
     "Properties: from the build.prop files of the system image SUU32HV-W1-ST4.1 (dumps.tadiphone.dev/dumps/motorola/cusco), merged as Android's init does. ro.build.id, ro.build.version.incremental, ro.build.fingerprint and ro.build.description are put together as Motorola's own init does.",
     "Properties that an application cannot read: by the SELinux policy of the same system.",
-    "ro.soc.* are what phones of this model say (deviceinfo.app), and Google Play knows.",
+    "ro.soc.model is what Google Play knows of this edition.",
     "Kernel: read from the boot image of the same system.",
     "Processor: which cores it has and their highest speeds are what phones of this model say (deviceinfo.app). The lowest speeds, and the exact highest ones, are those of the chip in Linux.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Ranges and resolutions are of the parts' data sheets. Estimated: power, rates, buffers and the order. The maker's own kinds are left out.",

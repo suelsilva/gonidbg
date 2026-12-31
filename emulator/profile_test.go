@@ -112,6 +112,11 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 		{"redmi-a3x", 0x412fd050, 26000000, "1600000", "0xd05", 8, true, 8},
 		{"moto-g15-android15", 0x412fd050, 13000000, "2000000", "0xd0a", 2, false, 8},
 		{"moto-g17-android15", 0x412fd050, 13000000, "2000000", "0xd0a", 2, false, 8},
+		{"motorola-edge-50-fusion-android15", 0x412fd050, 19200000, "2208000", "0xd41", 4, true, 8},
+		{"motorola-razr-50-ultra-android15", 0x410fd801, 19200000, "3014400", "0xd82", 1, false, 8},
+		{"redmi-note-13-pro-android15", 0x412fd050, 13000000, "2200000", "0xd0b", 2, true, 8},
+		{"redmi-note-13-pro-5g-android15", 0x412fd050, 19200000, "2400000", "0xd41", 4, true, 8},
+		{"galaxy-a16", 0x412fd050, 26000000, "2400000", "0xd41", 2, true, 8},
 	} {
 		t.Run(phone.name, func(t *testing.T) {
 			d, err := KnownDevice(phone.name)
@@ -242,7 +247,7 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 // What comes with the emulator is of models: nothing in it is of one phone.
 func TestKnownDevicesAreNobodys(t *testing.T) {
 	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone_?num|barcode`)
-	if len(KnownDevices()) < 84 {
+	if len(KnownDevices()) < 89 {
 		t.Error(KnownDevices())
 	}
 	for _, name := range KnownDevices() {
