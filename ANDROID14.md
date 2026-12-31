@@ -281,6 +281,23 @@ What is not as in a phone:
 | `motorola-edge-50-ultra` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
 | `redmi-12` | Helio G88: 2 Cortex-A75 and 6 Cortex-A55 | 4.19 | 64 and 32 bits |
 | `poco-f6-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
+| `poco-x6-android15` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `pixel-6` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `pixel-7` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 bits only |
+| `pixel-6a` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `pixel-9-pro-xl-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
+| `pixel-9a-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
+| `pixel-7-pro` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 bits only |
+| `poco-f5` | Snapdragon 7+ Gen 2: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
+| `poco-f5-pro` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
+| `poco-f6-pro` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
+| `poco-f7-android15` | Snapdragon 8s Gen 4: 1 Cortex-X4 and 7 Cortex-A720 | 6.6 | 64 bits only |
+| `xiaomi-13` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
+| `xiaomi-13-ultra-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
+| `redmi-note-13-pro-5g` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `redmi-note-13` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits |
+| `motorola-razr-50-ultra` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
+| `moto-g34` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.

@@ -130,6 +130,23 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 		{"motorola-edge-50-ultra", 0x410fd801, 19200000, "3014400", "0xd82", 1, false, 8},
 		{"redmi-12", 0x412fd050, 13000000, "2000000", "0xd0a", 2, true, 8},
 		{"poco-f6-android15", 0x410fd801, 19200000, "3014400", "0xd82", 1, false, 8},
+		{"poco-x6-android15", 0x412fd050, 19200000, "2400000", "0xd41", 4, true, 8},
+		{"pixel-6", 0x412fd050, 24576000, "2802000", "0xd44", 2, true, 8},
+		{"pixel-7", 0x412fd050, 24576000, "2850000", "0xd44", 2, false, 8},
+		{"pixel-6a", 0x412fd050, 24576000, "2802000", "0xd44", 2, true, 8},
+		{"pixel-9-pro-xl-android15", 0x410fd801, 24576000, "3105000", "0xd82", 1, false, 8},
+		{"pixel-9a-android15", 0x410fd801, 24576000, "3105000", "0xd82", 1, false, 8},
+		{"pixel-7-pro", 0x412fd050, 24576000, "2850000", "0xd44", 2, false, 8},
+		{"poco-f5", 0x411fd461, 19200000, "2918400", "0xd48", 1, true, 8},
+		{"poco-f5-pro", 0x411fd461, 19200000, "2995200", "0xd48", 1, true, 8},
+		{"poco-f6-pro", 0x411fd461, 19200000, "3187200", "0xd4e", 1, true, 8},
+		{"poco-f7-android15", 0x410fd811, 19200000, "3206400", "0xd82", 1, false, 8},
+		{"xiaomi-13", 0x411fd461, 19200000, "3187200", "0xd4e", 1, true, 8},
+		{"xiaomi-13-ultra-android15", 0x411fd461, 19200000, "3187200", "0xd4e", 1, true, 8},
+		{"redmi-note-13-pro-5g", 0x412fd050, 19200000, "2400000", "0xd41", 4, true, 8},
+		{"redmi-note-13", 0x51af8014, 19200000, "2803200", "0xd09", 4, true, 8},
+		{"motorola-razr-50-ultra", 0x410fd801, 19200000, "3014400", "0xd82", 1, false, 8},
+		{"moto-g34", 0x412fd050, 19200000, "2208000", "0xd41", 2, true, 8},
 	} {
 		t.Run(phone.name, func(t *testing.T) {
 			d, err := KnownDevice(phone.name)
@@ -260,7 +277,7 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 // What comes with the emulator is of models: nothing in it is of one phone.
 func TestKnownDevicesAreNobodys(t *testing.T) {
 	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone_?num|barcode`)
-	if len(KnownDevices()) < 102 {
+	if len(KnownDevices()) < 119 {
 		t.Error(KnownDevices())
 	}
 	for _, name := range KnownDevices() {
