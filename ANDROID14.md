@@ -406,6 +406,18 @@ go run ./cmd/sotrace -aparelhos BR
   two units live different days, and one is always the same, in every run, with nothing kept
   anywhere. A unit also has its own disk in use and time since it was started. `Config.Battery`
   gives another battery, and with `Config.Epoch` it is always the same moment.
+- **Which phone a unit is**: `DeviceFor(unit, KnownDevicesOf("BR"))` chooses one of a list
+  for a text such as the id of an account, always the same one, with nothing kept. With the
+  same text in `Config.Unit` it has its own days too:
+
+  ```go
+  d, err := emulator.DeviceFor(account, emulator.KnownDevicesOf("BR"))
+  e, err := emulator.New(emulator.Config{Device: d, Unit: account})
+  ```
+
+  When there are more phones to choose from, a unit keeps its own or has one of the new
+  ones, never another of the old: from 96 to 106, about 1 in 11 changes. To have the same for
+  ever, choose once, keep `d.Name` with the account, and use `KnownDevice` from then on.
 - **What the phone has** (`gpu`, `features`, `cameras` and `codecs` of the device): each of the
   phones says which graphics processor draws, which features `PackageManager` lists, which
   cameras there are and what `MediaCodecList` has. It is what a program asks for to know

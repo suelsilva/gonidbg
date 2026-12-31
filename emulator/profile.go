@@ -2,6 +2,7 @@ package emulator
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,13 +87,52 @@ func KnownDevices() []string {
 // KnownDevicesOf are those of KnownDevices approved for sale in a country, such as "BR"
 // (see Device.Countries).
 func KnownDevicesOf(country string) []string {
-	var names []string
+	return slices.Clone(devicesByCountry()[strings.ToUpper(country)])
+}
+
+// devicesByCountry reads all of the devices, once.
+var devicesByCountry = sync.OnceValue(func() map[string][]string {
+	names := map[string][]string{}
 	for _, name := range KnownDevices() {
-		if d, err := KnownDevice(name); err == nil && d.Countries[strings.ToUpper(country)] != "" {
-			names = append(names, name)
+		if d, err := KnownDevice(name); err == nil {
+			for country, record := range d.Countries {
+				if record != "" {
+					names[country] = append(names[country], name)
+				}
+			}
 		}
 	}
 	return names
+})
+
+// DeviceFor chooses one of names, such as KnownDevicesOf("BR"), for a unit: any text that
+// says whose phone it is, such as the id of an account. The same unit has the same phone in
+// every run, with nothing to be kept, whatever the order of names. With more names a unit
+// keeps its phone or has one of the new ones, never another of the old. Who needs it to be
+// the same for ever, as the phones that come with the emulator grow in number, chooses once
+// and keeps Device.Name, for KnownDevice, or keeps the names.
+//
+// Config.Unit with the same text gives that phone its own days.
+func DeviceFor(unit string, names []string) (*Device, error) {
+	if unit == "" {
+		return nil, errors.New("no unit to choose a device for")
+	}
+	if len(names) == 0 {
+		return nil, errors.New("no devices to choose from")
+	}
+	return KnownDevice(nameFor(unit, names))
+}
+
+// nameFor is the one of names that gets the highest number with this unit: the others do
+// not count. Another way would give the units other phones.
+func nameFor(unit string, names []string) (chosen string) {
+	var highest [sha256.Size]byte
+	for _, name := range names {
+		if n := sha256.Sum256([]byte(unit + "\x00" + name)); chosen == "" || bytes.Compare(n[:], highest[:]) > 0 {
+			chosen, highest = name, n
+		}
+	}
+	return chosen
 }
 
 // WriteKnownDevices lists those of a country, or all with "all", one phone to a line: the

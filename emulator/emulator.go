@@ -87,7 +87,8 @@ type Config struct {
 	// them live different days: when they charge and for how long, how warm they are, how
 	// much of the disk is in use, since when they have been on (without Uptime). One of
 	// them is always the same, from one run to the next, with nothing to be kept. The guest
-	// does not see the text, nor does it change what getrandom gives.
+	// does not see the text, nor does it change what getrandom gives. DeviceFor chooses the
+	// device too from such a text.
 	Unit string
 	// Battery, if not nil, is the battery at a time of the guest's clock. Without it, it
 	// has the days of any phone, none of them like another: see Unit.
