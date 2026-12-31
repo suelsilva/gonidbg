@@ -43,11 +43,15 @@ func (p properties) expand(s string) string {
 	return reference.ReplaceAllStringFunc(s, func(m string) string { return p[m[2:len(m)-1]] })
 }
 
-// inParts are the places where an unpacked system has a file of the phone: in
-// those without a partition for it, /odm is a link to /vendor/odm.
+// inParts are the places where an unpacked system has a file of the phone. The part of
+// the system has everything of Android in its own /system, and in the phones without a
+// partition for it, /odm is a link to /vendor/odm.
 func inParts(file string) []string {
-	if strings.HasPrefix(file, "odm/") {
+	switch {
+	case strings.HasPrefix(file, "odm/"):
 		return []string{file, "vendor/" + file}
+	case strings.HasPrefix(file, "system/"):
+		return []string{"system/" + file, file}
 	}
 	return []string{file}
 }

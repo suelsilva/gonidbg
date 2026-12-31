@@ -6,7 +6,7 @@
     "Properties that an application cannot read: by the SELinux policy of the same system.",
     "ro.soc.* are what phones of this model say (deviceinfo.app).",
     "Kernel: read from the boot image of the same system.",
-    "Processor: which cores it has and their highest speeds are what phones of this model say (deviceinfo.app), and the timer's frequency that of the device tree in the same system. The lowest speeds are estimated.",
+    "Processor: which cores it has and their highest speeds are what phones of this model say (deviceinfo.app), and the timer's frequency that of the device tree in the same system. The lowest speeds are those of a Redmi 13, which has nearly the same chip.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Its library has no table that could be read: ranges, rates, buffers and power are those of the same kinds in a Redmi Note 13 5G, which has the same software of MediaTek. Estimated: the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: it is estimated, from what Google Play measures in other phones of 4 GB with chips of MediaTek (3.7 to 3.9 GB).",
@@ -52,7 +52,7 @@
       "kind": "cortex-a75",
       "count": 2,
       "max_khz": 2000000,
-      "min_khz": 500000
+      "min_khz": 850000
     }
   ],
   "timer_hz": 13000000,

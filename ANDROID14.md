@@ -259,6 +259,10 @@ What is not as in a phone:
 | `xiaomi-12-android15` | Snapdragon 8 Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
 | `poco-x4-gt` | Dimensity 8100: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `poco-x6-pro-android15` | Dimensity 8300 Ultra: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only |
+| `redmi-a5-android15` | T7250: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits |
+| `redmi-a3x` | T603: 8 Cortex-A55 | 5.15 | 64 and 32 bits |
+| `moto-g15-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only |
+| `moto-g17-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.

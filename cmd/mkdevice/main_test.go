@@ -256,14 +256,19 @@ func TestWhatIsNotInTheSystem(t *testing.T) {
 	}
 }
 
-// /odm is a link to /vendor/odm in the phones without a partition for it, and what
-// says which phone it is may be there.
-func TestPhoneOfTheLinkedPart(t *testing.T) {
+// What says which phone it is may be in /odm, which is a link to /vendor/odm in the
+// phones without a partition for it, and in /system, which is inside its partition.
+func TestPhoneOfOtherParts(t *testing.T) {
 	f := system()
 	f["vendor/odm/etc/build.prop"] += "ro.product.odm.model=all\nimport /odm/etc/${ro.boot.product.hardware.sku}_build.prop\n"
 	f["vendor/odm/etc/one_build.prop"] = "ro.product.odm.model=M-1-ODM\n"
 	d, said := made(t, f, recipe())
 	if d == nil || d.Properties["ro.product.model"] != "M-1-ODM" {
+		t.Fatal(said)
+	}
+	f["system/system/build.prop"] += "import /system/build_${ro.boot.product.hardware.sku}.prop\n"
+	f["system/system/build_one.prop"] = "ro.of.system=yes\n"
+	if d, said = made(t, f, recipe()); d == nil || d.Properties["ro.of.system"] != "yes" {
 		t.Fatal(said)
 	}
 	r := recipe()
