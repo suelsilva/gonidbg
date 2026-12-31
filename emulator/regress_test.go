@@ -751,9 +751,9 @@ func testEmbeddedAssets(t *testing.T, version *android) {
 	if n < 16 {
 		t.Fatalf("walked %d asset files", n)
 	}
-	// Of the others there is only what serves all.
+	// Of the others there is only what serves all: ownNDK and compatLib, in both ABIs.
 	for _, other := range androids {
-		if libs, _ := filepath.Glob(filepath.Join(dir, "android", other.dir, "lib*", "*")); !slices.Contains(version.roots(dir), other.roots(dir)[0]) && len(libs) != map[string]int{"sdk23": 6}[other.dir] {
+		if libs, _ := filepath.Glob(filepath.Join(dir, "android", other.dir, "lib*", "*")); !slices.Contains(version.roots(dir), other.roots(dir)[0]) && len(libs) != map[string]int{"sdk23": 2 * (len(ownNDK) + 1)}[other.dir] {
 			t.Errorf("of %s too: %v", other.dir, libs)
 		}
 	}

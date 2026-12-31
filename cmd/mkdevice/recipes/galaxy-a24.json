@@ -11,6 +11,10 @@
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in phones of this model, to within 1 MB. The rest of /proc/meminfo is estimated, for the 4 GB model.",
     "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
+    "Graphics: which processor it is, what phones of this model say (deviceinfo.app). Its version and its extensions are those in the driver of the same system, of which only those are here that a real list of the same one has. The version ends in a number that was not found. Its limits are not known.",
+    "Features: the files of permissions in the same system, with what Android has in those of them that are its own, and those that Android adds by itself. Those of the maker are left out.",
+    "Cameras: what phones of this model say (deviceinfo.app). Which one has which number, how they are turned and which has the light are estimated.",
+    "Codecs: media_codecs.xml of another system of its maker with the same chip (galaxy-a15), and those that Android has in software. Their order is that of real lists, but among those of the maker it is that of the file.",
     "Battery: how much it holds is what phones of this model say (deviceinfo.app). What is in it at a moment is not of any phone: the emulator works out the day of one.",
     "How the cores are put together, and how much each can do: the device tree in the same system, if there is one. What chooses their speeds is what a phone with a Helio G99 has.",
     "Revision of the cores and what they can do: what a phone with a Helio G99 says in /proc/cpuinfo (github.com/hrw/arm-socs-table, 221), as the kernel of this one would say it.",
@@ -52,6 +56,598 @@
   },
   "battery_mah": 4860,
   "governor": "sugov_ext",
+  "gpu": {
+    "vendor": "ARM",
+    "renderer": "Mali-G57 MC2",
+    "version": "OpenGL ES 3.2 v1.r32p1-00bet0",
+    "shading": "OpenGL ES GLSL ES 3.20",
+    "extensions": "GL_ARM_rgba8 GL_ARM_mali_shader_binary GL_OES_depth24 GL_OES_depth_texture GL_OES_depth_texture_cube_map GL_OES_packed_depth_stencil GL_OES_rgb8_rgba8 GL_EXT_read_format_bgra GL_OES_compressed_paletted_texture GL_OES_compressed_ETC1_RGB8_texture GL_OES_standard_derivatives GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_EGL_image_external_essl3 GL_OES_EGL_sync GL_OES_texture_npot GL_OES_vertex_half_float GL_OES_required_internalformat GL_OES_vertex_array_object GL_OES_mapbuffer GL_EXT_texture_format_BGRA8888 GL_EXT_texture_rg GL_EXT_texture_type_2_10_10_10_REV GL_OES_fbo_render_mipmap GL_OES_element_index_uint GL_EXT_shadow_samplers GL_OES_texture_compression_astc GL_KHR_texture_compression_astc_ldr GL_KHR_texture_compression_astc_hdr GL_KHR_texture_compression_astc_sliced_3d GL_EXT_texture_compression_astc_decode_mode GL_EXT_texture_compression_astc_decode_mode_rgb9e5 GL_KHR_debug GL_EXT_occlusion_query_boolean GL_EXT_disjoint_timer_query GL_EXT_blend_minmax GL_EXT_discard_framebuffer GL_OES_get_program_binary GL_OES_texture_3D GL_EXT_texture_storage GL_EXT_multisampled_render_to_texture GL_EXT_multisampled_render_to_texture2 GL_OES_surfaceless_context GL_OES_texture_stencil8 GL_EXT_shader_pixel_local_storage GL_ARM_shader_framebuffer_fetch GL_ARM_shader_framebuffer_fetch_depth_stencil GL_ARM_mali_program_binary GL_EXT_sRGB GL_EXT_sRGB_write_control GL_EXT_texture_sRGB_decode GL_EXT_texture_sRGB_R8 GL_EXT_texture_sRGB_RG8 GL_KHR_blend_equation_advanced GL_KHR_blend_equation_advanced_coherent GL_OES_texture_storage_multisample_2d_array GL_OES_shader_image_atomic GL_EXT_robustness GL_EXT_draw_buffers_indexed GL_OES_draw_buffers_indexed GL_EXT_texture_border_clamp GL_OES_texture_border_clamp GL_EXT_texture_cube_map_array GL_OES_texture_cube_map_array GL_OES_sample_variables GL_OES_sample_shading GL_OES_shader_multisample_interpolation GL_EXT_shader_io_blocks GL_OES_shader_io_blocks GL_EXT_tessellation_shader GL_OES_tessellation_shader GL_EXT_primitive_bounding_box GL_OES_primitive_bounding_box GL_EXT_geometry_shader GL_OES_geometry_shader GL_ANDROID_extension_pack_es31a GL_EXT_gpu_shader5 GL_OES_gpu_shader5 GL_EXT_texture_buffer GL_OES_texture_buffer GL_EXT_copy_image GL_OES_copy_image GL_EXT_shader_non_constant_global_initializers GL_EXT_color_buffer_half_float GL_EXT_unpack_subimage GL_EXT_color_buffer_float GL_EXT_float_blend GL_EXT_YUV_target GL_OVR_multiview GL_OVR_multiview2 GL_OVR_multiview_multisampled_render_to_texture GL_KHR_robustness GL_KHR_robust_buffer_access_behavior GL_EXT_draw_elements_base_vertex GL_OES_draw_elements_base_vertex GL_EXT_protected_textures GL_EXT_buffer_storage GL_EXT_external_buffer GL_EXT_EGL_image_array GL_EXT_texture_filter_anisotropic GL_OES_texture_float_linear GL_ARM_texture_unnormalized_coordinates GL_EXT_shader_framebuffer_fetch",
+    "egl_extensions": "EGL_ARM_surface_compression_fixed_rate_32 EGL_NV_context_priority_realtime EGL_ARM_surface_compression_fixed_rate_24 EGL_EXT_protected_content EGL_EXT_protected_surface EGL_ARM_surface_compression_fixed_rate_16 EGL_ARM_surface_compression EGL_KHR_config_attribs EGL_KHR_image EGL_KHR_image_base EGL_KHR_fence_sync EGL_KHR_wait_sync EGL_KHR_gl_colorspace EGL_KHR_get_all_proc_addresses EGL_IMG_context_priority EGL_KHR_no_config_context EGL_EXT_image_dma_buf_import EGL_EXT_image_dma_buf_import_modifiers EGL_EXT_yuv_surface EGL_EXT_pixel_format_float EGL_ARM_pixmap_multisample_discard EGL_ARM_implicit_external_sync EGL_KHR_gl_texture_2D_image EGL_KHR_gl_renderbuffer_image EGL_KHR_create_context EGL_KHR_surfaceless_context EGL_KHR_gl_texture_cubemap_image EGL_EXT_image_gl_colorspace EGL_EXT_create_context_robustness EGL_ANDROID_image_native_buffer EGL_ANDROID_recordable EGL_ANDROID_native_fence_sync EGL_ANDROID_framebuffer_target EGL_ANDROID_image_crop EGL_ANDROID_blob_cache EGL_KHR_partial_update EGL_KHR_mutable_render_buffer EGL_ARM_image_format",
+    "vulkan": "1.1"
+  },
+  "features": {
+    "android.hardware.audio.low_latency": 0,
+    "android.hardware.audio.output": 0,
+    "android.hardware.biometrics.face": 0,
+    "android.hardware.bluetooth": 0,
+    "android.hardware.bluetooth_le": 0,
+    "android.hardware.camera": 0,
+    "android.hardware.camera.any": 0,
+    "android.hardware.camera.autofocus": 0,
+    "android.hardware.camera.flash": 0,
+    "android.hardware.camera.front": 0,
+    "android.hardware.faketouch": 0,
+    "android.hardware.fingerprint": 0,
+    "android.hardware.hardware_keystore": 100,
+    "android.hardware.keystore.app_attest_key": 0,
+    "android.hardware.location": 0,
+    "android.hardware.location.gps": 0,
+    "android.hardware.location.network": 0,
+    "android.hardware.microphone": 0,
+    "android.hardware.nfc": 0,
+    "android.hardware.nfc.any": 0,
+    "android.hardware.nfc.ese": 0,
+    "android.hardware.nfc.hce": 0,
+    "android.hardware.nfc.hcef": 0,
+    "android.hardware.nfc.uicc": 0,
+    "android.hardware.opengles.aep": 0,
+    "android.hardware.ram.normal": 0,
+    "android.hardware.screen.landscape": 0,
+    "android.hardware.screen.portrait": 0,
+    "android.hardware.se.omapi.uicc": 0,
+    "android.hardware.security.model.compatible": 0,
+    "android.hardware.sensor.accelerometer": 0,
+    "android.hardware.sensor.compass": 0,
+    "android.hardware.sensor.gyroscope": 0,
+    "android.hardware.sensor.light": 0,
+    "android.hardware.sensor.proximity": 0,
+    "android.hardware.sensor.stepcounter": 0,
+    "android.hardware.sensor.stepdetector": 0,
+    "android.hardware.telephony": 0,
+    "android.hardware.telephony.calling": 0,
+    "android.hardware.telephony.data": 0,
+    "android.hardware.telephony.gsm": 0,
+    "android.hardware.telephony.ims": 0,
+    "android.hardware.telephony.ims.singlereg": 0,
+    "android.hardware.telephony.messaging": 0,
+    "android.hardware.telephony.radio.access": 0,
+    "android.hardware.telephony.subscription": 0,
+    "android.hardware.touchscreen": 0,
+    "android.hardware.touchscreen.multitouch": 0,
+    "android.hardware.touchscreen.multitouch.distinct": 0,
+    "android.hardware.touchscreen.multitouch.jazzhand": 0,
+    "android.hardware.usb.accessory": 0,
+    "android.hardware.usb.host": 0,
+    "android.hardware.vulkan.compute": 0,
+    "android.hardware.vulkan.level": 1,
+    "android.hardware.vulkan.version": 4198400,
+    "android.hardware.wifi": 0,
+    "android.hardware.wifi.direct": 0,
+    "android.hardware.wifi.passpoint": 0,
+    "android.software.activities_on_secondary_displays": 0,
+    "android.software.app_enumeration": 0,
+    "android.software.app_widgets": 0,
+    "android.software.autofill": 0,
+    "android.software.backup": 0,
+    "android.software.cant_save_state": 0,
+    "android.software.companion_device_setup": 0,
+    "android.software.controls": 0,
+    "android.software.credentials": 0,
+    "android.software.cts": 0,
+    "android.software.device_admin": 0,
+    "android.software.device_id_attestation": 0,
+    "android.software.file_based_encryption": 0,
+    "android.software.freeform_window_management": 0,
+    "android.software.home_screen": 0,
+    "android.software.incremental_delivery": 2,
+    "android.software.input_methods": 0,
+    "android.software.ipsec_tunnels": 0,
+    "android.software.live_wallpaper": 0,
+    "android.software.managed_users": 0,
+    "android.software.midi": 0,
+    "android.software.opengles.deqp.level": 132449025,
+    "android.software.picture_in_picture": 0,
+    "android.software.print": 0,
+    "android.software.secure_lock_screen": 0,
+    "android.software.securely_removes_users": 0,
+    "android.software.sip": 0,
+    "android.software.sip.voip": 0,
+    "android.software.telecom": 0,
+    "android.software.verified_boot": 0,
+    "android.software.voice_recognizers": 0,
+    "android.software.vulkan.deqp.level": 132449025,
+    "android.software.webview": 0,
+    "android.software.window_magnification": 0
+  },
+  "cameras": [
+    {
+      "width": 4080,
+      "height": 3060,
+      "focal": 4.0,
+      "aperture": 1.8,
+      "ois": true,
+      "flash": true
+    },
+    {
+      "front": true,
+      "width": 4128,
+      "height": 3096,
+      "focal": 3.39,
+      "aperture": 2.2
+    },
+    {
+      "front": true,
+      "width": 3712,
+      "height": 2556,
+      "focal": 3.39,
+      "aperture": 2.2
+    }
+  ],
+  "codecs": [
+    {
+      "name": "c2.mtk.mp3.decoder",
+      "types": [
+        "audio/mpeg"
+      ]
+    },
+    {
+      "name": "OMX.MTK.AUDIO.DECODER.MP3",
+      "types": [
+        "audio/mpeg"
+      ]
+    },
+    {
+      "name": "c2.android.aac.decoder",
+      "types": [
+        "audio/mp4a-latm"
+      ],
+      "aliases": [
+        "OMX.google.aac.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.aac.encoder",
+      "encoder": true,
+      "types": [
+        "audio/mp4a-latm"
+      ],
+      "aliases": [
+        "OMX.google.aac.encoder"
+      ]
+    },
+    {
+      "name": "c2.android.amrnb.decoder",
+      "types": [
+        "audio/3gpp"
+      ],
+      "aliases": [
+        "OMX.google.amrnb.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.amrnb.encoder",
+      "encoder": true,
+      "types": [
+        "audio/3gpp"
+      ],
+      "aliases": [
+        "OMX.google.amrnb.encoder"
+      ]
+    },
+    {
+      "name": "c2.android.amrwb.decoder",
+      "types": [
+        "audio/amr-wb"
+      ],
+      "aliases": [
+        "OMX.google.amrwb.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.amrwb.encoder",
+      "encoder": true,
+      "types": [
+        "audio/amr-wb"
+      ],
+      "aliases": [
+        "OMX.google.amrwb.encoder"
+      ]
+    },
+    {
+      "name": "c2.android.flac.decoder",
+      "types": [
+        "audio/flac"
+      ],
+      "aliases": [
+        "OMX.google.flac.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.flac.encoder",
+      "encoder": true,
+      "types": [
+        "audio/flac"
+      ],
+      "aliases": [
+        "OMX.google.flac.encoder"
+      ]
+    },
+    {
+      "name": "c2.android.g711.alaw.decoder",
+      "types": [
+        "audio/g711-alaw"
+      ],
+      "aliases": [
+        "OMX.google.g711.alaw.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.g711.mlaw.decoder",
+      "types": [
+        "audio/g711-mlaw"
+      ],
+      "aliases": [
+        "OMX.google.g711.mlaw.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.gsm.decoder",
+      "types": [
+        "audio/gsm"
+      ],
+      "aliases": [
+        "OMX.google.gsm.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.mp3.decoder",
+      "types": [
+        "audio/mpeg"
+      ],
+      "aliases": [
+        "OMX.google.mp3.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.opus.decoder",
+      "types": [
+        "audio/opus"
+      ],
+      "aliases": [
+        "OMX.google.opus.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.opus.encoder",
+      "encoder": true,
+      "types": [
+        "audio/opus"
+      ]
+    },
+    {
+      "name": "c2.android.raw.decoder",
+      "types": [
+        "audio/raw"
+      ],
+      "aliases": [
+        "OMX.google.raw.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.vorbis.decoder",
+      "types": [
+        "audio/vorbis"
+      ],
+      "aliases": [
+        "OMX.google.vorbis.decoder"
+      ]
+    },
+    {
+      "name": "OMX.MTK.AUDIO.DECODER.GSM",
+      "types": [
+        "audio/gsm"
+      ]
+    },
+    {
+      "name": "OMX.MTK.AUDIO.DECODER.WMA",
+      "types": [
+        "audio/x-ms-wma"
+      ]
+    },
+    {
+      "name": "OMX.MTK.AUDIO.DECODER.ADPCM.MS",
+      "types": [
+        "audio/x-adpcm-ms"
+      ]
+    },
+    {
+      "name": "OMX.MTK.AUDIO.DECODER.ADPCM.DVI",
+      "types": [
+        "audio/x-adpcm-dvi-ima"
+      ]
+    },
+    {
+      "name": "OMX.MTK.AUDIO.DECODER.APE",
+      "types": [
+        "audio/ape"
+      ]
+    },
+    {
+      "name": "OMX.MTK.AUDIO.DECODER.ALAC",
+      "types": [
+        "audio/alac"
+      ]
+    },
+    {
+      "name": "c2.mtk.adpcm-ms.decoder",
+      "types": [
+        "audio/x-adpcm-ms"
+      ]
+    },
+    {
+      "name": "c2.mtk.adpcm-dvi-ima.decoder",
+      "types": [
+        "audio/x-adpcm-dvi-ima"
+      ]
+    },
+    {
+      "name": "c2.mtk.mpeg4.decoder",
+      "types": [
+        "video/mp4v-es"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.DECODER.MPEG4"
+      ]
+    },
+    {
+      "name": "c2.mtk.h263.decoder",
+      "types": [
+        "video/3gpp"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.DECODER.H263"
+      ]
+    },
+    {
+      "name": "c2.mtk.avc.decoder",
+      "types": [
+        "video/avc"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.DECODER.AVC"
+      ]
+    },
+    {
+      "name": "c2.mtk.avc.decoder.secure",
+      "types": [
+        "video/avc"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.DECODER.AVC.secure"
+      ]
+    },
+    {
+      "name": "c2.mtk.hevc.decoder",
+      "types": [
+        "video/hevc"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.DECODER.HEVC"
+      ]
+    },
+    {
+      "name": "c2.mtk.hevc.decoder.secure",
+      "types": [
+        "video/hevc"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.DECODER.HEVC.secure"
+      ]
+    },
+    {
+      "name": "c2.mtk.heif.decoder",
+      "types": [
+        "image/vnd.android.heic"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.DECODER.HEIF"
+      ]
+    },
+    {
+      "name": "c2.mtk.vpx.decoder",
+      "types": [
+        "video/x-vnd.on2.vp8"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.DECODER.VPX"
+      ]
+    },
+    {
+      "name": "c2.mtk.vp9.decoder",
+      "types": [
+        "video/x-vnd.on2.vp9"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.DECODER.VP9"
+      ]
+    },
+    {
+      "name": "c2.mtk.vp9.decoder.secure",
+      "types": [
+        "video/x-vnd.on2.vp9"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.DECODER.VP9.secure"
+      ]
+    },
+    {
+      "name": "c2.mtk.avc.encoder",
+      "encoder": true,
+      "types": [
+        "video/avc"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.ENCODER.AVC"
+      ]
+    },
+    {
+      "name": "c2.mtk.avc.encoder.secure",
+      "encoder": true,
+      "types": [
+        "video/avc"
+      ]
+    },
+    {
+      "name": "c2.mtk.hevc.encoder",
+      "encoder": true,
+      "types": [
+        "video/hevc"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.ENCODER.HEVC"
+      ]
+    },
+    {
+      "name": "c2.mtk.heif.encoder",
+      "encoder": true,
+      "types": [
+        "image/vnd.android.heic"
+      ],
+      "aliases": [
+        "OMX.MTK.VIDEO.ENCODER.HEIF"
+      ]
+    },
+    {
+      "name": "c2.android.av1.decoder",
+      "types": [
+        "video/av01"
+      ]
+    },
+    {
+      "name": "c2.android.av1.encoder",
+      "encoder": true,
+      "types": [
+        "video/av01"
+      ]
+    },
+    {
+      "name": "c2.android.avc.decoder",
+      "types": [
+        "video/avc"
+      ],
+      "aliases": [
+        "OMX.google.h264.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.avc.encoder",
+      "encoder": true,
+      "types": [
+        "video/avc"
+      ],
+      "aliases": [
+        "OMX.google.h264.encoder"
+      ]
+    },
+    {
+      "name": "c2.android.h263.decoder",
+      "types": [
+        "video/3gpp"
+      ],
+      "aliases": [
+        "OMX.google.h263.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.h263.encoder",
+      "encoder": true,
+      "types": [
+        "video/3gpp"
+      ],
+      "aliases": [
+        "OMX.google.h263.encoder"
+      ]
+    },
+    {
+      "name": "c2.android.hevc.decoder",
+      "types": [
+        "video/hevc"
+      ],
+      "aliases": [
+        "OMX.google.hevc.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.hevc.encoder",
+      "encoder": true,
+      "types": [
+        "video/hevc"
+      ]
+    },
+    {
+      "name": "c2.android.mpeg4.decoder",
+      "types": [
+        "video/mp4v-es"
+      ],
+      "aliases": [
+        "OMX.google.mpeg4.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.mpeg4.encoder",
+      "encoder": true,
+      "types": [
+        "video/mp4v-es"
+      ],
+      "aliases": [
+        "OMX.google.mpeg4.encoder"
+      ]
+    },
+    {
+      "name": "c2.android.vp8.decoder",
+      "types": [
+        "video/x-vnd.on2.vp8"
+      ],
+      "aliases": [
+        "OMX.google.vp8.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.vp8.encoder",
+      "encoder": true,
+      "types": [
+        "video/x-vnd.on2.vp8"
+      ],
+      "aliases": [
+        "OMX.google.vp8.encoder"
+      ]
+    },
+    {
+      "name": "c2.android.vp9.decoder",
+      "types": [
+        "video/x-vnd.on2.vp9"
+      ],
+      "aliases": [
+        "OMX.google.vp9.decoder"
+      ]
+    },
+    {
+      "name": "c2.android.vp9.encoder",
+      "encoder": true,
+      "types": [
+        "video/x-vnd.on2.vp9"
+      ],
+      "aliases": [
+        "OMX.google.vp9.encoder"
+      ]
+    },
+    {
+      "name": "c2.android.av1-dav1d.decoder",
+      "types": [
+        "video/av01"
+      ]
+    }
+  ],
   "sensors": [
     {
       "name": "LSM6DSOTR Accelerometer",

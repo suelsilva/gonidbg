@@ -679,6 +679,9 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Headroom:      e.headroom,
 		ThermalStatus: e.thermalStatus,
 		RAM:           e.ram,
+		Features:      func() map[string]int32 { return e.has().Features },
+		Cameras:       func() []Camera { return e.has().Cameras },
+		Codecs:        func() []Codec { return e.has().Codecs },
 		Configuration: e.configuration,
 		DRM:           cfg.DRM,
 	})
@@ -947,7 +950,7 @@ func (e *Emulator) locateNeeded(needed, parentPath string) (hostPath string, sys
 			return cand, true
 		}
 	}
-	if ownNDK[base] {
+	if ownNDK[base] && (e.gpu() != nil || !graphicsLibs[base]) && (base != cameraLib || e.has().Cameras != nil) {
 		return e.ownLibrary(base), true
 	}
 	return "", false

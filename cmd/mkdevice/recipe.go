@@ -63,6 +63,12 @@ type Recipe struct {
 	// cores, if its system does not say it.
 	BatteryMAh int    `json:"battery_mah"`
 	Governor   string `json:"governor,omitempty"`
+	// GPU is what the driver of the system says of itself.
+	GPU *emulator.GPU `json:"gpu,omitempty"`
+	// Features, Cameras and Codecs are what the phone has of them.
+	Features map[string]int32  `json:"features,omitempty"`
+	Cameras  []emulator.Camera `json:"cameras,omitempty"`
+	Codecs   []emulator.Codec  `json:"codecs,omitempty"`
 	// Together is how its cores are put together, if no device tree of its system says it.
 	Together *emulator.Cores `json:"together,omitempty"`
 
@@ -124,7 +130,8 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 	if d.Files["/proc/meminfo"], err = r.meminfo(release); err != nil {
 		return nil, notes, err
 	}
-	d.StorageGB, d.Countries, d.BatteryMAh = r.StorageGB, r.Countries, r.BatteryMAh
+	d.StorageGB, d.Countries, d.BatteryMAh, d.GPU = r.StorageGB, r.Countries, r.BatteryMAh, r.GPU
+	d.Features, d.Cameras, d.Codecs = r.Features, r.Cameras, r.Codecs
 	if d.CPU != nil {
 		if d.CPU.Governor, err = r.governor(src, &notes, d.Properties["ro.board.platform"], d.Properties["ro.hardware"], d.Properties["ro.soc.model"]); err != nil {
 			return nil, notes, err

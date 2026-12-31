@@ -48,8 +48,16 @@ type Device struct {
 	// partitions, by where they are mounted: "/", "/vendor" and "/data".
 	StorageGB int `json:"storage_gb,omitempty"`
 	// BatteryMAh is how much its battery holds, and CPU how its cores are put together.
-	BatteryMAh  int               `json:"battery_mah,omitempty"`
-	CPU         *Cores            `json:"cpu,omitempty"`
+	BatteryMAh int    `json:"battery_mah,omitempty"`
+	CPU        *Cores `json:"cpu,omitempty"`
+	// GPU is what draws, and is nil if it is not known.
+	GPU *GPU `json:"gpu,omitempty"`
+	// Features are those that PackageManager says it has, with their versions, and -1 for
+	// one that only some of the versions sold have, which is not answered; Cameras its
+	// cameras, the one it opens first at 0; and Codecs what MediaCodecList has.
+	Features    map[string]int32  `json:"features,omitempty"`
+	Cameras     []Camera          `json:"cameras,omitempty"`
+	Codecs      []Codec           `json:"codecs,omitempty"`
 	FileSystems map[string]string `json:"file_systems,omitempty"`
 	// Files are those of /proc and /sys that describe the machine, such as /proc/cpuinfo.
 	Files map[string]string `json:"files"`

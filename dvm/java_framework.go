@@ -68,7 +68,7 @@ var systemServices = map[string]string{"phone": "android/telephony/TelephonyMana
 	"keyguard": "android/app/KeyguardManager", "activity": "android/app/ActivityManager", "location": "android/location/LocationManager",
 	"window": "android/view/WindowManager", "sensor": "android/hardware/SensorManager", "uimode": "android/app/UiModeManager",
 	"display": "android/hardware/display/DisplayManager", "audio": "android/media/AudioManager", "power": "android/os/PowerManager",
-	"batterymanager": "android/os/BatteryManager", "clipboard": "android/content/ClipboardManager", "input_method": "android/view/inputmethod/InputMethodManager",
+	"batterymanager": "android/os/BatteryManager", "camera": "android/hardware/camera2/CameraManager", "clipboard": "android/content/ClipboardManager", "input_method": "android/view/inputmethod/InputMethodManager",
 	"notification": "android/app/NotificationManager", "storage": "android/os/storage/StorageManager", "bluetooth": "android/bluetooth/BluetoothManager"}
 
 var buildProperties = map[string]string{"BOARD": "ro.product.board", "BOOTLOADER": "ro.bootloader", "BRAND": "ro.product.brand",
@@ -148,6 +148,10 @@ func (vm *VM) JavaField(obj *Object, sig string) (any, bool) {
 			return int32(api * 100000), true
 		case isNew:
 			return int32(api), true
+		}
+	case "android/hardware/camera2/CameraCharacteristics":
+		if strings.HasSuffix(typ, "/CameraCharacteristics$Key;") {
+			return vm.object("android/hardware/camera2/CameraCharacteristics$Key", cameraKey(name)), true
 		}
 	case "android/os/Build$VERSION":
 		if v, ok := vm.modernBuildField("VERSION." + name); vm.modern() && ok {
@@ -360,6 +364,8 @@ func init() {
 				return c.vm.object(class, android("BatteryManager"))
 			case "power":
 				return c.vm.object(class, android("PowerManager"))
+			case "camera":
+				return c.vm.object(class, android("CameraManager"))
 			case "activity":
 				return c.vm.object(class, android("ActivityManager"))
 			}

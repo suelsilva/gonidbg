@@ -584,6 +584,17 @@ func TestRecipes(t *testing.T) {
 		if filepath.Base(file) != r.Name+".json" || !reflect.DeepEqual(d.About, r.About) || !reflect.DeepEqual(d.Sensors, r.Sensors) || d.Screen != r.Screen || d.StorageGB != r.StorageGB || d.BatteryMAh != r.BatteryMAh || r.BatteryMAh < 2000 || d.CPU == nil || d.CPU.Governor == "" || len(d.CPU.Capacity) == 0 || slices.Max(d.CPU.Capacity) != 1024 || !maps.Equal(d.Countries, r.Countries) || len(d.FileSystems) != 3 {
 			t.Errorf("%s: the phone is not that of the recipe: run mkdevice", r.Name)
 		}
+		if !reflect.DeepEqual(d.GPU, r.GPU) || !maps.Equal(d.Features, r.Features) || !reflect.DeepEqual(d.Cameras, r.Cameras) || !reflect.DeepEqual(d.Codecs, r.Codecs) {
+			t.Errorf("%s: what it has is not that of the recipe: run mkdevice", r.Name)
+		}
+		if v := d.Features["android.hardware.vulkan.version"]; d.GPU == nil || d.GPU.Renderer == "" || d.GPU.Vulkan != fmt.Sprintf("%d.%d", v>>22, v>>12&1023) || len(d.Features) < 50 || len(d.Codecs) < 40 {
+			t.Errorf("%s: %d features, %d codecs, Vulkan %#x and %+v", r.Name, len(d.Features), len(d.Codecs), v, d.GPU)
+		}
+		for i, c := range d.Cameras {
+			if c.Width < 1000 || c.Height < 700 || c.Focal < 1 || c.Aperture < 1 || c.Aperture > 6 || i == 0 && c.Front {
+				t.Errorf("%s: camera %d is %+v", r.Name, i, c)
+			}
+		}
 		if m, err := r.meminfo(d.KernelRelease); err != nil || m != d.Files["/proc/meminfo"] {
 			t.Errorf("%s: %v %s", r.Name, err, m)
 		}

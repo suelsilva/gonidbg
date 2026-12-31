@@ -406,6 +406,32 @@ go run ./cmd/sotrace -aparelhos BR
   two units live different days, and one is always the same, in every run, with nothing kept
   anywhere. A unit also has its own disk in use and time since it was started. `Config.Battery`
   gives another battery, and with `Config.Epoch` it is always the same moment.
+- **What the phone has** (`gpu`, `features`, `cameras` and `codecs` of the device): each of the
+  phones says which graphics processor draws, which features `PackageManager` lists, which
+  cameras there are and what `MediaCodecList` has. It is what a program asks for to know
+  where it is, and nothing more: **nothing is drawn, no picture is taken and no sound or
+  video is coded.**
+  - `libEGL` and `libGLESv1_CM/v2/v3` are the project's own (`assets/ndk/egl.c`, `gles.c`).
+    They make displays, configurations, contexts and surfaces, and `glGetString`,
+    `glGetStringi` and `eglQueryString` give the texts of the phone's driver: the version is
+    that in the driver of its very system, and the extensions are those in it that a real
+    list of the same processor, or of the nearest one there is, also has. In those of ARM the
+    version ends in a number that was not found. The limits of `glGetIntegerv` are not known:
+    one is refused with `GL_INVALID_ENUM`, and the log says which was asked for.
+  - `PackageManager.hasSystemFeature` and `getSystemAvailableFeatures` come from the files of
+    permissions in the system, with what Android adds. One that only some of the versions
+    sold have (NFC in a Galaxy A15) is not answered, and those of the maker are not there.
+  - `CameraManager` and `libcamera2ndk` list the cameras: where they look, how big their
+    pictures are, focal length, aperture and whether they steady themselves. Which one has
+    which number, how each is turned and which has the light are estimated. Any other key is
+    not answered, and opening one is refused as if the application had no permission. Where
+    no phone of the model was found to say it, as in the Galaxy M54, there are no `cameras`,
+    and it is not answered.
+  - `MediaCodecList` comes from `media_codecs*.xml` in the system (or, where its about says
+    so, in that of another phone of the maker with the same chip), and Android's own. Names,
+    other names, types and whether one codes or decodes are there; capabilities (sizes,
+    profiles) are not answered.
+  - `libvulkan` is not there: only the version is known, from the features.
 - The files of `/sys/devices/system/cpu` have how the cores are put together and how much each
   can do, from the device tree of the phone's system. The steps between the lowest and the
   highest speed are estimated, so `scaling_available_frequencies` and `stats` are not there.

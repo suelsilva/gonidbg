@@ -45,6 +45,11 @@ type Host struct {
 	RAM           func() (total, available, threshold int64)
 	ThermalStatus func() int32
 	Headroom      func(ahead time.Duration) float32
+	// Features are those of PackageManager, with their versions; and Cameras and Codecs what
+	// it has of them. One that gives nil says that it is not known.
+	Features func() map[string]int32
+	Cameras  func() []Camera
+	Codecs   func() []Codec
 	// DRM are its schemes of DRM; nil: ClearKey.
 	DRM map[[16]byte]DRM
 }
