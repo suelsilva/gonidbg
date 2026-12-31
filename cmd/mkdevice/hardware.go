@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"encoding/binary"
 	"errors"
@@ -34,11 +35,13 @@ var coreKinds = map[string]struct {
 	features                string
 }{
 	"cortex-a55": {0xd05, 2, 0, features82}, "cortex-a76": {0xd0b, 4, 1, features82}, "cortex-a78": {0xd41, 1, 1, features82},
+	"cortex-a520": {0xd80, 0, 1, features90}, "cortex-a720": {0xd81, 0, 1, features90}, "cortex-x4": {0xd82, 0, 1, features90},
 	"cortex-a510": {0xd46, 1, 1, features90}, "cortex-a715": {0xd4d, 1, 0, features90},
 }
 
 // codenames are what some device trees call them.
-var codenames = map[string]string{"ananke": "cortex-a55", "enyo": "cortex-a76", "hercules": "cortex-a78"}
+var codenames = map[string]string{"ananke": "cortex-a55", "enyo": "cortex-a76", "hercules": "cortex-a78",
+	"heyes": "cortex-a520", "hunter-lf": "cortex-a720", "hunter-hf": "cortex-a720", "hunter-elp": "cortex-x4"}
 
 // node is one of a device tree, as dtc writes it.
 type node struct {
@@ -80,6 +83,7 @@ func parseBlob(b []byte) (*node, error) {
 	const begin, end, prop, nop, finish = 1, 2, 3, 4, 9
 	be := binary.BigEndian
 	bad := errors.New("not a device tree")
+	b = b[max(bytes.Index(b, []byte{0xd0, 0x0d, 0xfe, 0xed}), 0):] // an image of them has a head
 	if len(b) < 40 || be.Uint32(b) != 0xd00dfeed || be.Uint32(b[4:]) < 40 || uint64(be.Uint32(b[4:])) > uint64(len(b)) {
 		return nil, bad
 	}
@@ -240,7 +244,7 @@ func processor(root *node) (cores []Core, timer int) {
 				to = from
 			}
 			for i := max(from, 0); i <= to && i < len(each); i++ {
-				each[i].Min, each[i].Max = domain.number("min-freq"), domain.number("max-freq")
+				each[i].Min, each[i].Max = domain.number("min-freq"), cmp.Or(domain.number("max-freq"), domain.number("freq-table")) // its last
 			}
 		}
 	})
@@ -276,7 +280,7 @@ func cpuFiles(cores []Core, timer int) (map[string]string, error) {
 		}
 		features = k.features
 	}
-	if total < 1 || total > 8 {
+	if total < 1 || total > 32 {
 		return nil, fmt.Errorf("%d cores", total)
 	}
 	files := map[string]string{cpuDir + "/kernel_max": "31\n"} // the 32 of Android's own kernels

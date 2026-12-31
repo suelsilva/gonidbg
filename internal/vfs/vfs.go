@@ -27,7 +27,7 @@ type VFS struct {
 	// CPUFeatures is what /proc/cpuinfo lists. As the rest of what is said of the
 	// processor, it depends on the kind of process that asks.
 	CPUFeatures string
-	// Cores is how many the processor has, up to 8.
+	// Cores is how many the processor has.
 	Cores int
 	// Sealed are files that exist, with their modes, and have nothing to read here.
 	Sealed map[string]uint32

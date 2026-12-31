@@ -2,9 +2,11 @@ package emulator
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -23,12 +25,15 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 		big       string // the part of the fastest cores, and how many there are
 		bigs      int
 		bits32    bool
+		cores     int
 	}{
-		{defaultDevice14, 0x411fd461, 19200000, "2630400", "0xd4d", 4, true},
-		{"galaxy-a55", 0x412fd050, 25600000, "2750000", "0xd41", 4, false},
-		{"redmi-note-13-5g", 0x412fd050, 13000000, "2400000", "0xd0b", 2, true},
-		{"galaxy-a15", 0x412fd050, 13000000, "2200000", "0xd0b", 2, true},
-		{"moto-g84", 0x412fd050, 19200000, "2208000", "0xd41", 2, true},
+		{defaultDevice14, 0x411fd461, 19200000, "2630400", "0xd4d", 4, true, 8},
+		{"galaxy-a55", 0x412fd050, 25600000, "2750000", "0xd41", 4, false, 8},
+		{"redmi-note-13-5g", 0x412fd050, 13000000, "2400000", "0xd0b", 2, true, 8},
+		{"galaxy-a15", 0x412fd050, 13000000, "2200000", "0xd0b", 2, true, 8},
+		{"moto-g84", 0x412fd050, 19200000, "2208000", "0xd41", 2, true, 8},
+		{"galaxy-s24", 0x410fd801, 25600000, "3207000", "0xd81", 5, false, 10},
+		{"poco-x6", 0x412fd050, 19200000, "2400000", "0xd41", 4, true, 8},
 	} {
 		t.Run(phone.name, func(t *testing.T) {
 			d, err := KnownDevice(phone.name)
@@ -41,12 +46,12 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 			} else if _, err := New(Config{Device: d, ABI: arm32ABI.name, AssetRoot: "../assets"}); err == nil || !strings.Contains(err.Error(), "runs no armeabi-v7a") {
 				t.Errorf("it has nothing of 32 bits: %v", err)
 			}
-			sameDevice(t, d, kinds, phone.midr, phone.frequency, phone.lastSpeed, phone.big, phone.bigs)
+			sameDevice(t, d, kinds, phone.midr, phone.frequency, phone.lastSpeed, phone.big, phone.bigs, phone.cores)
 		})
 	}
 }
 
-func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency uint64, lastSpeed, big string, bigs int) {
+func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency uint64, lastSpeed, big string, bigs, cores int) {
 	p := d.Properties
 	if want := p["ro.product.brand"] + "/" + p["ro.product.name"] + "/" + p["ro.product.device"] + ":" + p["ro.build.version.release"] + "/" + p["ro.build.id"] + "/" +
 		p["ro.build.version.incremental"] + ":" + p["ro.build.type"] + "/" + p["ro.build.tags"]; p["ro.build.fingerprint"] != want {
@@ -78,7 +83,7 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 			t.Errorf("uname: %q %q", text(buf+2*65), text(buf+3*65))
 		}
 		const conf, online = 96, 97 // _SC_NPROCESSORS_*
-		if a, b := call("sysconf", conf), call("sysconf", online); a != 8 || b != 8 {
+		if a, b := call("sysconf", conf), call("sysconf", online); a != uint64(cores) || b != uint64(cores) {
 			t.Errorf("%d and %d cores", a, b)
 		}
 		call("sysinfo", buf)
@@ -89,6 +94,27 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 		}
 		if total != d.memory("MemTotal")<<10 {
 			t.Errorf("%d bytes of memory", total)
+		}
+		set := e.WriteScratch([]byte{0, 0, 0, 0, 0, 0, 0, 0})
+		getaffinity := uint64(123)
+		if kind.ptr == 4 {
+			getaffinity = 242
+		}
+		if n := int32(call("syscall", getaffinity, 0, 8, set)); n != 8 {
+			t.Errorf("sched_getaffinity: %d", n)
+		}
+		mask, _ := e.ReadBytes(set, 8)
+		status, _ := e.fs.Read("/proc/self/status")
+		if want := uint64(1)<<cores - 1; binary.LittleEndian.Uint64(mask) != want || !strings.Contains(string(status), fmt.Sprintf("\nCpus_allowed:\t%x\nCpus_allowed_list:\t0-%d\n", want, cores-1)) {
+			t.Errorf("the cores it may use: %x\n%s", mask, status)
+		}
+		for _, k := range []string{"ro.soc.manufacturer", "ro.soc.model", "ro.sf.lcd_density"} {
+			if p[k] == "" {
+				t.Errorf("no %s", k)
+			}
+		}
+		if v, ok := e.VM().JavaField(nil, "android/os/Build->SOC_MODEL:Ljava/lang/String;"); !ok || v.(*dvm.Object).Value != p["ro.soc.model"] {
+			t.Errorf("Build.SOC_MODEL = %v", v)
 		}
 		info, err := e.fs.Read("/proc/cpuinfo")
 		if err != nil || strings.Count(string(info), big) != bigs {
@@ -103,7 +129,7 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 				}
 			}
 		}
-		if f, err := e.fs.Read(cpuDir + "/cpu7/cpufreq/cpuinfo_max_freq"); err != nil || string(f) != lastSpeed+"\n" {
+		if f, err := e.fs.Read(cpuDir + "/cpu" + strconv.Itoa(cores-1) + "/cpufreq/cpuinfo_max_freq"); err != nil || string(f) != lastSpeed+"\n" {
 			t.Errorf("the speed of the last core: %q %v", f, err)
 		}
 		if kind.ptr == 8 { // mrs x0, midr_el1; mrs x1, cntfrq_el0; stp x0, x1, [x2]; ret
@@ -129,7 +155,7 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 // What comes with the emulator is of models: nothing in it is of one phone.
 func TestKnownDevicesAreNobodys(t *testing.T) {
 	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone|barcode`)
-	if len(KnownDevices()) < 6 {
+	if len(KnownDevices()) < 8 {
 		t.Error(KnownDevices())
 	}
 	for _, name := range KnownDevices() {
@@ -206,7 +232,7 @@ func TestDeviceOfAFile(t *testing.T) {
 
 	for name, bad := range map[string]string{"no property": `{}`, "ro.build.version.sdk is": `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"x"}}`,
 		"does not describe the machine": `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"files":{"/data/x":""}}`,
-		"from 1 to 8 cores":             `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"files":{"` + cpuDir + `/possible":"0-9"}}`, "invalid": `[`,
+		"from 1 to 32 cores":            `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"files":{"` + cpuDir + `/possible":"0-32"}}`, "invalid": `[`,
 		`unknown field "sensor"`:   `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"sensor":[]}`,
 		`unknown field "max_rnge"`: `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"},"sensors":[{"max_rnge":1}]}`,
 		"after the end":            `{"properties":{"ro.product.model":"m","ro.build.fingerprint":"f","ro.build.version.sdk":"34"}} {}`} {

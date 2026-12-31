@@ -135,9 +135,10 @@ func (r *Recipe) properties(src *source, notes *[]string) (map[string]string, er
 		p[k] = p.expand(v)
 	}
 	p.identity()
-	for _, k := range []string{"ro.product.brand", "ro.product.manufacturer", "ro.product.model", "ro.product.name", "ro.product.device", "ro.product.cpu.abilist"} {
+	for _, k := range []string{"ro.product.brand", "ro.product.manufacturer", "ro.product.model", "ro.product.name", "ro.product.device", "ro.product.cpu.abilist",
+		"ro.soc.manufacturer", "ro.soc.model", "ro.sf.lcd_density"} {
 		if p[k] == "" {
-			return nil, fmt.Errorf("the system does not say %s", k)
+			return nil, fmt.Errorf("the system does not say %s: say it in set", k)
 		}
 	}
 	// What init puts together has to be what the maker wrote for one of the parts.
@@ -169,16 +170,16 @@ func (r *Recipe) processor(src *source, notes *[]string) (map[string]string, err
 	timer := 0
 	trees := func(kind string) []string {
 		return src.matching(func(f string) bool {
-			return strings.HasSuffix(f, kind) && (strings.HasPrefix(f, "boot/") || strings.HasPrefix(f, "vendor_boot/"))
+			return strings.HasSuffix(f, kind) && (strings.HasPrefix(f, "boot/") || strings.HasPrefix(f, "vendor_boot/")) || f == kind
 		})
 	}
-	for _, f := range append(trees(".dts"), trees(".dtb")...) { // the same ones, as text and not
+	for _, f := range slices.Concat(trees(".dts"), trees(".dtb"), trees("aosp-device-tree/prebuilts/dtb.img")) { // the same ones, as text and not
 		b, err := src.read(f)
 		if err != nil {
 			return nil, err
 		}
 		parse := parseTree
-		if strings.HasSuffix(f, ".dtb") {
+		if !strings.HasSuffix(f, ".dts") {
 			parse = parseBlob
 		}
 		root, err := parse(b)

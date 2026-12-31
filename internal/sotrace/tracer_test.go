@@ -303,7 +303,7 @@ func testShowsTheValues(t *testing.T) {
 		{KindFile, "faccessat", "/thread-da-carga", "ENOENT"}, // de uma thread criada na carga
 		{KindFile, "readlinkat", "/proc/self/exe", map[bool]string{true: `"/system/bin/app_process32"`, false: `"/system/bin/app_process64"`}[in32()]},
 		{KindKernel, "uname", "", map[bool]string{true: `"armv8l"`, false: `"aarch64"`}[in32()]},
-		{KindKernel, "sysinfo", "", "memória " + no14("4294967296", "11791237120")},
+		{KindKernel, "sysinfo", "", "memória " + no14("4294967296", "11846995968")},
 		{KindKernel, "prctl", `15, "fio-de-teste"`, "0"}, // feita por outra thread
 		{KindKernel, "prctl", "16, ", `"com.gonidbg.app"`},
 		{KindKernel, "sys_999", "0x1, 0x2, 0x3, direto", "ENOSYS"},

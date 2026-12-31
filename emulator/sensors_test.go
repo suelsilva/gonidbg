@@ -68,7 +68,9 @@ func deviceSensors(t *testing.T, e *Emulator) map[string][]string {
 	all := map[string][]string{}
 	for line := range strings.Lines(ndkText(t, e, "device_sensors")) {
 		f := strings.Split(strings.TrimSpace(line), "|")
-		all[f[3]] = append(f[:11:11], strings.Fields(f[11])...)
+		if all[f[3]] == nil { // of two of a kind, the one that does not wake the phone is first
+			all[f[3]] = append(f[:11:11], strings.Fields(f[11])...)
+		}
 	}
 	return all
 }
@@ -80,10 +82,10 @@ func TestSensorsOfTheDevice(t *testing.T) {
 		"android.sensor.significant_motion":      "Significant motion|Google|17|android.sensor.significant_motion|12|1|-1|0|0|2|1",
 		"com.google.sensor.internal_temperature": "BMP280 temperature|Bosch|65536|com.google.sensor.internal_temperature|5|0.01|40000|20|7170|0|0|29.5000",
 	}, map[string]string{
-		"android.sensor.accelerometer":      "icm4x6xx Accelerometer Non-wakeup|TDK-InvenSense|1|android.sensor.accelerometer|1|0.0023942|5000|3000|10000|0|0",
-		"android.sensor.proximity":          "stk3acx Proximity Sensor Wakeup|sensortek|8|android.sensor.proximity|8|5|0|0|10000|1|1|5.0000",
-		"android.sensor.significant_motion": "sig_motion  Wakeup|qualcomm|17|android.sensor.significant_motion|16|1|-1|0|0|2|1",
-		"android.sensor.step_counter":       "pedometer  Non-wakeup|qualcomm|19|android.sensor.step_counter|18|1|0|0|10000|1|0|0",
+		"android.sensor.accelerometer":      "icm4x6xx Accelerometer Non-wakeup|TDK-Invensense|1|android.sensor.accelerometer|1|0.0023942|5000|3000|10000|0|0",
+		"android.sensor.proximity":          "stk_stk3acx Proximity Sensor Non-wakeup|sensortek|8|android.sensor.proximity|15|5|0|0|10000|1|0|5.0000",
+		"android.sensor.significant_motion": "sns_smd  Wakeup|QTI|17|android.sensor.significant_motion|29|1|-1|0|0|2|1",
+		"android.sensor.step_counter":       "pedometer  Non-wakeup|QTI|19|android.sensor.step_counter|32|1|0|0|10000|1|0|0",
 	})
 	for _, lib := range []string{"ndk.so", "ndk-arm32.so"} {
 		e := bootNDK(t, lib, nil)
@@ -292,7 +294,7 @@ func TestSensorsInJava(t *testing.T) {
 			}
 		}
 	}
-	for typ, want := range map[int32]string{1: either("BMI160 accelerometer", "icm4x6xx Accelerometer Non-wakeup"), 8: either("RPR0521 Proximity Sensor", "stk3acx Proximity Sensor Wakeup"), 21: ""} {
+	for typ, want := range map[int32]string{1: either("BMI160 accelerometer", "icm4x6xx Accelerometer Non-wakeup"), 8: either("RPR0521 Proximity Sensor", "stk_stk3acx Proximity Sensor Wakeup"), 21: ""} {
 		o := call(m, manager+"getDefaultSensor(I)Landroid/hardware/Sensor;", uint64(typ))
 		if o == nil || o == (*dvm.Object)(nil) {
 			if want != "" {
@@ -307,7 +309,7 @@ func TestSensorsInJava(t *testing.T) {
 	first := call(list, "java/util/List->get(I)Ljava/lang/Object;", 0).(*dvm.Object)
 	if got, want := call(first, sensor+"toString()Ljava/lang/String;").(*dvm.Object).Value, either(
 		`{Sensor name="RPR0521 Proximity Sensor", vendor="Rohm", version=1, type=8, maxRange=5.0, resolution=1.0, power=0.0, minDelay=200000}`,
-		`{Sensor name="icm4x6xx Accelerometer Non-wakeup", vendor="TDK-InvenSense", version=1, type=1, maxRange=78.4532, resolution=0.0023942017, power=0.17, minDelay=5000}`); got != want {
+		`{Sensor name="icm4x6xx Accelerometer Non-wakeup", vendor="TDK-Invensense", version=1, type=1, maxRange=78.4532, resolution=0.0023942017, power=0.17, minDelay=5000}`); got != want {
 		t.Errorf("%v\nwant %s", got, want)
 	}
 

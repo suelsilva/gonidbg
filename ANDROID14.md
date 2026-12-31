@@ -181,14 +181,20 @@ What is not as in a phone:
 | `redmi-note-13-5g` | Dimensity 6080: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `galaxy-a15` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `moto-g84` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits |
+| `galaxy-s24` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
+| `poco-x6` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.
 - What changes is what describes the machine: properties, kernel, processor, memory, screen
   and sensors. The libraries are the same Android 14's, not those that each maker built.
-- All but the default have processors of Armv8.2: an instruction that they do not
+- The names of the chips, the memory, the screens, the speeds and the sensors, with their
+  names and makers, are those of real phones: Google Play's catalogue of devices, as
+  exported by one of its developers, and deviceinfo.app, to which their owners send them.
+- All but the default and the Galaxy S24 have processors of Armv8.2: an instruction that they do not
   announce, such as those of SHA-3, is not there, as on the phone.
-- The Galaxy A55 has nothing of 32 bits, and a library of 32 bits is refused with an error.
+- The Galaxy S24 lacks its SVE2 and MTE here, which it does not announce either.
+- The Galaxy A55 and S24 have nothing of 32 bits, and a library of 32 bits is refused with an error.
 - The Galaxy A15 has no gyroscope. It is the SM-A155F: the system of the one sold in Brazil,
   the SM-A155M, was not found.
 - Another phone is a file in the same form, for `ReadDevice` or `-device file.json`.

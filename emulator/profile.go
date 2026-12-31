@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/sisi0318/gonidbg/assets"
 	"github.com/sisi0318/gonidbg/internal/arm64"
 	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/sisi0318/gonidbg/internal/kernel"
 )
 
 // Device is what makes a device that one and not another: its properties, its kernel and
@@ -128,15 +128,18 @@ func (d *Device) check() error {
 			return fmt.Errorf("%s does not describe the machine: give it with FileResolver or AddFile", p)
 		}
 	}
-	if n := d.cores(); n < 1 || n > 8 {
-		return errors.New("the device has to have from 1 to 8 cores")
+	if n := d.cores(); n < 1 || n > kernel.MaxCores {
+		return fmt.Errorf("the device has to have from 1 to %d cores", kernel.MaxCores)
 	}
 	return nil
 }
 
 func isCPUFreq(p string) bool {
-	ok, _ := path.Match(cpuDir+"/cpu[0-9]/cpufreq/cpuinfo_m[ai][xn]_freq", p)
-	return ok
+	core, ok := strings.CutPrefix(p, cpuDir+"/cpu")
+	core, file, _ := strings.Cut(core, "/")
+	n, err := strconv.Atoi(core)
+	return ok && err == nil && n >= 0 && n < kernel.MaxCores && strconv.Itoa(n) == core &&
+		(file == "cpufreq/cpuinfo_max_freq" || file == "cpufreq/cpuinfo_min_freq")
 }
 
 // SDK is the API level of the device's Android.

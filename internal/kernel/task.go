@@ -11,7 +11,7 @@ import (
 type schedState struct {
 	policy   int
 	nice     int
-	affinity byte // the cores it may use; 0: all
+	affinity uint32 // the cores it may use; 0: all
 }
 
 const (
@@ -164,8 +164,14 @@ func sysSchedRRGetInterval(c *Context, a [6]uint64) int64 {
 	return c.putWords(a[1], 0, uint64(4*time.Millisecond))
 }
 
+// MaxCores is how many Android's own kernels are built for (CONFIG_NR_CPUS).
+const MaxCores = 32
+
 // allCores is the mask of the cores that there are.
-func (c *Context) allCores() byte { return byte(1<<cmp.Or(c.Cores, 8) - 1) }
+func (c *Context) allCores() uint32 { return uint32(1<<cmp.Or(c.Cores, 8) - 1) }
+
+// Affinity is the mask of the cores that a thread may use.
+func (c *Context) Affinity(tid int) uint32 { return cmp.Or(c.sched[tid].affinity, c.allCores()) }
 
 func sysSchedSetaffinity(c *Context, a [6]uint64) int64 {
 	tid, err := c.task(a[0])
@@ -176,11 +182,15 @@ func sysSchedSetaffinity(c *Context, a [6]uint64) int64 {
 	if fault != nil {
 		return -EFAULT
 	}
-	if len(b) == 0 || b[0]&c.allCores() == 0 {
+	var mask uint32
+	for i, v := range b[:min(len(b), MaxCores/8)] {
+		mask |= uint32(v) << (8 * i)
+	}
+	if mask &= c.allCores(); mask == 0 {
 		return -EINVAL // none of those there are
 	}
 	s := c.sched[tid]
-	s.affinity = b[0] & c.allCores()
+	s.affinity = mask
 	set(&c.sched, tid, s)
 	return 0
 }

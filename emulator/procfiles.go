@@ -2,6 +2,7 @@ package emulator
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/sisi0318/gonidbg/internal/kernel"
@@ -190,8 +191,30 @@ func (e *Emulator) procStatus(t vfs.Task) []byte {
 	for _, set := range []string{"Inh", "Prm", "Eff", "Bnd", "Amb"} {
 		b = fmt.Appendf(b, "Cap%s:\t%016x\n", set, 0)
 	}
-	return append(b, "NoNewPrivs:\t0\nSeccomp:\t2\nSeccomp_filters:\t1\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tunknown\n"+
-		"Cpus_allowed:\tff\nCpus_allowed_list:\t0-7\nMems_allowed:\t1\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t150\nnonvoluntary_ctxt_switches:\t40\n"...)
+	cores := e.kctx.Affinity(t.Tid)
+	b = append(b, "NoNewPrivs:\t0\nSeccomp:\t2\nSeccomp_filters:\t1\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tunknown\n"...)
+	return fmt.Appendf(b, "Cpus_allowed:\t%0*x\nCpus_allowed_list:\t%s\nMems_allowed:\t1\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t150\nnonvoluntary_ctxt_switches:\t40\n", (e.fs.Cores+3)/4, cores, coreList(cores))
+}
+
+// coreList is a mask as Linux writes it: 0-3,7.
+func coreList(mask uint32) string {
+	var parts []string
+	for from := 0; from < 32; from++ {
+		if mask>>from&1 == 0 {
+			continue
+		}
+		to := from
+		for to < 31 && mask>>(to+1)&1 != 0 {
+			to++
+		}
+		if to == from {
+			parts = append(parts, strconv.Itoa(from))
+		} else {
+			parts = append(parts, fmt.Sprintf("%d-%d", from, to))
+		}
+		from = to
+	}
+	return strings.Join(parts, ",")
 }
 
 func (e *Emulator) procStat(t vfs.Task) []byte {

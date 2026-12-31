@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
@@ -32,7 +33,7 @@ func zipped(s string) string {
 func system() map[string]string {
 	return map[string]string{
 		"system/system/build.prop": "# a comment\nro.build.id=ID1\nro.build.display.id=ID1\nro.build.version.sdk=34\nro.build.version.release_or_codename=14\nro.build.version.incremental=7\n" +
-			"ro.build.type=user\nro.build.tags=release-keys\nro.product.property_source_order=odm,vendor,system\nro.product.system.manufacturer=Maker\nro.product.system.model=mainline\nro.sf.lcd_density=1\n" +
+			"ro.build.type=user\nro.build.tags=release-keys\nro.product.property_source_order=odm,vendor,system\nro.product.system.manufacturer=Maker\nro.product.system.model=mainline\nro.sf.lcd_density=1\nro.soc.manufacturer=Chips\nro.soc.model=C1\n" +
 			"ro.zygote=zygote64_32\nro.system.product.cpu.abilist=arm64-v8a\n",
 		"vendor/build.prop": "ro.product.vendor.model=both\nro.vendor.secret=1\nro.vendor.build.id=V1\nro.build.display.id=vendor\nro.build.ab_update=true\nro.serialno=ABC\n" +
 			"import /vendor/build_${ro.boot.product.hardware.sku}.prop\nimport /vendor/missing.prop\nro.sf.lcd_density=2\nro.board.platform=chip\n",
@@ -213,6 +214,9 @@ func TestWhatIsNotInTheSystem(t *testing.T) {
 		"does not say ro.product": func(f map[string]string, r map[string]any) {
 			r["boot"] = map[string]string{"ro.boot.product.hardware.sku": "two"}
 		},
+		"does not say ro.soc.model": func(f map[string]string, r map[string]any) {
+			f["system/system/build.prop"] = strings.ReplaceAll(f["system/system/build.prop"], "ro.soc.model=C1\n", "")
+		},
 		"files of properties": func(f map[string]string, r map[string]any) {
 			delete(f, "vendor/build.prop")
 			delete(f, "vendor/default.prop")
@@ -367,6 +371,39 @@ func TestBlobOfATree(t *testing.T) {
 		if root, err := parseBlob(broken); err == nil {
 			processor(root)
 		}
+	}
+}
+
+// The trees may come in an image, and Samsung's may have the speeds in a table.
+func TestTreeOfTenCores(t *testing.T) {
+	var cpus strings.Builder
+	for i := range 10 {
+		kind := "arm,heyes"
+		if i == 9 {
+			kind = "arm,hunter-elp"
+		} else if i > 3 {
+			kind = "arm,hunter-lf"
+		}
+		fmt.Fprintf(&cpus, "\tcpu@%d00 {\n\t\tdevice_type = \"cpu\";\n\t\tcompatible = \"%s\\0arm,armv9\";\n\t};\n", i, kind)
+	}
+	domain := func(n int, which, table string) string {
+		return fmt.Sprintf("\tdomain@%d {\n\t\tsibling-cpus = \"%s\";\n\t\tmin-freq = <0x61a80>;\n\t\tfreq-table = <%s>;\n\t};\n", n, which, table)
+	}
+	root, err := parseTree([]byte("/ {\ncpus {\n" + cpus.String() + "};\nf {\n\tcompatible = \"samsung,exynos-cpufreq\";\n" + domain(0, "0-3", "0x61a80 0x1de840") + domain(1, "4-8", "0x61a80 0x278d00") +
+		domain(2, "9", "0x61a80 0x2ee000") + "};\ntimer {\n\tcompatible = \"arm,armv8-timer\";\n\tclock-frequency = <0x186a000>;\n};\n};\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := system()
+	delete(f, "vendor_boot/dts/01_board.dts")
+	f["aosp-device-tree/prebuilts/dtb.img"] = "a head of some bytes" + string(blob(root.children[0]))
+	d, said := made(t, f, recipe())
+	if d == nil {
+		t.Fatal(said)
+	}
+	info := d.Files["/proc/cpuinfo"]
+	if strings.Count(info, "0xd80") != 4 || strings.Count(info, "0xd81") != 5 || strings.Count(info, "0xd82") != 1 || d.Files[cpuDir+"/possible"] != "0-9\n" || d.Files[cpuDir+"/cpu9/cpufreq/cpuinfo_max_freq"] != "3072000\n" {
+		t.Errorf("%q\n%s", d.Files, said)
 	}
 }
 

@@ -3239,18 +3239,12 @@ func sysSchedGetaffinity(c *Context, a [6]uint64) int64 {
 	if err != 0 {
 		return err
 	}
-	n := a[1]
-	if n == 0 {
-		return -EINVAL
+	n := min(a[1], 8)
+	if n*8 < uint64(cmp.Or(c.Cores, 8)) {
+		return -EINVAL // it does not fit
 	}
-	if n > 8 {
-		n = 8
-	}
-	mask := make([]byte, n)
-	if mask[0] = c.sched[tid].affinity; mask[0] == 0 {
-		mask[0] = c.allCores()
-	}
-	if err := c.B.MemWrite(a[2], mask); err != nil {
+	mask := binary.LittleEndian.AppendUint64(nil, uint64(c.Affinity(tid)))
+	if err := c.B.MemWrite(a[2], mask[:n]); err != nil {
 		return -EFAULT
 	}
 	return int64(n)
