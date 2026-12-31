@@ -64,8 +64,9 @@ type Recipe struct {
 	BatteryMAh int    `json:"battery_mah"`
 	Governor   string `json:"governor,omitempty"`
 	// GPU is what the driver of the system says of itself.
-	GPU     *emulator.GPU `json:"gpu,omitempty"`
-	Refresh int32         `json:"refresh,omitempty"`
+	GPU      *emulator.GPU      `json:"gpu,omitempty"`
+	Refresh  int32              `json:"refresh,omitempty"`
+	Widevine *emulator.Widevine `json:"widevine,omitempty"`
 	// Features, Cameras and Codecs are what the phone has of them.
 	Features map[string]int32  `json:"features,omitempty"`
 	Cameras  []emulator.Camera `json:"cameras,omitempty"`
@@ -132,7 +133,7 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 		return nil, notes, err
 	}
 	d.StorageGB, d.Countries, d.BatteryMAh, d.GPU = r.StorageGB, r.Countries, r.BatteryMAh, r.GPU
-	d.Features, d.Cameras, d.Codecs, d.Refresh = r.Features, r.Cameras, r.Codecs, r.Refresh
+	d.Features, d.Cameras, d.Codecs, d.Refresh, d.Widevine = r.Features, r.Cameras, r.Codecs, r.Refresh, r.Widevine
 	if d.CPU != nil {
 		if d.CPU.Governor, err = r.governor(src, &notes, d.Properties["ro.board.platform"], d.Properties["ro.hardware"], d.Properties["ro.soc.model"]); err != nil {
 			return nil, notes, err

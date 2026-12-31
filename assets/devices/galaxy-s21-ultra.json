@@ -15,6 +15,7 @@
     "Features: the files of permissions in the same system, with what Android has in those of them that are its own, and those that Android adds by itself. Those of the maker are left out.",
     "Cameras: what phones of this model say (deviceinfo.app). Which one has which number, how they are turned and which has the light are estimated.",
     "Codecs: media_codecs.xml of another system of its maker with the same chip (galaxy-s21-fe), and those that Android has in software. Their order is that of real lists, but among those of the maker it is that of the file.",
+    "Widevine: what phones of this model say (deviceinfo.app).",
     "Battery: how much it holds is what phones of this model say (deviceinfo.app). What is in it at a moment is not of any phone: the emulator works out the day of one.",
     "How the cores are put together, and how much each can do: the device tree in the same system, if there is one. What chooses their speeds is what the start-up scripts of the same system say.",
     "Revision of the cores and what they can do: what a Galaxy S21, which has this chip, says in /proc/cpuinfo (github.com/Aleksandar98/SIR2_Compose_View_performace), as the kernel of this one would say it.",
@@ -30,6 +31,10 @@
     "width": 1080,
     "height": 2400,
     "bars_dp": 72
+  },
+  "widevine": {
+    "level": "L1",
+    "hdcp": "2.2"
   },
   "sensors": [
     {

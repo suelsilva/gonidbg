@@ -17,7 +17,7 @@ func TestOwner(t *testing.T) {
 	)
 	j := java{t, NewVM()}
 	day := func(n int) time.Time { return time.Unix(1700000000+int64(n)*86400, 0) }
-	o := &Owner{AndroidID: "7e57000000000001", AdvertisingID: "7e577e57-0000-4000-8000-000000000001", DRMID: make([]byte, 32), Carrier: &Carrier{"Claro BR", "72405", "br"},
+	o := &Owner{AndroidID: "7e57000000000001", AdvertisingID: "7e577e57-0000-4000-8000-000000000001", DRMID: make([]byte, 32), DRMLevel: "L1", HDCP: "2.3", Carrier: &Carrier{"Claro BR", "72405", "br"},
 		IMEI: []string{"007357001234563", "007357007654320"}, IMSI: "001017357000001", ICCID: "8900101735700000014", Serial: "7E5700000001",
 		Packages: []Package{{Name: "android", System: true, Installed: day(0), Updated: day(0)}, {Name: "com.android.vending", System: true, Installed: day(0), Updated: day(9)},
 			{Name: "com.example.app"}, {Name: "com.example.asked", Installed: day(3), Updated: day(8)}, {Name: "com.example.hidden", Installed: day(4), Updated: day(4)}, {Name: "com.example.other", Installed: day(5), Updated: day(5)}},
@@ -52,8 +52,13 @@ func TestOwner(t *testing.T) {
 	info := j.call(nil, client+"->getAdvertisingIdInfo(Landroid/content/Context;)L"+client+"$Info;", ctx).(*Object)
 	is(info, client+"$Info->getId()"+tS, o.AdvertisingID)
 	is(info, client+"$Info->isLimitAdTrackingEnabled()Z", "false")
-	if d, ok := j.vm.DRM(widevine); !ok || len(d.Bytes["deviceUniqueId"]) != 32 {
+	if d, ok := j.vm.DRM(widevine); !ok || len(d.Bytes["deviceUniqueId"]) != 32 || d.Text["securityLevel"] != "L1" || d.Text["maxHdcpLevel"] != "HDCP-2.3" {
 		t.Error("there is no Widevine")
+	}
+	drm := j.make("android/media/MediaDrm", "(Ljava/util/UUID;)V", j.call(nil, "java/util/UUID->fromString("+tS+")Ljava/util/UUID;", "edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"))
+	is(drm, "android/media/MediaDrm->getPropertyString("+tS+")"+tS, "L1", "securityLevel")
+	if _, ok := j.vm.CallJava(drm, "android/media/MediaDrm->getPropertyString("+tS+")"+tS, NewVaList(j.vm, []uint64{uint64(uint32(NewString(j.vm, "systemId")))})); ok || j.vm.TakeThrown() != nil {
+		t.Error("it has a systemId, which is not known: it is for the handler to say")
 	}
 
 	for _, on := range []bool{true, false} {

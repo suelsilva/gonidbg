@@ -250,7 +250,7 @@ Duas contas, em 4 de janeiro de 2027 às 15h:
 |---|---|
 | Android ID | `Settings.Secure.getString(…, "android_id")` |
 | Publicidade | `AdvertisingIdClient.getAdvertisingIdInfo`, `getId`, `isLimitAdTrackingEnabled` |
-| DRM | `MediaDrm` e `AMediaDrm` do Widevine, propriedade `deviceUniqueId` |
+| DRM | `MediaDrm` e `AMediaDrm` do Widevine: `deviceUniqueId`, `securityLevel`, `maxHdcpLevel` e outras |
 | Outros do Google | `AppSet.getClient`, `getAppSetIdInfo` e `Tasks.await`; o GSF ID por `ContentResolver.query` em `content://com.google.android.gsf.gservices` |
 | Telefone | `getImei`, `getDeviceId`, `getSubscriberId`, `getSimSerialNumber`, `Build.getSerial` |
 | Operadora | `getSimOperator`, `getNetworkOperator`, os nomes, o país, `getSimState`, `getPhoneCount`; e `gsm.*` |
@@ -438,6 +438,32 @@ tempo ele está ligado; com ele e sem `Epoch`, cada execução é um reinício n
 
 O que a biblioteca grava em arquivos some com o emulador. Se ela compara o `boot_id` com um que guardou
 antes, leve os arquivos de uma execução para a outra.
+
+## O formato de cada valor
+
+Um teste (`TestFormats`) confere isto nos 171 aparelhos, em horas diferentes, e que os valores combinam entre si:
+
+| Valor | Formato ou unidade |
+|---|---|
+| Android ID | 16 dígitos hexadecimais, minúsculos |
+| Publicidade, App Set ID, `boot_id` | UUID versão 4, minúsculo |
+| GSF ID | número decimal de 64 bits, que em hexadecimal começa por 3 |
+| DRM | 32 bytes |
+| IMEI | 15 dígitos, com o dígito de controle certo |
+| IMSI | 15 dígitos |
+| Chip (ICCID) | 19 dígitos, começando por 89, com o dígito de controle certo |
+| Número de série | 12 letras e números; o formato próprio de cada marca não é imitado |
+| Operadora | 5 dígitos: 724, do Brasil, e o código da rede |
+| Bateria | carga em %, tensão em mV, corrente em µA (negativa ao gastar), carga em µAh, temperatura em décimos de °C |
+| Disco e memória | bytes, com o disco em blocos de 4096 |
+| Tela | pixels, densidade em dpi, taxa em Hz |
+| Sinal do Wi-Fi | dBm, negativo; velocidade em Mbps, frequência em MHz |
+| Endereço no Java (`getIpAddress`) | inteiro, com o primeiro número no byte mais baixo |
+| Datas de instalação | milissegundos desde 1970 |
+
+Quando a lib não sabe um valor, ela não inventa nem diz que ele não existe: a pergunta vai para o seu tratador. É o
+caso do número de chips em 50 aparelhos (os da Samsung e alguns Pixel) e, no DRM, de tudo além de fabricante, nível
+de segurança (143 aparelhos), HDCP, algoritmos e `deviceUniqueId`.
 
 ## A marca de teste
 

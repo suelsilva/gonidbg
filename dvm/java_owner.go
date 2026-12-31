@@ -26,6 +26,8 @@ type Owner struct {
 	AndroidID     string // 16 digits
 	AdvertisingID string // a UUID
 	DRMID         []byte // deviceUniqueId of Widevine, 32 bytes
+	DRMLevel      string // of Widevine, "L1" or "L3"; "": it is not known
+	HDCP          string // the most that it has, such as "2.3"
 	AppSetID      string // a UUID
 	GSFID         uint64 // of the Google Services Framework
 	Email         string // of example.com; no application is told
@@ -199,6 +201,8 @@ func init() {
 	imeiOf := func(c *call, o *Owner) string {
 		if i := c.int(0); i >= 0 && i < len(o.IMEI) {
 			return o.IMEI[i]
+		} else if c.vm.property("persist.radio.multisim.config", "") == "" {
+			c.unknown = true // whether there is another
 		}
 		return ""
 	}
@@ -277,11 +281,15 @@ func init() {
 		})
 	}
 	known := func(v any) javaFunc { return of(func(*call, *Owner) any { return v }) }
-	slots := func(c *call) int {
-		if c.vm.property("persist.radio.multisim.config", "") == "dsds" {
-			return 2
+	slots := func(c *call, _ *Owner) any { // of SIM cards. Some phones only say it when they are on
+		switch c.vm.property("persist.radio.multisim.config", "") {
+		case "dsds":
+			return int32(2)
+		case "ssss":
+			return int32(1)
 		}
-		return 1
+		c.unknown = true
+		return nil
 	}
 	name, code, country := func(c *Carrier) string { return c.Name }, func(c *Carrier) string { return c.Code }, func(c *Carrier) string { return c.Country }
 	sim := func(c *call, o *Owner, slot int) any { // SIM_STATE_READY, or ABSENT
@@ -289,6 +297,7 @@ func init() {
 		if slot == 0 {
 			return int32(5)
 		}
+		slots(c, o)
 		return int32(1)
 	}
 	define(tm, map[string]javaFunc{
@@ -298,8 +307,8 @@ func init() {
 		"getSimState()I":         of(func(c *call, o *Owner) any { return sim(c, o, 0) }),
 		"getSimState(I)I":        of(func(c *call, o *Owner) any { return sim(c, o, c.int(0)) }),
 		"getPhoneType()I":        known(int32(1)), // GSM
-		"getPhoneCount()I":       of(func(c *call, _ *Owner) any { return int32(slots(c)) }),
-		"getActiveModemCount()I": of(func(c *call, _ *Owner) any { return int32(slots(c)) }),
+		"getPhoneCount()I":       of(slots),
+		"getActiveModemCount()I": of(slots),
 		"hasIccCard()Z":          of(func(c *call, o *Owner) any { return o.Carrier != nil }),
 		"isNetworkRoaming()Z":    known(false),
 	})

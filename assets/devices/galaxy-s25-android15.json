@@ -17,6 +17,7 @@
     "Cameras: what phones of this model say (deviceinfo.app). Which one has which number, how they are turned and which has the light are estimated.",
     "Codecs: media_codecs.xml of the same system, and those that Android has in software. Their order is that of real lists, but among those of the maker it is that of the file.",
     "Refresh rate: the highest that phones of this model say (deviceinfo.app).",
+    "Widevine: what phones of this model say (deviceinfo.app).",
     "Battery: how much it holds is what phones of this model say (deviceinfo.app). What is in it at a moment is not of any phone: the emulator works out the day of one.",
     "How the cores are put together, and how much each can do: the device tree in the same system, if there is one. What chooses their speeds is what the start-up scripts of the same system say.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
@@ -31,6 +32,10 @@
     "width": 1080,
     "height": 2340,
     "bars_dp": 72
+  },
+  "widevine": {
+    "level": "L1",
+    "hdcp": "2.3"
   },
   "refresh": 60,
   "sensors": [

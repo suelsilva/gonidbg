@@ -16,6 +16,7 @@
     "Features: the files of permissions in the same system, with what Android has in those of them that are its own, and those that Android adds by itself. Those of the maker are left out; and -1 is one that only some of the versions sold have.",
     "Cameras: what phones of this model say (deviceinfo.app). Which one has which number, how they are turned and which has the light are estimated.",
     "Codecs: media_codecs.xml of another system of its maker with the same chip (moto-g06-android15), and those that Android has in software. Their order is that of real lists, but among those of the maker it is that of the file.",
+    "Widevine: what phones of this model say (deviceinfo.app).",
     "Battery: how much it holds is what phones of this model say (deviceinfo.app). What is in it at a moment is not of any phone: the emulator works out the day of one.",
     "How the cores are put together, and how much each can do: the device tree in the same system, if there is one. What chooses their speeds is what a phone with a Helio G99 has.",
     "Revision of the cores and what they can do: what phones with a Helio G85 and a Helio G91, of the same family, say in /proc/cpuinfo (github.com/hrw/arm-socs-table, 44 and 195), as the kernel of this one would say it.",
@@ -64,6 +65,10 @@
   },
   "battery_mah": 5200,
   "governor": "sugov_ext",
+  "widevine": {
+    "level": "L1",
+    "hdcp": "2.3"
+  },
   "gpu": {
     "vendor": "ARM",
     "renderer": "Mali-G52 MC2",

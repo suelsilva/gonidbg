@@ -109,7 +109,7 @@ func differences(old, d *emulator.Device) []string {
 		name string
 		a, b any
 	}{{"name", old.Name, d.Name}, {"about", old.About, d.About}, {"kernel_release", old.KernelRelease, d.KernelRelease},
-		{"kernel_version", old.KernelVersion, d.KernelVersion}, {"countries", old.Countries, d.Countries}, {"screen", old.Screen, d.Screen}, {"sensors", old.Sensors, d.Sensors}, {"hidden", old.Hidden, d.Hidden}, {"storage_gb", old.StorageGB, d.StorageGB}, {"file_systems", old.FileSystems, d.FileSystems}, {"battery_mah", old.BatteryMAh, d.BatteryMAh}, {"cpu", old.CPU, d.CPU}, {"gpu", old.GPU, d.GPU}, {"features", old.Features, d.Features}, {"cameras", old.Cameras, d.Cameras}, {"codecs", old.Codecs, d.Codecs}, {"refresh", old.Refresh, d.Refresh}} {
+		{"kernel_version", old.KernelVersion, d.KernelVersion}, {"countries", old.Countries, d.Countries}, {"screen", old.Screen, d.Screen}, {"sensors", old.Sensors, d.Sensors}, {"hidden", old.Hidden, d.Hidden}, {"storage_gb", old.StorageGB, d.StorageGB}, {"file_systems", old.FileSystems, d.FileSystems}, {"battery_mah", old.BatteryMAh, d.BatteryMAh}, {"cpu", old.CPU, d.CPU}, {"gpu", old.GPU, d.GPU}, {"features", old.Features, d.Features}, {"cameras", old.Cameras, d.Cameras}, {"codecs", old.Codecs, d.Codecs}, {"refresh", old.Refresh, d.Refresh}, {"widevine", old.Widevine, d.Widevine}} {
 		x, _ := json.Marshal(f.a)
 		y, _ := json.Marshal(f.b)
 		if !bytes.Equal(x, y) {

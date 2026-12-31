@@ -126,6 +126,12 @@ func graphicsLimit(e *Emulator, arg func(int) uint64) uint64 {
 	return 0
 }
 
+// Widevine is what the scheme of DRM of that name says of the device.
+type Widevine struct {
+	Level string `json:"level"`          // "L1", in its chip, or "L3"
+	HDCP  string `json:"hdcp,omitempty"` // the most that it has, such as "2.3"
+}
+
 // Camera and Codec are one of the device's.
 type (
 	Camera = dvm.Camera

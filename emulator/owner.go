@@ -212,6 +212,9 @@ func (e *Emulator) newOwner() *Owner {
 	copy(o.DRMID[28:], []byte{0x7e, 0x57, 0x7e, 0x57})
 	o.AppSetID = uuidOf(append(e.identity("app set", 12), 0x7e, 0x57, 0x7e, 0x57))
 	o.GSFID = e.gsfID()
+	if w := e.has().Widevine; w != nil {
+		o.DRMLevel, o.HDCP = w.Level, w.HDCP
+	}
 	e.fillNetwork(o, m)
 	o.Started, o.BootID = e.started().In(e.timeZone()), e.bootID()
 	slots := 1

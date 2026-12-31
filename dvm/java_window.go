@@ -100,6 +100,8 @@ func NewKeyEvent(vm *VM, k *KeyEvent) *Object {
 type DRM struct {
 	Text  map[string]string
 	Bytes map[string][]byte
+
+	partial bool // it has others, which are not known
 }
 
 // clearKey is what every Android has, as Android 12 describes it.
@@ -111,7 +113,15 @@ func (vm *VM) DRM(uuid [16]byte) (DRM, bool) {
 		return DRM{Text: map[string]string{"vendor": "Google", "version": "1.2", "description": "ClearKey CDM", "algorithms": "", "listenerTestSupport": "true"}}, true
 	}
 	if o := vm.owner(); vm.host.DRM == nil && uuid == widevine && o != nil {
-		return DRM{Text: map[string]string{"vendor": "Google", "description": "Widevine CDM"}, Bytes: map[string][]byte{"deviceUniqueId": o.DRMID}}, true
+		d := DRM{Text: map[string]string{"vendor": "Google", "description": "Widevine CDM", "algorithms": "AES/CBC/NoPadding,HmacSHA256"},
+			Bytes: map[string][]byte{"deviceUniqueId": o.DRMID}, partial: true}
+		if o.DRMLevel != "" {
+			d.Text["securityLevel"] = o.DRMLevel
+		}
+		if o.HDCP != "" {
+			d.Text["maxHdcpLevel"] = "HDCP-" + o.HDCP
+		}
+		return d, true
 	}
 	d, ok := vm.host.DRM[uuid]
 	return d, ok
@@ -123,7 +133,7 @@ type mediaDRM struct {
 }
 
 func (m *mediaDRM) cloneWith(cloner) any {
-	return &mediaDRM{DRM{maps.Clone(m.Text), maps.Clone(m.Bytes)}, m.released}
+	return &mediaDRM{DRM{maps.Clone(m.Text), maps.Clone(m.Bytes), m.partial}, m.released}
 }
 
 func init() {
@@ -264,7 +274,7 @@ func init() {
 			if !ok {
 				return c.throwf("android/media/UnsupportedSchemeException", "Failed to instantiate drm object.")
 			}
-			return &mediaDRM{DRM: DRM{maps.Clone(d.Text), maps.Clone(d.Bytes)}}
+			return &mediaDRM{DRM: DRM{maps.Clone(d.Text), maps.Clone(d.Bytes), d.partial}}
 		},
 		"isCryptoSchemeSupported(Ljava/util/UUID;)Z":          supported,
 		"isCryptoSchemeSupported(Ljava/util/UUID;" + S + ")Z": supported,
@@ -273,14 +283,20 @@ func init() {
 	define("MediaDrm", map[string]javaFunc{
 		"getPropertyString(" + S + ")" + S: drm(func(c *call, m *mediaDRM) any {
 			v, ok := m.Text[c.str(0)]
-			if !ok {
+			if !ok && m.partial {
+				c.unknown = true
+				return nil
+			} else if !ok {
 				return c.throwf(exIllegal, "Failed to get property: Invalid parameter")
 			}
 			return c.vm.str(v)
 		}),
 		"getPropertyByteArray(" + S + ")[B": drm(func(c *call, m *mediaDRM) any {
 			v, ok := m.Bytes[c.str(0)]
-			if !ok {
+			if !ok && m.partial {
+				c.unknown = true
+				return nil
+			} else if !ok {
 				return c.throwf("android/media/MediaDrm$MediaDrmStateException", "Failed to get property")
 			}
 			return c.vm.byteArray(slices.Clone(v))
