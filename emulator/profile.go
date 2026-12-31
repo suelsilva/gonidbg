@@ -385,7 +385,7 @@ func (e *Emulator) setupProfile() error {
 			now := Device{Files: map[string]string{"/proc/meminfo": e.meminfo(text)}}
 			m := e.moment()
 			return kernel.Usage{MemFree: now.memory("MemFree") << 10, Shared: now.memory("Shmem") << 10, Buffers: now.memory("Buffers") << 10,
-				SwapTotal: now.memory("SwapTotal") << 10, SwapFree: now.memory("SwapFree") << 10, Written: m.written(), Loads: m.loads()}
+				SwapTotal: now.memory("SwapTotal") << 10, SwapFree: now.memory("SwapFree") << 10, Written: m.written(), Full: e.full(), Loads: m.loads()}
 		}
 	}
 	e.coreFiles(d)

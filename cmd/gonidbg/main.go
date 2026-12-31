@@ -94,6 +94,7 @@ func run() int {
 	hexdumpN := flag.Uint64("hexdump", 0, "hex+ASCII dump N bytes at return pointer X0")
 	benchN := flag.Int("bench", 0, "benchmark N warm Snapshot/Restore + Call iterations")
 	epoch := flag.Int64("epoch", 0, "pin guest Unix clock to fixed timestamp (seconds)")
+	unit := flag.String("unit", "", "which phone of its model the device is, any text: another one lives other days (battery, disk, uptime)")
 	seed := flag.Int64("seed", 0, "pin guest getrandom PRNG seed for deterministic replay")
 	props := propFlag{}
 	flag.Var(props, "prop", "set Android system property key=value (repeatable)")
@@ -139,6 +140,7 @@ func run() int {
 		Verbose:     *verbose,
 		Epoch:       *epoch,
 		RandSeed:    *seed,
+		Unit:        *unit,
 	}
 	if *deviceName != "" {
 		var err error

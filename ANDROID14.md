@@ -399,9 +399,13 @@ go run ./cmd/sotrace -aparelhos BR
   (`emulator/moment.go`), so that all the ways of asking agree and nothing jumps: the battery
   (`BatteryManager`, the intent `BATTERY_CHANGED`), how warm the phone is (`PowerManager`,
   `AThermal_*`), the speeds of the cores (`scaling_cur_freq`), and the memory and the disk in
-  use. The day is one that the emulator makes up, not one measured in a phone: full in the
-  morning, in use until the night, and then on the charger. `Config.Battery` gives another,
-  `Config.RandSeed` another day, and with `Config.Epoch` it is always the same moment.
+  use. The days are ones that the emulator makes up, not measured in a phone, and none is like
+  another (`emulator/habits.go`): it charges the whole night, or for a while in the morning, or
+  twice in an afternoon, from the mains or from a computer, to the end or not. They come out of
+  the date, the model and `Config.Unit`, any text that says which phone of that model it is:
+  two units live different days, and one is always the same, in every run, with nothing kept
+  anywhere. A unit also has its own disk in use and time since it was started. `Config.Battery`
+  gives another battery, and with `Config.Epoch` it is always the same moment.
 - The files of `/sys/devices/system/cpu` have how the cores are put together and how much each
   can do, from the device tree of the phone's system. The steps between the lowest and the
   highest speed are estimated, so `scaling_available_frequencies` and `stats` are not there.

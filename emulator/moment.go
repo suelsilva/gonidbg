@@ -33,8 +33,9 @@ func (e *Emulator) moment() moment { return moment{e.kctx.Now(), e.seed()} }
 func (e *Emulator) seed() uint64 {
 	h := fnv.New64a()
 	if d := e.cfg.Device; d != nil {
-		_, _ = h.Write([]byte(d.Name + d.Properties["ro.build.fingerprint"]))
+		_, _ = h.Write([]byte(d.Name))
 	}
+	_, _ = h.Write([]byte("\x00" + e.cfg.Unit))
 	return h.Sum64() ^ uint64(e.cfg.RandSeed)*0x9e3779b97f4a7c15
 }
 
@@ -60,40 +61,6 @@ func (m moment) drift(what string, every time.Duration) float64 {
 	return 2*(a+(b-a)*(1-math.Cos(math.Pi*f))/2) - 1
 }
 
-// charge is how full the battery is, from 0 to 1, and whether it is plugged in. A day
-// begins when it leaves the charger, full, in the morning, and it goes back at night.
-func (m moment) charge() (level float64, plugged bool) {
-	at := m.at
-	midnight := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, at.Location())
-	day := midnight.Unix() / 86400
-	morning := func(day int64) float64 { return 6.6 + 1.2*m.draw("morning", day) }
-	night := func(day int64) float64 { return 21.8 + 1.6*m.draw("night", day) }
-	lowest := func(day int64) float64 { return 0.21 + 0.24*m.draw("lowest", day) }
-	hour := at.Sub(midnight).Hours()
-	if hour >= morning(day) && hour < night(day) {
-		f := (hour - morning(day)) / (night(day) - morning(day))
-		phase := 2 * math.Pi * m.draw("use", day)
-		// Some hours it is used more than others, and it never goes up.
-		f += (math.Sin(4*math.Pi*f+phase) - math.Sin(phase)) / (8 * math.Pi)
-		return 1 - (1-lowest(day))*f, false
-	}
-	since := hour - night(day)
-	if since < 0 { // since last night
-		day--
-		since = hour + 24 - night(day)
-	}
-	// At a constant current up to 80%, and from there slower and slower.
-	const rate, knee = 0.55, 0.8 // of the battery in an hour
-	level = lowest(day) + rate*since
-	if level > knee {
-		level = 1 - (1-knee)*math.Exp(-(level-knee)/(1-knee))
-	}
-	if level > 0.995 {
-		level = 1
-	}
-	return level, true
-}
-
 // open is the voltage of a lithium cell with nothing drawn from it, by how full it is.
 func open(level float64) float64 {
 	curve := []float64{3.30, 3.62, 3.69, 3.74, 3.78, 3.83, 3.90, 3.98, 4.08, 4.19, 4.38}
@@ -103,27 +70,14 @@ func open(level float64) float64 {
 
 func (m moment) later(d time.Duration) moment { return moment{m.at.Add(d), m.seed} }
 
-// current is what goes into the battery, in amperes: below 0 when it goes out.
+// current is what goes into the battery, in mA: below 0 when it goes out.
 func (m moment) current(capacity float64) float64 {
-	const around = 4 * time.Minute
-	before, was := m.later(-around).charge()
-	after, is := m.later(around).charge()
-	level, plugged := m.charge()
-	if plugged && level == 1 {
-		return 0
+	s, hours := m.now()
+	flow := s.flow(hours) * capacity
+	if s.plugged {
+		return flow * (1 + 0.03*m.drift("current", 40*time.Second))
 	}
-	if was != is { // it has just been plugged in, or taken out
-		if plugged {
-			before, after = level, level+0.55*2*around.Hours()
-		} else {
-			before, after = level, level-0.05*2*around.Hours()
-		}
-	}
-	mean := (after - before) * capacity / (2 * around.Hours())
-	if plugged {
-		return mean * (1 + 0.03*m.drift("current", 40*time.Second))
-	}
-	return mean * (1 + 0.45*m.drift("current", 25*time.Second)) // what runs changes all the time
+	return flow * (1 + 0.45*m.drift("current", 25*time.Second)) // what runs changes all the time
 }
 
 // warmth is how warm the battery is, in degrees Celsius: the air, and what went through it
@@ -151,11 +105,12 @@ func (e *Emulator) battery() Battery {
 		capacity = float64(cmp.Or(d.BatteryMAh, 4500))
 	}
 	m.at = m.at.In(e.timeZone())
-	level, plugged := m.charge()
+	s, hours := m.now()
+	level, plugged := s.after(hours), s.plugged
 	amperes := m.current(capacity) / 1000
 	volts := open(level) + 0.07*amperes + 0.002*m.drift("volts", 11*time.Second)
 	return Battery{
-		Level: int32(math.Ceil(level*100 - 1e-9)), Plugged: plugged, Full: plugged && level == 1,
+		Level: int32(math.Ceil(level*100 - 1e-9)), Plugged: plugged, USB: s.usb, Full: plugged && level == 1,
 		Voltage: int32(math.Round(min(volts, 4.45) * 1000)), Temperature: int32(math.Round(m.warmth() * 10)),
 		Current: int32(math.Round(amperes * 1e6)), Average: int32(math.Round(m.average(capacity) * 1000)),
 		Charge: int32(math.Round(level * capacity * 1000)), Technology: "Li-ion",
@@ -271,6 +226,14 @@ func (m moment) loads() (l [3]float64) {
 		l[i] = 4.6 + (2.1-0.6*float64(i))*m.drift("load", 2*span)
 	}
 	return l
+}
+
+// full is how much of the disk is in use, from 0 to 1.
+func (e *Emulator) full() float64 {
+	if e.cfg.Unit == "" {
+		return 0.4
+	}
+	return 0.22 + 0.6*moment{seed: e.seed()}.draw("disk", 0)
 }
 
 // written is what the applications have written since the start of the day that is still

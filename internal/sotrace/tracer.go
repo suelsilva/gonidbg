@@ -33,6 +33,7 @@ type Config struct {
 	CallTimeout time.Duration
 	Epoch       int64
 	RandSeed    int64
+	Unit        string // qual aparelho do modelo é este
 	// WriteWindow é quantos bytes olhar em cada ponteiro que uma função recebe, para mostrar o que ela gravou ali.
 	// 0 usa o padrão (256); negativo desliga.
 	WriteWindow int
@@ -152,7 +153,7 @@ func New(cfg Config) (*Tracer, error) {
 		ABI:         abiOf(cfg.SOPath),
 		API:         apiLevels[cfg.Android],
 		Device:      device,
-		CallTimeout: cfg.CallTimeout, Epoch: cfg.Epoch, RandSeed: cfg.RandSeed,
+		CallTimeout: cfg.CallTimeout, Epoch: cfg.Epoch, RandSeed: cfg.RandSeed, Unit: cfg.Unit,
 	}
 	if cfg.Answers != nil {
 		ecfg.FileResolver = cfg.Answers.file

@@ -145,7 +145,9 @@ func (c *Context) disk(p string) (blocks, free uint64) {
 	blocks = (c.Storage - 14e9) / diskBlockSize
 	free = blocks / 5 * 3
 	if c.Usage != nil {
-		free -= min(free, c.Usage().Written/diskBlockSize)
+		now := c.Usage()
+		free = uint64(float64(blocks) * (1 - now.Full))
+		free -= min(free, now.Written/diskBlockSize)
 	}
 	return blocks, free
 }

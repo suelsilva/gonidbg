@@ -63,6 +63,7 @@ func run(argv []string, stdout, stderr io.Writer) (err error) {
 	follow := flags.Bool("seguir", true, "sem resposta para um objeto, devolve um vazio para a .so seguir em frente")
 	timeout := flags.Duration("limite", 60*time.Second, "tempo máximo de cada chamada")
 	epoch := flags.Int64("hora", 0, "hora fixa, em segundos desde 1970")
+	unit := flags.String("unidade", "", "qual aparelho do modelo é este, qualquer texto: outro vive outros dias (bateria, disco, tempo ligado)")
 	seed := flags.Int64("semente", 0, "semente fixa dos números aleatórios")
 	window := flags.Int("janela", 256, "bytes a olhar em cada ponteiro, para mostrar o que a função gravou; 0 desliga")
 	memWrites := flags.Bool("mem", false, "registra cada escrita que a .so faz nas suas variáveis globais (mais lento)")
@@ -128,7 +129,7 @@ func run(argv []string, stdout, stderr io.Writer) (err error) {
 
 	cfg := sotrace.Config{
 		SOPath: flags.Arg(0), DexPath: *dex, ProcessName: *process, Follow: *follow, Android: *android, Device: *device,
-		CallTimeout: *timeout, Epoch: *epoch, RandSeed: *seed, MemWrites: *memWrites,
+		CallTimeout: *timeout, Epoch: *epoch, RandSeed: *seed, Unit: *unit, MemWrites: *memWrites,
 		Ordered: *orderPath != "" || *comparePath != "",
 	}
 	if *window == 0 {

@@ -3082,7 +3082,9 @@ func sysUname(c *Context, a [6]uint64) int64 {
 // in the last 1, 5 and 15 minutes.
 type Usage struct {
 	MemFree, Shared, Buffers, SwapTotal, SwapFree uint64
-	// Written is what of the disk applications have taken.
+	// Full is how much of the disk is in use, from 0 to 1, and Written what has been
+	// written since.
+	Full    float64
 	Written uint64
 	Loads   [3]float64
 }

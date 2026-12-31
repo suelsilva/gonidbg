@@ -12,6 +12,7 @@ import (
 type Battery struct {
 	Level       int32 // in %
 	Plugged     bool  // into a charger
+	USB         bool  // that charger is a computer
 	Full        bool
 	Voltage     int32  // in mV
 	Temperature int32  // in tenths of a degree Celsius
@@ -39,6 +40,9 @@ func (b Battery) extras(vm *VM) map[string]any {
 	plugged := int32(0)
 	if b.Plugged {
 		plugged = 1 // to the mains
+		if b.USB {
+			plugged = 2
+		}
 	}
 	low := !b.Plugged && b.Level <= 15
 	extras := map[string]any{"status": b.status(), "health": int32(2), "present": true, "level": b.Level, "scale": int32(100), "plugged": plugged,
@@ -46,6 +50,9 @@ func (b Battery) extras(vm *VM) map[string]any {
 		"max_charging_current": int32(0), "max_charging_voltage": int32(0), "charge_counter": b.Charge}
 	if b.Plugged {
 		extras["max_charging_current"], extras["max_charging_voltage"] = int32(3000000), int32(5000000)
+		if b.USB {
+			extras["max_charging_current"] = int32(500000)
+		}
 	}
 	return extras
 }

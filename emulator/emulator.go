@@ -83,9 +83,14 @@ type Config struct {
 	// Device is the phone to be: one of KnownDevices, or read with ReadDevice. Without
 	// it, Android 6 is a Nexus 5X, as in unidbg, and Android 14 a Motorola Edge 50 Pro.
 	Device *Device
+	// Unit says which phone of its model the device is: any text, such as "phone 1". Two of
+	// them live different days: when they charge and for how long, how warm they are, how
+	// much of the disk is in use, since when they have been on (without Uptime). One of
+	// them is always the same, from one run to the next, with nothing to be kept. The guest
+	// does not see the text, nor does it change what getrandom gives.
+	Unit string
 	// Battery, if not nil, is the battery at a time of the guest's clock. Without it, it
-	// has the day of any phone: full in the morning, in use until the night, and then on
-	// the charger. RandSeed makes it another day.
+	// has the days of any phone, none of them like another: see Unit.
 	Battery func(at time.Time) Battery
 	// SensorReading, if not nil, is what a sensor measures at a time, counted from when
 	// the device started: the values of ASensorEvent.data. nil is Sensor.Reading or, if
@@ -691,6 +696,11 @@ func New(cfg Config) (_ *Emulator, err error) {
 	e.vm.SetFiles(e.kctx)
 	if cfg.Uptime == 0 {
 		e.kctx.Uptime = defaultUptime
+		if cfg.Unit != "" {
+			m := e.moment()
+			m.at = m.at.In(e.timeZone())
+			e.kctx.Uptime = m.at.Sub(m.upSince())
+		}
 	}
 	e.kctx.Elapsed() // starts the clock
 	e.kctx.Net, e.kctx.Exec, e.kctx.Enter = cfg.Network, cfg.Exec, e.enterOf
