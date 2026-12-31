@@ -1,0 +1,146 @@
+package emulator
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sisi0318/gonidbg/dvm"
+)
+
+func ownerOf(t *testing.T, device, unit string, at time.Time) *Emulator {
+	t.Helper()
+	d, err := KnownDevice(device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := New(Config{Device: d, Unit: unit, Epoch: at.Unix(), Network: &Network{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.Close() })
+	return e
+}
+
+// The owner of a unit is always the same, that of another is another, and each identifier
+// has the form of a real one and the mark of a test.
+func TestOwner(t *testing.T) {
+	at := time.Date(2027, 1, 5, 23, 30, 0, 0, time.UTC)
+	seen := map[string]string{}
+	for i := range 60 {
+		unit := fmt.Sprint("account ", i)
+		o, again := ownerOf(t, "moto-g84", unit, at).Owner(), ownerOf(t, "moto-g84", unit, at.AddDate(0, 0, 3)).Owner()
+		if o.AndroidID != again.AndroidID || o.AdvertisingID != again.AdvertisingID || string(o.DRMID) != string(again.DRMID) || o.Email != again.Email || *o.Carrier != *again.Carrier {
+			t.Fatalf("%s changes from one day to another: %+v %+v", unit, o, again)
+		}
+		if len(o.DRMID) != 32 {
+			t.Errorf("%d bytes", len(o.DRMID))
+		}
+		for form, id := range map[string]string{
+			"^" + TestMark + "[0-9a-f]{12}$": o.AndroidID,
+			"^" + TestMark + TestMark + "-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$": o.AdvertisingID,
+			"^" + TestMark:                     fmt.Sprintf("%x", o.DRMID),
+			`^test-[0-9a-f]{10}@example\.com$`: o.Email,
+		} {
+			if !regexp.MustCompile(form).MatchString(id) {
+				t.Errorf("%s: %q is not %s", unit, id, form)
+			}
+			if other := seen[id]; other != "" {
+				t.Errorf("%s and %s have %s", other, unit, id)
+			}
+			seen[id] = unit
+		}
+		seen[o.Carrier.Name] = "a carrier"
+	}
+	for _, c := range carriers {
+		if seen[c.Name] == "" {
+			t.Errorf("nobody has %s", c.Name)
+		}
+	}
+	d, _ := KnownDevice("moto-g84")
+	e, err := New(Config{Device: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if o, v := e.Owner(), e.baseProps["gsm.operator.numeric"]; o != nil || v != "" {
+		t.Errorf("without a unit: %+v, %q", o, v)
+	}
+}
+
+// The network is Wi-Fi at night and the mobile one at times of the day; and what Java, the
+// properties and native code say of it, and of the operator, is one.
+func TestOwnerAgrees(t *testing.T) {
+	brazil := time.FixedZone("", -3*3600)
+	kinds := map[bool]int{}
+	for hour := range 48 {
+		at := time.Date(2027, 1, 5, 3, 20, 0, 0, brazil).Add(time.Duration(hour) * time.Hour)
+		e := ownerOf(t, "moto-g84", "account 1", at)
+		o := e.Owner()
+		kinds[o.Wifi]++
+		if night := at.Hour() < 5; night && !o.Wifi {
+			t.Errorf("%s: not at home", at)
+		}
+		if (o.Interface == "wlan0") != o.Wifi || o.Address.String()[:3] != map[bool]string{true: "192", false: "10."}[o.Wifi] {
+			t.Errorf("%s: %+v", at, o)
+		}
+		if l := e.kctx.Link; l.Name != o.Interface || l.Address != o.Address || l.Mobile == o.Wifi {
+			t.Errorf("%s: %+v", at, l)
+		}
+		numeric, _ := e.GetProperty("gsm.sim.operator.numeric")
+		c := e.configuration()
+		if numeric != o.Carrier.Code+"," || fmt.Sprintf("%d%02d", c.MCC, c.MNC) != o.Carrier.Code {
+			t.Errorf("%q, %d %d and %+v", numeric, c.MCC, c.MNC, o.Carrier)
+		}
+		vm := e.VM()
+		service := vm.Application()
+		args := dvm.NewVaList(vm, []uint64{uint64(uint32(dvm.NewString(vm, "phone")))})
+		phone, ok := vm.CallJava(service, "android/content/Context->getSystemService(Ljava/lang/String;)Ljava/lang/Object;", args)
+		if !ok {
+			t.Fatal("no service")
+		}
+		if v, ok := vm.CallJava(phone.(*dvm.Object), "android/telephony/TelephonyManager->getSimOperator()Ljava/lang/String;", dvm.NewVaList(vm, nil)); !ok || v.(*dvm.Object).Value != o.Carrier.Code {
+			t.Errorf("Java says %v", v)
+		}
+	}
+	if kinds[true] == 0 || kinds[false] == 0 {
+		t.Errorf("Wi-Fi in %d hours, and not in %d", kinds[true], kinds[false])
+	}
+}
+
+// boot_id lasts as long as the phone is on.
+func TestBootID(t *testing.T) {
+	at := time.Date(2027, 1, 5, 12, 0, 0, 0, time.UTC)
+	id := func(unit string, at time.Time) string {
+		b, err := ownerOf(t, "moto-g84", unit, at).fs.Read("/proc/sys/kernel/random/boot_id")
+		if err != nil || !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\n$`).Match(b) {
+			t.Fatalf("%q %v", b, err)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	seen := map[string]bool{}
+	last, changes := "", 0
+	for i := range 8 * 21 {
+		if v := id("account 1", at.Add(time.Duration(i)*3*time.Hour)); v != last {
+			if seen[v] {
+				t.Errorf("%s comes back", v)
+			}
+			seen[v], last = true, v
+			changes++
+		}
+	}
+	if changes < 3 || changes > 5 { // it is started once a week
+		t.Errorf("%d in three weeks", changes)
+	}
+	e := ownerOf(t, "moto-g84", "account 1", at) // its week begins at four in the morning there
+	m := e.moment()
+	m.at = m.at.In(time.FixedZone("", -3*3600))
+	if up := m.at.Sub(m.upSince()); e.kctx.SinceBoot() != up {
+		t.Errorf("up for %s, and not %s", e.kctx.SinceBoot(), up)
+	}
+	if id("account 1", at) == id("account 2", at) {
+		t.Error("two phones have one")
+	}
+}

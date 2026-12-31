@@ -436,6 +436,36 @@ func TestNetworkInterfaces(t *testing.T) {
 	}
 }
 
+// The interfaces are those of the network that the owner is in.
+func TestNetworkInterfacesOfAnOwner(t *testing.T) {
+	d, err := KnownDevice("moto-g84")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[bool]bool{}
+	for hour := int64(0); hour < 24 && len(seen) < 2; hour++ {
+		e := bootNDK(t, networkLibs[0], func(cfg *Config) {
+			cfg.Network, cfg.Device, cfg.Unit, cfg.Epoch, cfg.API = &Network{}, d, "account 1", 1799000000+hour*3600, 0
+		})
+		o := e.Owner()
+		if seen[o.Wifi] {
+			continue
+		}
+		seen[o.Wifi] = true
+		got := strings.SplitAfter(callText(t, e, "interfaces"), ";")
+		slices.Sort(got)
+		if want := fmt.Sprintf("lo 127.0.0.1 255.0.0.0;%s %s 255.255.255.0;", o.Interface, o.Address); strings.Join(got, "") != want {
+			t.Errorf("%s, want %s", got, want)
+		}
+		if got := callText(t, e, "by_ioctl"); !strings.Contains(got, o.Interface+" "+o.Address.String()+" ") {
+			t.Errorf("Wi-Fi %v: %s", o.Wifi, got)
+		}
+	}
+	if len(seen) != 2 {
+		t.Errorf("only %v in a day", seen)
+	}
+}
+
 func TestNetworkInterfacesByIoctl(t *testing.T) {
 	mac := either(0, -13)
 	want := fmt.Sprintf("0 0 1; lo 127.0.0.1 0 255.0.0.0 0 65536 index 1 lo mac %d set -1; wlan0 192.168.0.104 0 255.255.255.0 0 1500 index 24 wlan0 mac %d set -1; -19", mac, mac)

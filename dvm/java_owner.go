@@ -1,0 +1,380 @@
+package dvm
+
+import (
+	"encoding/binary"
+	"fmt"
+	"net/netip"
+	"strconv"
+	"strings"
+)
+
+// What is of the owner of the phone: see Owner in the package emulator, which makes it.
+// What needs a permission is answered as to an application that was not given it, for what
+// it was given is not known.
+
+// Carrier is an operator of mobile telephones.
+type Carrier struct {
+	Name    string
+	Code    string // of the country and of the network, such as "72405"
+	Country string // such as "br"
+}
+
+// Owner is who has the phone. The identifiers are of tests, and each says so.
+type Owner struct {
+	AndroidID     string // 16 digits
+	AdvertisingID string // a UUID
+	DRMID         []byte // deviceUniqueId of Widevine, 32 bytes
+	Email         string // of example.com; no application is told
+
+	Carrier *Carrier // nil: it is not known
+
+	Wifi      bool   // or the mobile network
+	Interface string // such as "wlan0"
+	Address   netip.Addr
+
+	// Settings are those of android.provider.Settings, as "global/adb_enabled".
+	Settings map[string]string
+}
+
+func (vm *VM) owner() *Owner {
+	if vm.host.Owner == nil {
+		return nil
+	}
+	return vm.host.Owner()
+}
+
+var widevine = [16]byte{0xed, 0xef, 0x8b, 0xa9, 0x79, 0xd6, 0x4a, 0xce, 0xa3, 0xc8, 0x27, 0xdc, 0xd5, 0x1d, 0x21, 0xed}
+
+type (
+	networkInfo   struct{ wifi bool }
+	otherPackage  string
+	installSource struct{}
+	advertisingID string
+)
+
+func (networkInfo) javaKind() string   { return "NetworkInfo" }
+func (otherPackage) javaKind() string  { return "OtherPackage" }
+func (installSource) javaKind() string { return "InstallSourceInfo" }
+func (advertisingID) javaKind() string { return "AdvertisingIdInfo" }
+
+func (p otherPackage) javaField(vm *VM, name, _ string) (any, bool) {
+	switch name {
+	case "packageName":
+		return vm.str(string(p)), true
+	case "applicationInfo":
+		return vm.object("android/content/pm/ApplicationInfo", p), true
+	}
+	return nil, false
+}
+
+// seenByAll are the packages that any application sees since Android 11, besides itself:
+// those without which it does not work. A phone may have more of them.
+var seenByAll = []string{"android", "com.android.providers.media", "com.android.vending", "com.google.android.gms", "com.google.android.webview"}
+
+const (
+	playStore  = "com.android.vending"
+	exSecurity = "java/lang/SecurityException"
+)
+
+func init() {
+	const S, tm, net, wifi = "Ljava/lang/String;", "TelephonyManager", "android/net/", "android/net/wifi/"
+	of := func(f func(c *call, o *Owner) any) javaFunc { // it is left to the handler if there is no owner
+		return func(c *call) any {
+			if o := c.vm.owner(); o != nil {
+				return f(c, o)
+			}
+			c.unknown = true
+			return nil
+		}
+	}
+
+	// Identifiers.
+	const client = "com/google/android/gms/ads/identifier/AdvertisingIdClient"
+	statics[client+"->getAdvertisingIdInfo(Landroid/content/Context;)L"+client+"$Info;"] = of(func(c *call, o *Owner) any {
+		return c.vm.object(client+"$Info", advertisingID(o.AdvertisingID))
+	})
+	define("AdvertisingIdInfo", map[string]javaFunc{
+		"getId()" + S:                 func(c *call) any { return c.vm.str(string(c.recv.Value.(advertisingID))) },
+		"isLimitAdTrackingEnabled()Z": func(c *call) any { return false },
+	})
+	// Those that are only for the system since Android 10: an application for an older one
+	// gets null, and any other an exception.
+	refused := func(name string) javaFunc {
+		return func(c *call) any {
+			if c.vm.host.API < 29 {
+				c.unknown = true
+				return nil
+			}
+			if t := c.vm.app.TargetSDK; t == 0 || t >= 29 {
+				c.vm.Throw(exSecurity, name+": The user does not meet the requirements to access device identifiers.")
+			}
+			return nil
+		}
+	}
+	for name, sig := range map[string]string{"getDeviceId": "()", "getImei": "()", "getMeid": "()", "getSubscriberId": "()", "getSimSerialNumber": "()"} {
+		methods[tm+"."+name+sig+S] = refused(name)
+	}
+	for _, name := range []string{"getDeviceId", "getImei", "getMeid"} {
+		methods[tm+"."+name+"(I)"+S] = refused(name)
+	}
+	statics["android/os/Build->getSerial()"+S] = refused("getSerial")
+
+	// Settings. One that is not among them is left to the handler.
+	for _, table := range []string{"Secure", "Global", "System"} {
+		setting := func(c *call, o *Owner) (string, bool) {
+			name := c.str(1)
+			if table == "Secure" && name == "android_id" {
+				return o.AndroidID, true
+			}
+			v, ok := o.Settings[strings.ToLower(table)+"/"+name]
+			c.unknown = c.unknown || !ok
+			return v, ok
+		}
+		number := func(result string, parse func(s string) any) {
+			for _, def := range []string{"", result} {
+				kind := map[string]string{"I": "Int", "J": "Long", "F": "Float"}[result]
+				statics["android/provider/Settings$"+table+"->get"+kind+"(Landroid/content/ContentResolver;"+S+def+")"+result] = of(func(c *call, o *Owner) any {
+					v, ok := setting(c, o)
+					if !ok {
+						return nil
+					}
+					n := parse(v)
+					if n == nil { // it is not a number
+						c.unknown = true
+					}
+					return n
+				})
+			}
+		}
+		statics["android/provider/Settings$"+table+"->getString(Landroid/content/ContentResolver;"+S+")"+S] = of(func(c *call, o *Owner) any {
+			if v, ok := setting(c, o); ok {
+				return c.vm.str(v)
+			}
+			return nil
+		})
+		number("I", func(s string) any {
+			if n, err := strconv.ParseInt(s, 10, 32); err == nil {
+				return int32(n)
+			}
+			return nil
+		})
+		number("J", func(s string) any {
+			if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+				return n
+			}
+			return nil
+		})
+		number("F", func(s string) any {
+			if n, err := strconv.ParseFloat(s, 32); err == nil {
+				return float32(n)
+			}
+			return nil
+		})
+	}
+
+	// The operator.
+	carrier := func(get func(c *Carrier) string) javaFunc {
+		return of(func(c *call, o *Owner) any {
+			if o.Carrier == nil {
+				c.unknown = true
+				return nil
+			}
+			return c.vm.str(get(o.Carrier))
+		})
+	}
+	known := func(v any) javaFunc { return of(func(*call, *Owner) any { return v }) }
+	slots := func(c *call) int {
+		if c.vm.property("persist.radio.multisim.config", "") == "dsds" {
+			return 2
+		}
+		return 1
+	}
+	name, code, country := func(c *Carrier) string { return c.Name }, func(c *Carrier) string { return c.Code }, func(c *Carrier) string { return c.Country }
+	sim := func(c *call, o *Owner, slot int) any { // SIM_STATE_READY, or ABSENT
+		c.unknown = o.Carrier == nil
+		if slot == 0 {
+			return int32(5)
+		}
+		return int32(1)
+	}
+	define(tm, map[string]javaFunc{
+		"getNetworkOperatorName()" + S: carrier(name), "getSimOperatorName()" + S: carrier(name),
+		"getNetworkOperator()" + S: carrier(code), "getSimOperator()" + S: carrier(code),
+		"getNetworkCountryIso()" + S: carrier(country), "getSimCountryIso()" + S: carrier(country),
+		"getSimState()I":         of(func(c *call, o *Owner) any { return sim(c, o, 0) }),
+		"getSimState(I)I":        of(func(c *call, o *Owner) any { return sim(c, o, c.int(0)) }),
+		"getPhoneType()I":        known(int32(1)), // GSM
+		"getPhoneCount()I":       of(func(c *call, _ *Owner) any { return int32(slots(c)) }),
+		"getActiveModemCount()I": of(func(c *call, _ *Owner) any { return int32(slots(c)) }),
+		"hasIccCard()Z":          of(func(c *call, o *Owner) any { return o.Carrier != nil }),
+		"isNetworkRoaming()Z":    known(false),
+	})
+
+	// The network that the phone is in.
+	info := func(c *call, o *Owner) any { return c.vm.object(net+"NetworkInfo", networkInfo{o.Wifi}) }
+	define("ConnectivityManager", map[string]javaFunc{
+		"getActiveNetworkInfo()L" + net + "NetworkInfo;": of(info),
+		"getActiveNetwork()L" + net + "Network;":         of(func(c *call, _ *Owner) any { return c.vm.object(net+"Network", android("Network")) }),
+		"getNetworkInfo(L" + net + "Network;)L" + net + "NetworkInfo;": of(func(c *call, o *Owner) any {
+			if c.obj(0) == nil {
+				return nil
+			}
+			return info(c, o)
+		}),
+		"getNetworkCapabilities(L" + net + "Network;)L" + net + "NetworkCapabilities;": of(func(c *call, _ *Owner) any {
+			if c.obj(0) == nil {
+				return nil
+			}
+			return c.vm.object(net+"NetworkCapabilities", android("NetworkCapabilities"))
+		}),
+		"isActiveNetworkMetered()Z": of(func(_ *call, o *Owner) any { return !o.Wifi }),
+	})
+	define("NetworkCapabilities", map[string]javaFunc{
+		"hasTransport(I)Z": of(func(c *call, o *Owner) any { // the mobile network, or Wi-Fi: no VPN, nor another
+			return c.int(0) == map[bool]int{false: 0, true: 1}[o.Wifi]
+		}),
+		"hasCapability(I)Z": of(func(c *call, o *Owner) any {
+			switch c.int(0) {
+			case 11: // NOT_METERED
+				return o.Wifi
+			case 12, 13, 14, 15, 16, 18, 19, 20, 21: // INTERNET, NOT_RESTRICTED, TRUSTED, NOT_VPN, VALIDATED, NOT_ROAMING, FOREGROUND, NOT_CONGESTED, NOT_SUSPENDED
+				return true
+			case 17: // CAPTIVE_PORTAL
+				return false
+			}
+			c.unknown = true
+			return nil
+		}),
+	})
+	link := func(f func(c *call, wifi bool) any) javaFunc {
+		return func(c *call) any { return f(c, c.recv.Value.(networkInfo).wifi) }
+	}
+	is := func(v bool) javaFunc { return func(*call) any { return v } }
+	define("NetworkInfo", map[string]javaFunc{
+		"getType()I": link(func(_ *call, wifi bool) any {
+			if wifi {
+				return int32(1)
+			}
+			return int32(0)
+		}),
+		"getTypeName()" + S: link(func(c *call, wifi bool) any {
+			if wifi {
+				return c.vm.str("WIFI")
+			}
+			return c.vm.str("MOBILE")
+		}),
+		"getSubtype()I": link(func(_ *call, wifi bool) any {
+			if wifi {
+				return int32(0)
+			}
+			return int32(13) // LTE
+		}),
+		"getSubtypeName()" + S: link(func(c *call, wifi bool) any {
+			if wifi {
+				return c.vm.str("")
+			}
+			return c.vm.str("LTE")
+		}),
+		"isConnected()Z": is(true), "isAvailable()Z": is(true), "isConnectedOrConnecting()Z": is(true), "isRoaming()Z": is(false), "isFailover()Z": is(false),
+	})
+	// Without the permission of location, which network it is is not told, nor ever its
+	// address of hardware.
+	hidden := func(text string) javaFunc { return func(c *call) any { return c.vm.str(text) } }
+	define("WifiManager", map[string]javaFunc{
+		"isWifiEnabled()Z": known(true),
+		"getWifiState()I":  known(int32(3)),
+		"getConnectionInfo()L" + wifi + "WifiInfo;": of(func(c *call, _ *Owner) any {
+			return c.vm.object(wifi+"WifiInfo", android("WifiInfo"))
+		}),
+	})
+	define("WifiInfo", map[string]javaFunc{
+		"getSSID()" + S: hidden("<unknown ssid>"), "getBSSID()" + S: hidden("02:00:00:00:00:00"), "getMacAddress()" + S: hidden("02:00:00:00:00:00"),
+		"getNetworkId()I": func(*call) any { return int32(-1) },
+		"getIpAddress()I": of(func(_ *call, o *Owner) any {
+			if !o.Wifi {
+				return int32(0)
+			}
+			ip := o.Address.As4()
+			return int32(binary.LittleEndian.Uint32(ip[:]))
+		}),
+	})
+
+	// Applications.
+	packages := func(kind string) javaFunc {
+		return of(func(c *call, _ *Owner) any {
+			if c.vm.host.API < 30 || c.vm.app.PackageName == "" { // there it sees them all
+				c.unknown = true
+				return nil
+			}
+			var out []*Object
+			if kind == "PackageInfo" {
+				out = append(out, c.vm.object("android/content/pm/"+kind, packageInfo{c.int(0)}))
+			} else {
+				out = append(out, c.vm.object("android/content/pm/"+kind, applicationInfo{}))
+			}
+			for _, name := range seenByAll {
+				out = append(out, c.vm.object("android/content/pm/"+kind, otherPackage(name)))
+			}
+			return c.vm.object("java/util/ArrayList", &List{items: out})
+		})
+	}
+	mine := func(get func(c *call) any) javaFunc { // of this application
+		return of(func(c *call, _ *Owner) any {
+			if c.vm.app.PackageName == "" || c.str(0) != c.vm.app.PackageName {
+				c.unknown = true
+				return nil
+			}
+			return get(c)
+		})
+	}
+	define("PackageManager", map[string]javaFunc{
+		"getInstalledPackages(I)Ljava/util/List;":     packages("PackageInfo"),
+		"getInstalledApplications(I)Ljava/util/List;": packages("ApplicationInfo"),
+		"getInstallerPackageName(" + S + ")" + S:      mine(func(c *call) any { return c.vm.str(playStore) }),
+		"getInstallSourceInfo(" + S + ")Landroid/content/pm/InstallSourceInfo;": mine(func(c *call) any {
+			return c.vm.object("android/content/pm/InstallSourceInfo", installSource{})
+		}),
+	})
+	define("InstallSourceInfo", map[string]javaFunc{"getInstallingPackageName()" + S: hidden(playStore), "getInitiatingPackageName()" + S: hidden(playStore)})
+
+	// How it is locked, and what needs a permission.
+	define("KeyguardManager", map[string]javaFunc{
+		"isDeviceSecure()Z": known(true), "isKeyguardSecure()Z": known(true),
+		"isKeyguardLocked()Z": known(false), "isDeviceLocked()Z": known(false), "inKeyguardRestrictedInputMode()Z": known(false),
+	})
+	needs := func(what, permission string) javaFunc {
+		return of(func(c *call, _ *Owner) any {
+			c.vm.Throw(exSecurity, fmt.Sprintf("%s requires %s.", what, permission))
+			return nil
+		})
+	}
+	define("LocationManager", map[string]javaFunc{
+		"getLastKnownLocation(" + S + ")Landroid/location/Location;": of(func(c *call, _ *Owner) any {
+			c.vm.Throw(exSecurity, strconv.Quote(c.str(0))+" location provider requires ACCESS_COARSE_LOCATION or ACCESS_FINE_LOCATION permission.")
+			return nil
+		}),
+		"isLocationEnabled()Z": known(true),
+	})
+	adapter := func(c *call, _ *Owner) any {
+		return c.vm.object("android/bluetooth/BluetoothAdapter", android("BluetoothAdapter"))
+	}
+	statics["android/bluetooth/BluetoothAdapter->getDefaultAdapter()Landroid/bluetooth/BluetoothAdapter;"] = of(adapter)
+	define("BluetoothManager", map[string]javaFunc{"getAdapter()Landroid/bluetooth/BluetoothAdapter;": of(adapter)})
+	since12 := func(fn javaFunc) javaFunc {
+		return func(c *call) any {
+			if c.vm.host.API < 31 {
+				c.unknown = true
+				return nil
+			}
+			return fn(c)
+		}
+	}
+	define("BluetoothAdapter", map[string]javaFunc{
+		"getAddress()" + S: since12(needs("getAddress", "android.permission.BLUETOOTH_CONNECT")),
+		"getName()" + S:    since12(needs("getName", "android.permission.BLUETOOTH_CONNECT")),
+	})
+	const accounts = "android/accounts/AccountManager"
+	statics[accounts+"->get(Landroid/content/Context;)L"+accounts+";"] = of(func(c *call, _ *Owner) any { return c.vm.object(accounts, android("AccountManager")) })
+	none := of(func(c *call, _ *Owner) any { return c.vm.object("[Landroid/accounts/Account;", []*Object{}) })
+	define("AccountManager", map[string]javaFunc{"getAccounts()[Landroid/accounts/Account;": none, "getAccountsByType(" + S + ")[Landroid/accounts/Account;": none})
+}

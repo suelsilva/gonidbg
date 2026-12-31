@@ -84,6 +84,7 @@ quando a lista for mexida, e aí volta a valer a primeira coluna.
 | Placa de vídeo, sensores, câmeras, formatos | Temperatura |
 | Quanto do disco está ocupado | Velocidade dos núcleos e memória livre |
 | Os hábitos do dono: se carrega depressa, se usa muito | Há quanto tempo está ligado |
+| Operadora, identificadores de teste, ajustes | Rede (Wi-Fi ou móvel) e `boot_id` |
 
 Nenhum dia é igual a outro. Estes são dois Moto G84 na mesma semana de janeiro de 2027, com as
 recargas de cada dia:
@@ -114,12 +115,49 @@ em qualquer ordem.
 - **Uma versão nova do gonidbg pode corrigir dados de um modelo.** O aparelho da conta continua o
   mesmo, mas um valor que estava errado passa a sair certo.
 
-## O que não vem do ID
+## Os dados do dono
 
-O ID não chega ao programa emulado, e dele não sai nenhum identificador: número de série,
-`android_id`, IMEI e semelhantes não são inventados. Se o seu teste precisar de um deles, dê um
-valor de teste em `Config.Properties` ou no seu tratador de JNI e salve-o com a conta, como o nome
-do aparelho.
+Com `Config.Unit`, o aparelho também tem um dono: operadora, rede, ajustes e identificadores, todos
+saídos do ID da conta e coerentes entre si. O Java, as propriedades do sistema e o código nativo
+dizem a mesma coisa. Sem `Unit`, nada disto existe e a pergunta vai para o seu tratador de JNI. Ele,
+aliás, é sempre ouvido primeiro: o que você já responde continua valendo.
+
+| Grupo | O que o programa recebe |
+|---|---|
+| Identificadores | Android ID, ID de publicidade e `deviceUniqueId` do Widevine, **com a marca de teste** |
+| IMEI, IMSI, chip, número de série | Recusados com `SecurityException`, como o Android faz desde a versão 10 |
+| Operadora | Vivo, Claro ou TIM: nome, código, país, estado do chip; também em `gsm.*` |
+| Rede | Wi-Fi em casa, rede móvel no caminho; interface e endereço iguais no Java e no nativo |
+| Aplicativos | O próprio, instalado pela Play Store, e os poucos que qualquer um vê desde o Android 11 |
+| Ajustes | Depuração desligada, brilho, tempo de tela, teclado do fabricante, bloqueio de tela |
+| Pessoais | Localização e Bluetooth recusados, contas vazias: é um app sem essas permissões |
+| `boot_id` | O mesmo enquanto o aparelho está ligado; outro quando ele reinicia, cerca de uma vez por semana |
+
+Em Go, os mesmos valores para conferir no teste:
+
+```go
+o := e.Owner()
+fmt.Println(o.AndroidID, o.AdvertisingID, o.Email, o.Carrier.Name, o.Wifi)
+// 7e57e7d9d1de854c 7e577e57-5822-47a1-8653-015c22f316db test-e45cccc4c5@example.com TIM true
+```
+
+### A marca de teste
+
+Os identificadores têm o formato e o tamanho dos verdadeiros, são únicos por conta e não mudam. Mas
+todos começam por `7e57` ("test", em hexadecimal), e o e-mail é de `example.com`, domínio reservado
+para exemplos. É de propósito: servem para exercitar a sua biblioteca, que lê, confere e calcula com
+eles como faria com outros, e não para passar por aparelhos de clientes num serviço de terceiros.
+Quem os vir num registro sabe que vieram de um teste.
+
+O Android ID depende também de quem assinou o APK, como no Android 8 em diante: duas bibliotecas de
+apps de donos diferentes veem valores diferentes na mesma conta.
+
+### O que é estimado
+
+A fatia de cada operadora, os horários de Wi-Fi, o nome exato da interface móvel, os ajustes e a
+lista de aplicativos visíveis são plausíveis, e não medidos num aparelho. A rede é a do momento em que
+o emulador é criado e não muda enquanto ele roda. Play Integrity e atestado de chaves não existem
+aqui: dependem de segredos que só o chip de cada aparelho tem.
 
 ## Escolher entre menos aparelhos
 

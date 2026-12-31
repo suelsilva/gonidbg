@@ -269,7 +269,7 @@ func (c *Context) here(ip netip.Addr) bool {
 	if own, ok := c.Net.address6(); ok && ip == own {
 		return true
 	}
-	return ip.IsLoopback() || ip.IsUnspecified() || ip == c.Net.address()
+	return ip.IsLoopback() || ip.IsUnspecified() || ip == c.phoneAddress()
 }
 
 func (c *Context) sockets(fn func(f *openFile, s *netSocket) bool) {
@@ -554,9 +554,9 @@ func (c *Context) ownAddress(s *netSocket, to netip.Addr) netip.Addr {
 		return own
 	}
 	if s.family == afInet6 {
-		return netip.AddrFrom16(c.Net.address().As16())
+		return netip.AddrFrom16(c.phoneAddress().As16())
 	}
-	return c.Net.address()
+	return c.phoneAddress()
 }
 
 // connectHere connects to a socket of the guest.

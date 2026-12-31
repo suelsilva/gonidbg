@@ -1,0 +1,116 @@
+package dvm
+
+import (
+	"net/netip"
+	"testing"
+)
+
+// What Java is told of the owner of the phone, what it is refused, and that without an
+// owner it is left to the handler.
+func TestOwner(t *testing.T) {
+	const (
+		CX, TM, CM      = "android/content/Context->", "android/telephony/TelephonyManager->", "android/net/ConnectivityManager->"
+		NI, NC, WI      = "android/net/NetworkInfo->", "android/net/NetworkCapabilities->", "android/net/wifi/WifiInfo->"
+		PM, client      = "android/content/pm/PackageManager->", "com/google/android/gms/ads/identifier/AdvertisingIdClient"
+		resolver, group = "(Landroid/content/ContentResolver;" + tS, "android/provider/Settings$"
+	)
+	j := java{t, NewVM()}
+	o := &Owner{AndroidID: "7e57000000000001", AdvertisingID: "7e577e57-0000-4000-8000-000000000001", DRMID: make([]byte, 32), Carrier: &Carrier{"Claro BR", "72405", "br"},
+		Wifi: true, Interface: "wlan0", Address: netip.MustParseAddr("192.168.0.7"), Settings: map[string]string{"global/adb_enabled": "0", "system/font_scale": "1.0", "secure/default_input_method": "a/b"}}
+	host := Host{API: 34, Owner: func() *Owner { return o }, Property: func(n string) (string, bool) { return "dsds", n == "persist.radio.multisim.config" }}
+	j.vm.SetHost(host)
+	j.vm.App().PackageName = "com.example.app"
+	ctx := j.vm.Application()
+	service := func(name string) *Object {
+		return j.call(ctx, CX+"getSystemService("+tS+")Ljava/lang/Object;", name).(*Object)
+	}
+	is := func(o *Object, sig, want string, args ...any) {
+		t.Helper()
+		if got := j.show(j.call(o, sig, args...)); got != want {
+			t.Errorf("%s of %v: %s, want %s", sig, args, got, want)
+		}
+	}
+	phone, net, wifi := service("phone"), service("connectivity"), service("wifi")
+	is(phone, TM+"getSimOperator()"+tS, "72405")
+	is(phone, TM+"getNetworkOperatorName()"+tS, "Claro BR")
+	is(phone, TM+"getSimCountryIso()"+tS, "br")
+	is(phone, TM+"getSimState()I", "5")
+	is(phone, TM+"getSimState(I)I", "1", 1)
+	is(phone, TM+"getPhoneCount()I", "2")
+	is(nil, group+"Secure->getString"+resolver+")"+tS, "7e57000000000001", nil, "android_id")
+	is(nil, group+"Secure->getString"+resolver+")"+tS, "a/b", nil, "default_input_method")
+	is(nil, group+"Global->getInt"+resolver+"I)I", "0", nil, "adb_enabled", 7)
+	is(nil, group+"Global->getInt"+resolver+")I", "0", nil, "adb_enabled")
+	if v := j.call(nil, group+"System->getFloat"+resolver+")F", nil, "font_scale"); v != float32(1) {
+		t.Error(v)
+	}
+	info := j.call(nil, client+"->getAdvertisingIdInfo(Landroid/content/Context;)L"+client+"$Info;", ctx).(*Object)
+	is(info, client+"$Info->getId()"+tS, o.AdvertisingID)
+	is(info, client+"$Info->isLimitAdTrackingEnabled()Z", "false")
+	if d, ok := j.vm.DRM(widevine); !ok || len(d.Bytes["deviceUniqueId"]) != 32 {
+		t.Error("there is no Widevine")
+	}
+
+	for _, on := range []bool{true, false} {
+		o.Wifi = on
+		kind, typ, ip, rssi := "WIFI", "1", "117483712", "true"
+		if !on {
+			kind, typ, ip, rssi = "MOBILE", "0", "0", "false"
+		}
+		n := j.call(net, CM+"getActiveNetworkInfo()Landroid/net/NetworkInfo;").(*Object)
+		is(n, NI+"getTypeName()"+tS, kind)
+		is(n, NI+"getType()I", typ)
+		is(n, NI+"isConnected()Z", "true")
+		active := j.call(net, CM+"getActiveNetwork()Landroid/net/Network;")
+		caps := j.call(net, CM+"getNetworkCapabilities(Landroid/net/Network;)Landroid/net/NetworkCapabilities;", active).(*Object)
+		is(caps, NC+"hasTransport(I)Z", rssi, 1)
+		is(caps, NC+"hasTransport(I)Z", "false", 4) // a VPN
+		is(caps, NC+"hasCapability(I)Z", rssi, 11)
+		is(caps, NC+"hasCapability(I)Z", "true", 15)
+		w := j.call(wifi, "android/net/wifi/WifiManager->getConnectionInfo()Landroid/net/wifi/WifiInfo;").(*Object)
+		is(w, WI+"getIpAddress()I", ip)
+		is(w, WI+"getSSID()"+tS, "<unknown ssid>")
+		is(w, WI+"getMacAddress()"+tS, "02:00:00:00:00:00")
+	}
+
+	pm := j.call(ctx, CX+"getPackageManager()Landroid/content/pm/PackageManager;").(*Object)
+	is(pm, PM+"getInstallerPackageName("+tS+")"+tS, playStore, "com.example.app")
+	list := j.call(pm, PM+"getInstalledPackages(I)Ljava/util/List;", 0).(*Object)
+	is(list, "java/util/List->size()I", "6")
+	for i, want := range []string{"com.example.app", "android"} {
+		p := j.call(list, "java/util/List->get(I)Ljava/lang/Object;", i).(*Object)
+		if v, _ := j.vm.JavaField(p, "android/content/pm/PackageInfo->packageName:"+tS); j.show(v) != want {
+			t.Errorf("%d is %v", i, v)
+		}
+	}
+	is(service("keyguard"), "android/app/KeyguardManager->isDeviceSecure()Z", "true")
+
+	// What an application may not have.
+	raw := func(o *Object, sig string, args ...uint64) (any, bool, string) {
+		v, ok := j.vm.CallJava(o, sig, NewVaList(j.vm, args))
+		if e := j.vm.TakeThrown(); e != nil {
+			return v, ok, e.Class.Name
+		}
+		return v, ok, ""
+	}
+	refusals := map[string]*Object{TM + "getDeviceId()" + tS: phone, TM + "getImei()" + tS: phone, TM + "getImei(I)" + tS: phone, TM + "getSubscriberId()" + tS: phone,
+		TM + "getSimSerialNumber()" + tS: phone, "android/os/Build->getSerial()" + tS: nil,
+		"android/location/LocationManager->getLastKnownLocation(" + tS + ")Landroid/location/Location;": service("location")}
+	for sig, on := range refusals {
+		if v, ok, threw := raw(on, sig, uint64(uint32(NewString(j.vm, "gps")))); v != nil || !ok || threw != exSecurity {
+			t.Errorf("%s: %v %v %q", sig, v, ok, threw)
+		}
+	}
+	j.vm.App().TargetSDK = 28 // it is told nothing, and is not stopped
+	if v, ok, threw := raw(phone, TM+"getDeviceId()"+tS); v != nil || !ok || threw != "" {
+		t.Errorf("%v %v %q", v, ok, threw)
+	}
+
+	host.Owner = nil
+	j.vm.SetHost(host)
+	for _, sig := range []string{"getSimOperator()" + tS, "getSimState()I", "isNetworkRoaming()Z"} {
+		if v, ok, _ := raw(phone, TM+sig); ok {
+			t.Errorf("with nobody, %s: %v", sig, v)
+		}
+	}
+}

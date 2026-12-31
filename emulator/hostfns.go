@@ -57,7 +57,6 @@ func registerHostFns(e *Emulator) {
 	}
 
 	e.installNDK()
-	e.loadProperties()
 	e.hostByName["__system_property_get"] = hostSystemPropertyGet
 	e.hostByName["__system_property_find"] = hostSystemPropertyFind
 	e.hostByName["__system_property_foreach"] = hostSystemPropertyForeach

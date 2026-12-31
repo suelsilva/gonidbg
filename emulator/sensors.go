@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -203,7 +204,8 @@ func (e *Emulator) configuration() dvm.Configuration {
 	if c.HeightDp*3/5 >= c.WidthDp-1 {
 		c.Long = 2
 	}
-	if v, _ := e.GetProperty("gsm.sim.operator.numeric"); len(v) >= 5 {
+	v, _ := e.GetProperty("gsm.sim.operator.numeric")
+	if v, _, _ = strings.Cut(v, ","); len(v) >= 5 { // of the first SIM
 		mcc, _ := strconv.Atoi(v[:3])
 		mnc, _ := strconv.Atoi(v[3:min(len(v), 6)])
 		c.MCC, c.MNC = int32(mcc), int32(mnc)

@@ -110,6 +110,9 @@ func (vm *VM) DRM(uuid [16]byte) (DRM, bool) {
 	if vm.host.DRM == nil && uuid == clearKey {
 		return DRM{Text: map[string]string{"vendor": "Google", "version": "1.2", "description": "ClearKey CDM", "algorithms": "", "listenerTestSupport": "true"}}, true
 	}
+	if o := vm.owner(); vm.host.DRM == nil && uuid == widevine && o != nil {
+		return DRM{Text: map[string]string{"vendor": "Google", "description": "Widevine CDM"}, Bytes: map[string][]byte{"deviceUniqueId": o.DRMID}}, true
+	}
 	d, ok := vm.host.DRM[uuid]
 	return d, ok
 }

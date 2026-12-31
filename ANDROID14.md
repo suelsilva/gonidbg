@@ -406,6 +406,10 @@ go run ./cmd/sotrace -aparelhos BR
   two units live different days, and one is always the same, in every run, with nothing kept
   anywhere. A unit also has its own disk in use and time since it was started. `Config.Battery`
   gives another battery, and with `Config.Epoch` it is always the same moment.
+- **Who has it** (`Emulator.Owner`, `emulator/owner.go`): with a `Config.Unit` there is an
+  operator, a network, settings, `boot_id` and identifiers, which agree in Java, in the
+  properties and in native code. The identifiers have the form of real ones and all begin
+  with `7e57`, so that they can be told apart: they are for tests. IMEI, IMSI and serial number are refused.
 - **Which phone a unit is**: `DeviceFor(unit, KnownDevicesOf("BR"))` chooses one of a list
   for a text such as the id of an account, always the same one, with nothing kept. With the
   same text in `Config.Unit` it has its own days too:

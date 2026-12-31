@@ -261,6 +261,8 @@ type Context struct {
 	// HidesLinks reports whether the interfaces themselves are kept from the program,
 	// and only their addresses told, as from applications for Android 11 and later.
 	HidesLinks func() bool
+	// Link is how the phone is in the Internet; nil: Wi-Fi.
+	Link *Link
 	// Limits are the resource limits that are not the kernel's defaults, soft and hard.
 	Limits map[uint64][2]uint64
 	// Groups are the supplementary groups.

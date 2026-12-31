@@ -86,7 +86,9 @@ type Config struct {
 	// Unit says which phone of its model the device is: any text, such as "phone 1". Two of
 	// them live different days: when they charge and for how long, how warm they are, how
 	// much of the disk is in use, since when they have been on (without Uptime). One of
-	// them is always the same, from one run to the next, with nothing to be kept. The guest
+	// them is always the same, from one run to the next, with nothing to be kept. And each
+	// has an owner, with an operator, a network, settings and identifiers of a test: see
+	// Emulator.Owner. The guest
 	// does not see the text, nor does it change what getrandom gives. DeviceFor chooses the
 	// device too from such a text.
 	Unit string
@@ -324,6 +326,7 @@ type Emulator struct {
 	strictErr   error             // StrictJNI: what stopped the call
 	propInfos   map[string]uint64 // property name -> guest prop_info
 	baseProps   map[string]string // from /dev/__properties__
+	owner       *Owner
 
 	ndk          ndkState
 	assetManager uint64 // the AAssetManager*, 0 until asked for
@@ -685,6 +688,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Codecs:        func() []Codec { return e.has().Codecs },
 		Configuration: e.configuration,
 		DRM:           cfg.DRM,
+		Owner:         e.Owner,
 	})
 	e.kctx = &kernel.Context{
 		B:        be,
@@ -698,6 +702,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Process:  kernel.Process{Pid: pid, Mem: e.mem, Comm: e.fs.Comm()},
 	}
 	e.vm.SetFiles(e.kctx)
+	e.loadProperties() // the time zone, before any time of the day
 	if cfg.Uptime == 0 {
 		e.kctx.Uptime = defaultUptime
 		if cfg.Unit != "" {
@@ -707,6 +712,11 @@ func New(cfg Config) (_ *Emulator, err error) {
 		}
 	}
 	e.kctx.Elapsed() // starts the clock
+	bootID := e.bootID()
+	e.fs.SetGen("/proc/sys/kernel/random/boot_id", func() []byte { return []byte(bootID + "\n") })
+	if e.owner = e.newOwner(); e.owner != nil {
+		e.kctx.Link = &kernel.Link{Name: e.owner.Interface, Address: e.owner.Address, Mobile: !e.owner.Wifi}
+	}
 	e.kctx.Net, e.kctx.Exec, e.kctx.Enter = cfg.Network, cfg.Exec, e.enterOf
 	e.kctx.Services, e.kctx.AndroidAPI = cfg.Services, e.android.api
 	e.fs.Others, e.fs.Tracer, e.fs.State = e.kctx.Processes, e.kctx.TracerOf, e.threadState

@@ -120,6 +120,7 @@ func (e *Emulator) loadProperties() {
 			delete(e.baseProps, name)
 		}
 	}
+	e.addCarrier()
 	e.fs.SetGen("/system/build.prop", func() []byte {
 		var b strings.Builder
 		b.WriteString("# begin build properties\n")

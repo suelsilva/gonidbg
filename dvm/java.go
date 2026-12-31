@@ -50,6 +50,8 @@ type Host struct {
 	Features func() map[string]int32
 	Cameras  func() []Camera
 	Codecs   func() []Codec
+	// Owner is who has it; nil, or giving nil: that is left to the handler.
+	Owner func() *Owner
 	// DRM are its schemes of DRM; nil: ClearKey.
 	DRM map[[16]byte]DRM
 }

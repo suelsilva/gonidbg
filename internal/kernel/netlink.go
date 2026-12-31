@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"encoding/binary"
+	"net/netip"
 	"strings"
 )
 
@@ -109,11 +110,18 @@ func (c *Context) request(f *openFile, d []byte) int64 {
 			b = attribute(b, 1, make([]byte, 6))
 			message(rtmNewLink, nlMulti, attribute(b, 2, make([]byte, 6)))
 			if c.Net != nil {
+				name, mobile := c.link()
 				b := le.AppendUint32(le.AppendUint32([]byte{0, 0, 1, 0, wlanIndex, 0, 0, 0}, 0x11043), 0) // ARPHRD_ETHER; up, running, broadcast and multicast
-				b = attribute(b, 3, []byte("wlan0\x00"))
+				if mobile {
+					b = le.AppendUint32(le.AppendUint32([]byte{0, 0, 7, 2, wlanIndex, 0, 0, 0}, 0x10041), 0) // ARPHRD_RAWIP
+				}
+				b = attribute(b, 3, []byte(name+"\x00"))
 				b = attribute(b, 4, le.AppendUint32(nil, 1500))
-				b = attribute(b, 1, []byte{2, 0, 0, 0, 0, 0}) // what applications are told for the address
-				message(rtmNewLink, nlMulti, attribute(b, 2, []byte{255, 255, 255, 255, 255, 255}))
+				if !mobile {
+					b = attribute(b, 1, []byte{2, 0, 0, 0, 0, 0}) // what applications are told for the address
+					b = attribute(b, 2, []byte{255, 255, 255, 255, 255, 255})
+				}
+				message(rtmNewLink, nlMulti, b)
 			}
 		case kind == rtmGetAddr:
 			const permanent, host = 0x80, 254
@@ -122,10 +130,13 @@ func (c *Context) request(f *openFile, d []byte) int64 {
 				b = attribute(attribute(b, 1, []byte{127, 0, 0, 1}), 2, []byte{127, 0, 0, 1})
 				message(rtmNewAddr, nlMulti, attribute(b, 3, []byte("lo\x00")))
 				if c.Net != nil {
-					own := c.Net.address().As4()
+					own := c.phoneAddress().As4()
 					b := attribute(attribute([]byte{afInet, 24, 0, 0, wlanIndex, 0, 0, 0}, 1, own[:]), 2, own[:])
-					b = attribute(b, 4, []byte{own[0], own[1], own[2], 255})
-					message(rtmNewAddr, nlMulti, attribute(b, 3, []byte("wlan0\x00")))
+					name, mobile := c.link()
+					if !mobile {
+						b = attribute(b, 4, []byte{own[0], own[1], own[2], 255})
+					}
+					message(rtmNewAddr, nlMulti, attribute(b, 3, []byte(name+"\x00")))
 				}
 			}
 			if family == 0 || family == afInet6 {
@@ -170,7 +181,7 @@ func (c *Context) interfaceIoctl(op uint32, at uint64) int64 {
 		nameLen = 16
 	)
 	le := binary.LittleEndian
-	own := c.Net.address().As4()
+	own := c.phoneAddress().As4()
 	type link struct {
 		name                 string
 		index, flags, mtu    uint32
@@ -179,6 +190,9 @@ func (c *Context) interfaceIoctl(op uint32, at uint64) int64 {
 	links := []link{
 		{"lo", 1, 0x49, 65536, [4]byte{127, 0, 0, 1}, [4]byte{}, [4]byte{255, 0, 0, 0}},
 		{"wlan0", wlanIndex, 0x1043, 1500, own, [4]byte{own[0], own[1], own[2], 255}, [4]byte{255, 255, 255, 0}},
+	}
+	if name, mobile := c.link(); mobile {
+		links[1].name, links[1].flags, links[1].broadcast = name, 0x41, [4]byte{}
 	}
 	size := uint64(nameLen + 24) // struct ifreq
 	if c.Arm32 {
@@ -243,6 +257,8 @@ func (c *Context) interfaceIoctl(op uint32, at uint64) int64 {
 			v = append([]byte{1, 0, 2}, make([]byte, 13)...)
 			if l.index == 1 {
 				v = append(le.AppendUint16(nil, 772), make([]byte, 14)...)
+			} else if l.broadcast == ([4]byte{}) { // the mobile network
+				v = append(le.AppendUint16(nil, 519), make([]byte, 14)...)
 			}
 		default:
 			return -EPERM // the others change something
@@ -253,4 +269,27 @@ func (c *Context) interfaceIoctl(op uint32, at uint64) int64 {
 		return 0
 	}
 	return -ENODEV
+}
+
+// Link is the interface that the phone is in the Internet with, if it is not Wi-Fi with the
+// address of Network.
+type Link struct {
+	Name    string
+	Address netip.Addr
+	Mobile  bool
+}
+
+func (c *Context) link() (name string, mobile bool) {
+	if c.Link == nil {
+		return "wlan0", false
+	}
+	return c.Link.Name, c.Link.Mobile
+}
+
+// phoneAddress is that of the phone in its network.
+func (c *Context) phoneAddress() netip.Addr {
+	if c.Link != nil && (c.Net == nil || !c.Net.Address.Is4()) {
+		return c.Link.Address
+	}
+	return c.Net.address()
 }

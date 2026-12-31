@@ -10,8 +10,8 @@ import (
 )
 
 // The Android framework, as far as it can be answered from what is known: the APK
-// (dvm.App) and the system properties. Anything that identifies a device or a user
-// (android_id, IMEI, accounts) is left to the Jni handler.
+// (dvm.App) and the system properties. Anything that identifies a device or a user is left
+// to the Jni handler, unless there is an Owner: see java_owner.go.
 
 // android is the payload of the framework objects that have no state.
 type android string
@@ -368,6 +368,8 @@ func init() {
 				return c.vm.object(class, android("CameraManager"))
 			case "activity":
 				return c.vm.object(class, android("ActivityManager"))
+			case "phone", "wifi", "connectivity", "keyguard", "location", "bluetooth":
+				return c.vm.object(class, android(class[strings.LastIndexByte(class, '/')+1:]))
 			}
 			return c.vm.object(class, nil)
 		},
