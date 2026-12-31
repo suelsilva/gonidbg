@@ -3,12 +3,15 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"encoding/json"
+	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -35,6 +38,7 @@ func system() map[string]string {
 			"import /vendor/build_${ro.boot.product.hardware.sku}.prop\nimport /vendor/missing.prop\nro.sf.lcd_density=2\nro.board.platform=chip\n",
 		"vendor/build_one.prop": "ro.product.vendor.brand=Brand\nro.product.vendor.device=one\nro.product.vendor.model=M-1\nro.product.vendor.name=one_global\nro.sf.lcd_density=9\n" +
 			"ro.vendor.build.fingerprint=Brand/one_global/one:14/ID1/7:user/release-keys\n",
+		"vendor/default.prop":          "ro.sf.lcd_density=7\nro.first=default\nro.board.platform=other\n",
 		"vendor/build_two.prop":        "ro.product.vendor.brand=Other\n",
 		"vendor/odm/etc/build.prop":    "ro.odm.product.cpu.abilist=arm64-v8a,armeabi-v7a\nro.odm.product.cpu.abilist32=armeabi-v7a\nro.odm.product.cpu.abilist64=arm64-v8a\n",
 		"product/etc/build.prop":       "ro.sf.lcd_density=3\npersist.sys.usb.config=mtp\n",
@@ -108,7 +112,7 @@ const tree = `/dts-v1/;
 `
 
 func recipe() map[string]any {
-	return map[string]any{"name": "one", "about": []string{"A phone."}, "variant": "one", "also": []string{"more/cust.prop"}, "locale": "pt-BR", "time_zone": "America/Sao_Paulo",
+	return map[string]any{"name": "one", "about": []string{"A phone."}, "boot": map[string]string{"ro.boot.product.hardware.sku": "one"}, "also": []string{"more/cust.prop"}, "locale": "pt-BR", "time_zone": "America/Sao_Paulo",
 		"set": []string{"ro.maker=${ro.product.brand}-${ro.build.id}"}, "screen": map[string]int{"width": 1080, "height": 2340, "bars_dp": 72},
 		"memory_gb": 4, "mem_total_kb": 3800000, "memory": map[string]int{"Dirty": 77}, "sensors": []emulator.Sensor{{Name: "A", Vendor: "B", Type: 1, StringType: "s", Mode: "continuous", MinDelay: 1}}}
 }
@@ -155,6 +159,7 @@ func TestDeviceOfASystem(t *testing.T) {
 		"ro.build.display.id":  "ID1", "ro.build.ab_update": "true", // the vendor adds to ro.build, and does not change it
 		"ro.sf.lcd_density":        "3", // the last wins
 		"ro.product.cpu.abilist32": "armeabi-v7a", "ro.product.cpu.abilist": "arm64-v8a,armeabi-v7a",
+		"ro.first": "default", "ro.board.platform": "chip",
 		"ro.more": "yes", "ro.maker": "Brand-ID1", "ro.hardware": "chip", "persist.sys.locale": "pt-BR", "persist.sys.usb.config": "none",
 		"init.svc.zygote_secondary": "running", "ro.vendor.build.id": "V1",
 		"ro.vendor.secret": "", "ro.serialno": "", // not to be read, and of one phone
@@ -204,19 +209,23 @@ func TestWhatIsNotInTheSystem(t *testing.T) {
 		"does not say its version":    func(f map[string]string, r map[string]any) { f["boot/kernel"] = zipped("nothing") },
 		"no kernel":                   func(f map[string]string, r map[string]any) { delete(f, "boot/kernel") },
 		"say hardware, of enableswap": func(f map[string]string, r map[string]any) { delete(f, "vendor/etc/fstab.chip") },
-		"of one, two":                 func(f map[string]string, r map[string]any) { delete(r, "variant") },
-		"does not say ro.product":     func(f map[string]string, r map[string]any) { r["variant"] = "two" },
+		"of one, two":                 func(f map[string]string, r map[string]any) { delete(r, "boot") },
+		"does not say ro.product": func(f map[string]string, r map[string]any) {
+			r["boot"] = map[string]string{"ro.boot.product.hardware.sku": "two"}
+		},
 		"files of properties": func(f map[string]string, r map[string]any) {
 			delete(f, "vendor/build.prop")
+			delete(f, "vendor/default.prop")
 			delete(f, "product/etc/build.prop")
 		},
-		"is not in the system": func(f map[string]string, r map[string]any) { r["also"] = []string{"../recipe.json"} },
-		"not name=value":       func(f map[string]string, r map[string]any) { r["set"] = []string{"x"} },
-		"a line that is not":   func(f map[string]string, r map[string]any) { r["memory"] = map[string]int{"Memtotal": 1} },
-		"more than 4 GB":       func(f map[string]string, r map[string]any) { r["mem_total_kb"] = 5 << 20 },
-		"has no locale":        func(f map[string]string, r map[string]any) { delete(r, "locale") },
-		"unknown field":        func(f map[string]string, r map[string]any) { r["sensor"] = 1 },
-		"no source":            func(f map[string]string, r map[string]any) { r["source"] = "" },
+		"is not in the system":       func(f map[string]string, r map[string]any) { r["also"] = []string{"../recipe.json"} },
+		"not a property of the boot": func(f map[string]string, r map[string]any) { r["boot"] = map[string]string{"ro.x": "1"} },
+		"not name=value":             func(f map[string]string, r map[string]any) { r["set"] = []string{"x"} },
+		"a line that is not":         func(f map[string]string, r map[string]any) { r["memory"] = map[string]int{"Memtotal": 1} },
+		"more than 4 GB":             func(f map[string]string, r map[string]any) { r["mem_total_kb"] = 5 << 20 },
+		"has no locale":              func(f map[string]string, r map[string]any) { delete(r, "locale") },
+		"unknown field":              func(f map[string]string, r map[string]any) { r["sensor"] = 1 },
+		"no source":                  func(f map[string]string, r map[string]any) { r["source"] = "" },
 	} {
 		f, r := system(), recipe()
 		change(f, r)
@@ -251,6 +260,113 @@ func TestCoresOfTwoSpeeds(t *testing.T) {
 	cores, timer := processor(root)
 	if want := []Core{{"cortex-a55", 2, 500000, 2000000}, {"cortex-a55", 1, 500000, 2750000}}; !reflect.DeepEqual(cores, want) || timer != 25600000 {
 		t.Errorf("%+v, %d Hz", cores, timer)
+	}
+}
+
+// A tree that says nonsense of its cores is no reason to fail badly.
+func TestCoresThatThereAreNot(t *testing.T) {
+	for _, which := range []string{"-3-1", "2-900", "7", "x", ""} {
+		root, err := parseTree([]byte(strings.Replace(tree, `sibling-cpus = "2"`, `sibling-cpus = "`+which+`"`, 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		cores, _ := processor(root)
+		for _, c := range cores {
+			n += c.Count
+		}
+		if n != 3 {
+			t.Errorf("%q: %+v", which, cores)
+		}
+	}
+}
+
+// Qualcomm's trees say only how many cores there are.
+func TestCoresOfQualcomm(t *testing.T) {
+	f, r := system(), recipe()
+	edit(f, "arm,cortex-a55", "qcom,kryo")
+	f["vendor_boot/dts/01_board.dts"] = strings.NewReplacer("arm,ananke", "qcom,kryo", "arm,hercules", "qcom,kryo").Replace(f["vendor_boot/dts/01_board.dts"])
+	r["cores"] = []Core{{"cortex-a55", 1, 1000, 2000}, {"cortex-a78", 2, 3000, 4000}}
+	if d, said := made(t, f, r); d == nil || strings.Count(d.Files["/proc/cpuinfo"], "0xd41") != 2 || d.Files[cpuDir+"/cpu1/cpufreq/cpuinfo_max_freq"] != "4000\n" {
+		t.Error(said)
+	}
+	r["cores"] = []Core{{"cortex-a55", 1, 1000, 2000}, {"cortex-a78", 1, 3000, 4000}}
+	if d, said := made(t, f, r); d != nil || !strings.Contains(said, "the recipe has 2 cores, and the device tree 3") {
+		t.Error(said)
+	}
+}
+
+// blob writes a device tree as dtc does.
+func blob(root *node) []byte {
+	be := binary.BigEndian
+	var body, names []byte
+	pad := func() {
+		for len(body)%4 != 0 {
+			body = append(body, 0)
+		}
+	}
+	var add func(n *node)
+	add = func(n *node) {
+		body = append(append(be.AppendUint32(body, 1), n.name...), 0)
+		pad()
+		body = be.AppendUint32(body, 4) // nothing
+		for k, v := range n.props {
+			var value []byte
+			if s := n.strings(k); s != nil {
+				value = []byte(strings.Join(s, "\x00") + "\x00")
+			} else {
+				for _, c := range strings.Fields(strings.Trim(v, "<>")) {
+					x, _ := strconv.ParseUint(c, 0, 32)
+					value = be.AppendUint32(value, uint32(x))
+				}
+			}
+			body = be.AppendUint32(be.AppendUint32(be.AppendUint32(body, 3), uint32(len(value))), uint32(len(names)))
+			body = append(body, value...)
+			pad()
+			names = append(append(names, k...), 0)
+		}
+		for _, c := range n.children {
+			add(c)
+		}
+		body = be.AppendUint32(body, 2)
+	}
+	add(root)
+	body = be.AppendUint32(body, 9)
+	head := make([]byte, 40)
+	for i, v := range []int{0xd00dfeed, 40 + len(body) + len(names), 40, 40 + len(body)} {
+		be.PutUint32(head[4*i:], uint32(v))
+	}
+	return append(append(head, body...), names...)
+}
+
+// A tree that is not text says the same. A broken one is refused, wherever it is broken.
+func TestBlobOfATree(t *testing.T) {
+	text, err := parseTree([]byte(tree))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := blob(text.children[0])
+	f, r := system(), recipe()
+	want, _ := made(t, f, r)
+	delete(f, "vendor_boot/dts/01_board.dts")
+	f["vendor_boot/dtb/01_board.dtb"] = string(b) + "what the image has after it"
+	if d, said := made(t, f, recipe()); d == nil || !reflect.DeepEqual(d.Files, want.Files) {
+		t.Fatal(said)
+	}
+	for n := range b {
+		if _, err := parseBlob(b[:n]); err == nil {
+			t.Fatalf("the first %d bytes of %d are a tree", n, len(b))
+		}
+	}
+	random := rand.New(rand.NewSource(1))
+	for range 20000 {
+		broken := bytes.Clone(b)
+		for range 1 + random.Intn(4) {
+			broken[random.Intn(len(broken))] = byte(random.Intn(256))
+		}
+		if root, err := parseBlob(broken); err == nil {
+			processor(root)
+		}
 	}
 }
 

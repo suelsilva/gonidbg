@@ -14,6 +14,7 @@ var propertyFiles = [][]string{
 	{"system/system/build.prop", "system/build.prop"},
 	{"system_ext/etc/build.prop", "system/system/system_ext/etc/build.prop"},
 	{"system_dlkm/etc/build.prop", "system/system/system_dlkm/etc/build.prop"},
+	{"vendor/default.prop"},
 	{"vendor/build.prop"},
 	{"vendor_dlkm/etc/build.prop", "vendor/vendor_dlkm/etc/build.prop"},
 	{"odm_dlkm/etc/build.prop", "vendor/odm_dlkm/etc/build.prop"},
@@ -32,8 +33,6 @@ var shop = map[string]string{
 
 // identifier is of a name that tells one phone from another.
 var identifier = regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|barcode`)
-
-const skuProperty = "ro.boot.product.hardware.sku"
 
 type properties map[string]string
 
@@ -55,13 +54,15 @@ func (p properties) load(src *source, name string, notes *[]string) error {
 		line = strings.TrimSpace(line)
 		if file, ok := strings.CutPrefix(line, "import "); ok {
 			file = strings.TrimPrefix(strings.Fields(file + " ")[0], "/")
-			if strings.Contains(file, "${"+skuProperty+"}") && p[skuProperty] == "" {
-				dir, end, _ := strings.Cut(file, "${"+skuProperty+"}")
-				kinds := src.matching(func(f string) bool { return strings.HasPrefix(f, dir) && strings.HasSuffix(f, end) })
-				for i, k := range kinds {
-					kinds[i] = strings.TrimSuffix(strings.TrimPrefix(k, dir), end)
+			if m := reference.FindStringSubmatchIndex(file); m != nil && p[file[m[2]:m[3]]] == "" {
+				dir, end := file[:m[0]], file[m[1]:]
+				var kinds []string
+				for _, f := range src.matching(func(f string) bool { return strings.HasPrefix(f, dir) && strings.HasSuffix(f, end) }) {
+					kinds = append(kinds, strings.TrimSuffix(strings.TrimPrefix(f, dir), end))
 				}
-				*notes = append(*notes, fmt.Sprintf(`the system is of several phones: "variant" says which, of %s`, strings.Join(kinds, ", ")))
+				if kinds != nil {
+					*notes = append(*notes, fmt.Sprintf(`the system is of several phones: "boot" can say which %s, of %s`, file[m[2]:m[3]], strings.Join(kinds, ", ")))
+				}
 				continue
 			}
 			if file = src.first(p.expand(file)); file != "" { // to init one that is missing is no error

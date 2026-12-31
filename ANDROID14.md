@@ -179,14 +179,18 @@ What is not as in a phone:
 | `motorola-edge-50-pro` (the default) | Snapdragon 7 Gen 3: 4 Cortex-A715 and 4 Cortex-A510 | 5.15 | 64 and 32 bits |
 | `galaxy-a55` | Exynos 1480: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
 | `redmi-note-13-5g` | Dimensity 6080: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `galaxy-a15` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `moto-g84` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.
 - What changes is what describes the machine: properties, kernel, processor, memory, screen
   and sensors. The libraries are the same Android 14's, not those that each maker built.
-- The Galaxy and the Redmi have processors of Armv8.2: an instruction that they do not
+- All but the default have processors of Armv8.2: an instruction that they do not
   announce, such as those of SHA-3, is not there, as on the phone.
-- The Galaxy has nothing of 32 bits, and a library of 32 bits is refused with an error.
+- The Galaxy A55 has nothing of 32 bits, and a library of 32 bits is refused with an error.
+- The Galaxy A15 has no gyroscope. It is the SM-A155F: the system of the one sold in Brazil,
+  the SM-A155M, was not found.
 - Another phone is a file in the same form, for `ReadDevice` or `-device file.json`.
 
 `cmd/mkdevice` makes the files, from the system that the maker published, unpacked in a

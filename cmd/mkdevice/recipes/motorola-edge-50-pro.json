@@ -12,7 +12,14 @@
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
   ],
   "source": "https://raw.githubusercontent.com/Jiovanni-dump/motorola_eqe_dump/user-14-U2UM34.27-38-5-f759b8-release-keys/{path}",
-  "variant": "ds",
+  "boot": {
+    "ro.boot.product.hardware.sku": "ds",
+    "ro.boot.hardware.sku": "XT2403-2",
+    "ro.boot.carrier": "retbr",
+    "ro.boot.device": "eqe",
+    "ro.boot.radio": "ROW",
+    "ro.boot.product.vendor.sku": "crow"
+  },
   "hardware": "qcom",
   "locale": "pt-BR",
   "time_zone": "America/Sao_Paulo",
@@ -22,13 +29,8 @@
     "ro.build.version.incremental=${ro.vendor.build.version.incremental}-${ro.system.build.version.incremental}",
     "ro.build.display.id=${ro.build.id}",
     "ro.build.flavor=${ro.product.name}-${ro.build.type}",
-    "ro.build.description=${ro.build.flavor} ${ro.build.version.release} ${ro.build.id} ${ro.build.version.incremental} ${ro.build.tags}",
-    "ro.boot.hardware.sku=XT2403-2",
-    "ro.boot.carrier=retbr",
-    "ro.carrier=retbr",
-    "ro.boot.device=eqe",
-    "ro.boot.radio=ROW",
-    "ro.boot.product.vendor.sku=crow",
+    "ro.build.description=${ro.build.flavor} ${ro.build.version.release} ${ro.build.id} ${ro.build.version.incremental} ${ro.build.tags} ${ro.mot.platform.build_id}",
+    "ro.carrier=${ro.boot.carrier}",
     "ro.soc.model=crow",
     "ro.config.compact_action_1=4"
   ],

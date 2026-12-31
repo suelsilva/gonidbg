@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -71,6 +72,82 @@ func parseTree(b []byte) (*node, error) {
 		return nil, errors.New("not a device tree: it ends inside a node")
 	}
 	return root, nil
+}
+
+// parseBlob reads a device tree as the boot loader does (dtc's version 17). The values are
+// written as dtc would write them.
+func parseBlob(b []byte) (*node, error) {
+	const begin, end, prop, nop, finish = 1, 2, 3, 4, 9
+	be := binary.BigEndian
+	bad := errors.New("not a device tree")
+	if len(b) < 40 || be.Uint32(b) != 0xd00dfeed || be.Uint32(b[4:]) < 40 || uint64(be.Uint32(b[4:])) > uint64(len(b)) {
+		return nil, bad
+	}
+	b = b[:be.Uint32(b[4:])] // what is after it is not of it
+	at, names := uint64(be.Uint32(b[8:])), uint64(be.Uint32(b[12:]))
+	word := func() uint32 {
+		if at+4 > uint64(len(b)) {
+			return 0 // which is no token
+		}
+		at += 4
+		return be.Uint32(b[at-4:])
+	}
+	text := func(from uint64) (string, bool) {
+		if from >= uint64(len(b)) {
+			return "", false
+		}
+		s, _, ok := bytes.Cut(b[from:], []byte{0})
+		return string(s), ok
+	}
+	root := &node{props: map[string]string{}}
+	open := []*node{root}
+	for {
+		top := open[len(open)-1]
+		switch word() {
+		case begin:
+			name, ok := text(at)
+			if !ok {
+				return nil, bad
+			}
+			at = (at + uint64(len(name)) + 4) &^ 3
+			n := &node{name: name, props: map[string]string{}}
+			top.children = append(top.children, n)
+			open = append(open, n)
+		case end:
+			if len(open) == 1 {
+				return nil, bad
+			}
+			open = open[:len(open)-1]
+		case prop:
+			size, from := uint64(word()), uint64(word())
+			name, ok := text(names + from)
+			if !ok || at+size > uint64(len(b)) {
+				return nil, bad
+			}
+			top.props[name] = written(b[at : at+size])
+			at = (at + size + 3) &^ 3
+		case nop:
+		case finish:
+			if len(open) != 1 {
+				return nil, bad
+			}
+			return root, nil
+		default:
+			return nil, bad
+		}
+	}
+}
+
+// written is a value as in the text of a device tree: of texts, or of numbers.
+func written(v []byte) string {
+	if n := len(v); n > 1 && v[0] != 0 && v[n-1] == 0 && !bytes.ContainsFunc(v, func(r rune) bool { return r != 0 && (r < ' ' || r > '~') }) {
+		return `"` + strings.ReplaceAll(strings.ReplaceAll(string(v[:n-1]), `"`, `\"`), "\x00", `\0`) + `"`
+	}
+	var cells []string
+	for ; len(v) >= 4; v = v[4:] {
+		cells = append(cells, fmt.Sprintf("0x%x", binary.BigEndian.Uint32(v)))
+	}
+	return "<" + strings.Join(cells, " ") + ">"
 }
 
 func (n *node) walk(f func(*node)) {
@@ -162,7 +239,7 @@ func processor(root *node) (cores []Core, timer int) {
 			} else if k == 1 {
 				to = from
 			}
-			for i := from; i <= to && i < len(each); i++ {
+			for i := max(from, 0); i <= to && i < len(each); i++ {
 				each[i].Min, each[i].Max = domain.number("min-freq"), domain.number("max-freq")
 			}
 		}

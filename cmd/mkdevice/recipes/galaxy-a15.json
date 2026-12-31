@@ -1,0 +1,213 @@
+{
+  "name": "galaxy-a15",
+  "about": [
+    "Samsung Galaxy A15 (SM-A155F, a15), the 4G one, as sold in Europe and Asia, with its Android 14 of October 2024. In Brazil it is the SM-A155M, whose system was not found: its name, model and build are others. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
+    "Properties: from the build.prop files of the system image A155FXXS5BXJ3 (dumps.tadiphone.dev/dumps/samsung/a15), merged as Android's init does.",
+    "Kernel: read from the boot image of the same system.",
+    "Processor: the cores and the frequency of the timer are those of the device tree in the same system, and the highest speeds those that MediaTek gives for the Helio G99.",
+    "Sensors: it has no gyroscope. The accelerometer and the compass are those of the device tree. Their names, makers and kinds are what the phone's own library (sensors.sensorhub.so) makes of them, run in this emulator. The light sensor is one of those that the kernel knows. Ranges and resolutions are of the parts' data sheets. Estimated: power, buffers, rates, which of the detectors there are, and those that Samsung's framework adds (the last three, whose names are in its libsensorservice.so). Samsung's own kinds are left out.",
+    "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
+    "Estimated: the lowest speeds, the variant and the revision of the cores, the list of features, and all of /proc/meminfo, for the 4 GB model.",
+    "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
+    "Not known: ro.soc.*, ro.bootloader, gsm.version.baseband and the sales code (ro.csc.*). The operator is left to who uses it."
+  ],
+  "source": "https://dumps.tadiphone.dev/dumps/samsung/a15/plain/{path}?h=a15nsxx-user-14-UP1A.231005.007-A155FXXS5BXJ3-release-keys",
+  "locale": "pt-BR",
+  "time_zone": "America/Sao_Paulo",
+  "screen": {
+    "width": 1080,
+    "height": 2340,
+    "bars_dp": 72
+  },
+  "memory_gb": 4,
+  "mem_total_kb": 3802112,
+  "cores": [
+    {
+      "kind": "cortex-a55",
+      "count": 6,
+      "min_khz": 500000,
+      "max_khz": 2000000
+    },
+    {
+      "kind": "cortex-a76",
+      "count": 2,
+      "min_khz": 725000,
+      "max_khz": 2200000
+    }
+  ],
+  "sensors": [
+    {
+      "name": "LIS2DLC12 Accelerometer",
+      "vendor": "STM",
+      "version": 1,
+      "handle": 1,
+      "type": 1,
+      "string_type": "android.sensor.accelerometer",
+      "max_range": 78.453201,
+      "resolution": 0.0023942017,
+      "power": 0.15,
+      "min_delay": 5000,
+      "max_delay": 160000,
+      "fifo_reserved": 300,
+      "fifo_max": 300,
+      "mode": "continuous"
+    },
+    {
+      "name": "MXG4300S Magnetometer",
+      "vendor": "Haechitech",
+      "version": 1,
+      "handle": 2,
+      "type": 2,
+      "string_type": "android.sensor.magnetic_field",
+      "max_range": 2000.0,
+      "resolution": 0.059999999,
+      "power": 1,
+      "min_delay": 10000,
+      "max_delay": 200000,
+      "fifo_max": 300,
+      "mode": "continuous"
+    },
+    {
+      "name": "STK33617 Light",
+      "vendor": "Sitronix",
+      "version": 1,
+      "handle": 5,
+      "type": 5,
+      "string_type": "android.sensor.light",
+      "max_range": 60000.0,
+      "resolution": 1.0,
+      "power": 0.2,
+      "mode": "on-change"
+    },
+    {
+      "name": "MXG4300S Magnetometer Uncalibrated",
+      "vendor": "Haechitech",
+      "version": 1,
+      "handle": 14,
+      "type": 14,
+      "string_type": "android.sensor.magnetic_field_uncalibrated",
+      "max_range": 2000.0,
+      "resolution": 0.059999999,
+      "power": 1,
+      "min_delay": 10000,
+      "max_delay": 200000,
+      "mode": "continuous"
+    },
+    {
+      "name": "Significant Motion",
+      "vendor": "Samsung Inc.",
+      "version": 1,
+      "handle": 17,
+      "type": 17,
+      "string_type": "android.sensor.significant_motion",
+      "max_range": 1.0,
+      "resolution": 1.0,
+      "power": 0.15,
+      "min_delay": -1,
+      "wake_up": true,
+      "mode": "one-shot"
+    },
+    {
+      "name": "Step Detector",
+      "vendor": "Samsung Inc.",
+      "version": 1,
+      "handle": 18,
+      "type": 18,
+      "string_type": "android.sensor.step_detector",
+      "max_range": 1.0,
+      "resolution": 1.0,
+      "power": 0.15,
+      "mode": "special"
+    },
+    {
+      "name": "Step Counter",
+      "vendor": "Samsung Inc.",
+      "version": 1,
+      "handle": 19,
+      "type": 19,
+      "string_type": "android.sensor.step_counter",
+      "max_range": 100000.0,
+      "resolution": 1.0,
+      "power": 0.15,
+      "mode": "on-change"
+    },
+    {
+      "name": "Tilt Detector",
+      "vendor": "Samsung Inc.",
+      "version": 1,
+      "handle": 22,
+      "type": 22,
+      "string_type": "android.sensor.tilt_detector",
+      "max_range": 1.0,
+      "resolution": 1.0,
+      "power": 0.15,
+      "wake_up": true,
+      "mode": "special"
+    },
+    {
+      "name": "Device Orientataion",
+      "vendor": "Samsung Inc.",
+      "version": 1,
+      "handle": 27,
+      "type": 27,
+      "string_type": "android.sensor.device_orientation",
+      "max_range": 3.0,
+      "resolution": 1.0,
+      "power": 0.15,
+      "mode": "on-change"
+    },
+    {
+      "name": "LIS2DLC12 Accelerometer Uncalibrated",
+      "vendor": "STM",
+      "version": 1,
+      "handle": 43,
+      "type": 35,
+      "string_type": "android.sensor.accelerometer_uncalibrated",
+      "max_range": 78.453201,
+      "resolution": 0.0023942017,
+      "power": 0.15,
+      "min_delay": 5000,
+      "max_delay": 160000,
+      "mode": "continuous"
+    },
+    {
+      "name": "Samsung GeoMagnetic Rotation Vector Sensor",
+      "vendor": "Samsung Electronics.",
+      "version": 1,
+      "handle": 1593835521,
+      "type": 20,
+      "string_type": "android.sensor.geomagnetic_rotation_vector",
+      "max_range": 1.0,
+      "resolution": 5.9604645e-08,
+      "power": 1.15,
+      "min_delay": 10000,
+      "mode": "continuous"
+    },
+    {
+      "name": "Samsung Orientation Sensor",
+      "vendor": "Samsung Electronics.",
+      "version": 1,
+      "handle": 1593835522,
+      "type": 3,
+      "string_type": "android.sensor.orientation",
+      "max_range": 360.0,
+      "resolution": 0.00390625,
+      "power": 1.15,
+      "min_delay": 10000,
+      "mode": "continuous"
+    },
+    {
+      "name": "Ear Hover Proximity Sensor (ProToS)",
+      "vendor": "Samsung Electronics.",
+      "version": 1,
+      "handle": 1593835523,
+      "type": 8,
+      "string_type": "android.sensor.proximity",
+      "max_range": 5.0,
+      "resolution": 5.0,
+      "power": 0.75,
+      "wake_up": true,
+      "mode": "on-change"
+    }
+  ]
+}

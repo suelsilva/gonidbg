@@ -579,7 +579,7 @@
     "ro.build.characteristics": "nosdcard",
     "ro.build.date": "Mon Mar 25 03:50:41 CDT 2024",
     "ro.build.date.utc": "1711356641",
-    "ro.build.description": "eqe_g-user 14 U2UM34.27-38-5 f759b8-4089b release-keys",
+    "ro.build.description": "eqe_g-user 14 U2UM34.27-38-5 f759b8-4089b release-keys MU-134",
     "ro.build.display.id": "U2UM34.27-38-5",
     "ro.build.fingerprint": "motorola/eqe_g/eqe:14/U2UM34.27-38-5/f759b8-4089b:user/release-keys",
     "ro.build.flavor": "eqe_g-user",

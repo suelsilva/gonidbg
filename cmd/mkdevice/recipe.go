@@ -17,8 +17,9 @@ type Recipe struct {
 	About []string `json:"about"`
 	// Source is the unpacked system: a directory, or an address with {path} in it.
 	Source string `json:"source"`
-	// Variant is which phone, if the system is of several (ro.boot.product.hardware.sku).
-	Variant string `json:"variant,omitempty"`
+	// Boot are the ro.boot properties that the boot loader gives, such as which phone it
+	// is, if the system is of several. Those that Android itself gives need not be here.
+	Boot map[string]string `json:"boot,omitempty"`
 	// Hardware is ro.hardware, if the names of the fstab files do not say it.
 	Hardware string `json:"hardware,omitempty"`
 	// Also are other files of properties, read after those of Android.
@@ -101,8 +102,11 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 
 func (r *Recipe) properties(src *source, notes *[]string) (map[string]string, error) {
 	p := properties{}
-	if r.Variant != "" {
-		p[skuProperty] = r.Variant
+	for k, v := range r.Boot {
+		if !strings.HasPrefix(k, "ro.boot.") {
+			return nil, fmt.Errorf("boot: %s is not a property of the boot loader", k)
+		}
+		p[k] = v
 	}
 	if err := p.loadAll(src, r.Also, notes); err != nil {
 		return nil, err
@@ -163,14 +167,21 @@ func hardwareOf(src *source, names ...string) (string, error) {
 func (r *Recipe) processor(src *source, notes *[]string) (map[string]string, error) {
 	var tree []Core
 	timer := 0
-	for _, f := range src.matching(func(f string) bool {
-		return strings.HasSuffix(f, ".dts") && (strings.HasPrefix(f, "boot/") || strings.HasPrefix(f, "vendor_boot/"))
-	}) {
+	trees := func(kind string) []string {
+		return src.matching(func(f string) bool {
+			return strings.HasSuffix(f, kind) && (strings.HasPrefix(f, "boot/") || strings.HasPrefix(f, "vendor_boot/"))
+		})
+	}
+	for _, f := range append(trees(".dts"), trees(".dtb")...) { // the same ones, as text and not
 		b, err := src.read(f)
 		if err != nil {
 			return nil, err
 		}
-		root, err := parseTree(b)
+		parse := parseTree
+		if strings.HasSuffix(f, ".dtb") {
+			parse = parseBlob
+		}
+		root, err := parse(b)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f, err)
 		}
@@ -184,23 +195,49 @@ func (r *Recipe) processor(src *source, notes *[]string) (map[string]string, err
 	cores := slices.Clone(tree)
 	if len(r.Cores) > 0 {
 		cores = slices.Clone(r.Cores)
-		for i := range cores {
-			c := &cores[i]
-			switch {
-			case len(tree) == 0:
-			case i >= len(tree) || tree[i].Kind != c.Kind || tree[i].Count != c.Count || len(tree) != len(cores):
-				return nil, fmt.Errorf("the recipe's cores are not those of the device tree: %+v", tree)
-			case c.Min == 0 && c.Max == 0:
-				c.Min, c.Max = tree[i].Min, tree[i].Max
-			case c.Min != tree[i].Min || c.Max != tree[i].Max:
-				*notes = append(*notes, fmt.Sprintf("the %d %s go from %d to %d kHz in the recipe, and to %d in the device tree", c.Count, c.Kind, c.Min, c.Max, tree[i].Max))
-			}
+		if err := join(cores, tree, notes); err != nil {
+			return nil, err
 		}
 	}
 	if len(cores) == 0 {
 		return nil, fmt.Errorf("no device tree says which cores there are: say cores and timer_hz")
 	}
 	return cpuFiles(cores, timer)
+}
+
+// join gives the recipe's cores what only the device tree says of them. They have to agree
+// on which there are.
+func join(cores, tree []Core, notes *[]string) error {
+	if len(tree) == 0 {
+		return nil
+	}
+	if strings.HasPrefix(tree[0].Kind, "qcom,") { // Qualcomm's say how many, and no more
+		count := func(list []Core) (n int) {
+			for _, c := range list {
+				n += c.Count
+			}
+			return n
+		}
+		if count(cores) != count(tree) {
+			return fmt.Errorf("the recipe has %d cores, and the device tree %d", count(cores), count(tree))
+		}
+		return nil
+	}
+	if len(tree) != len(cores) {
+		return fmt.Errorf("the recipe's cores are not those of the device tree: %+v", tree)
+	}
+	for i := range cores {
+		c, t := &cores[i], tree[i]
+		switch {
+		case t.Kind != c.Kind || t.Count != c.Count:
+			return fmt.Errorf("the recipe's cores are not those of the device tree: %+v", tree)
+		case c.Min == 0 && c.Max == 0:
+			c.Min, c.Max = t.Min, t.Max
+		case t.Max != 0 && (c.Min != t.Min || c.Max != t.Max):
+			*notes = append(*notes, fmt.Sprintf("the %d %s go from %d to %d kHz in the recipe, and from %d to %d in the device tree", c.Count, c.Kind, c.Min, c.Max, t.Min, t.Max))
+		}
+	}
+	return nil
 }
 
 // What /proc/meminfo has of a phone of 8 GB that is in use, in kB. It is estimated.

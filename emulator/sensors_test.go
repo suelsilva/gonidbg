@@ -130,8 +130,9 @@ func TestSensorsOfKnownDevices(t *testing.T) {
 				}
 			}
 			for _, want := range []string{"accelerometer", "gyroscope", "magnetic_field", "light", "proximity"} {
-				if got["android.sensor."+want] == nil {
-					t.Errorf("no %s", want)
+				missing := name == "galaxy-a15" && want == "gyroscope" // the phone has none
+				if (got["android.sensor."+want] == nil) != missing {
+					t.Errorf("%s: %v", want, got["android.sensor."+want])
 				}
 			}
 		})

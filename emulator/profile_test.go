@@ -27,6 +27,8 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 		{defaultDevice14, 0x411fd461, 19200000, "2630400", "0xd4d", 4, true},
 		{"galaxy-a55", 0x412fd050, 25600000, "2750000", "0xd41", 4, false},
 		{"redmi-note-13-5g", 0x412fd050, 13000000, "2400000", "0xd0b", 2, true},
+		{"galaxy-a15", 0x412fd050, 13000000, "2200000", "0xd0b", 2, true},
+		{"moto-g84", 0x412fd050, 19200000, "2208000", "0xd41", 2, true},
 	} {
 		t.Run(phone.name, func(t *testing.T) {
 			d, err := KnownDevice(phone.name)
@@ -127,7 +129,7 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 // What comes with the emulator is of models: nothing in it is of one phone.
 func TestKnownDevicesAreNobodys(t *testing.T) {
 	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone|barcode`)
-	if len(KnownDevices()) < 4 {
+	if len(KnownDevices()) < 6 {
 		t.Error(KnownDevices())
 	}
 	for _, name := range KnownDevices() {

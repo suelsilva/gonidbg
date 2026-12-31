@@ -12,7 +12,9 @@
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
   ],
   "source": "https://raw.githubusercontent.com/ukriu/redmi_gold_dump/missi_phone_global-user-14-UP1A.231005.007-V816.0.13.0.UNQMIXM-release-keys/{path}",
-  "variant": "iron_gl",
+  "boot": {
+    "ro.boot.product.hardware.sku": "iron_gl"
+  },
   "also": [
     "mi_ext/etc/build.prop",
     "system_ext/cust/br/cust.prop"
