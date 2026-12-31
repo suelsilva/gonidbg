@@ -242,6 +242,12 @@ What is not as in a phone:
 | `pixel-6a-android15` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 6.1 | 64 and 32 bits |
 | `pixel-7-pro-android15` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
 | `pixel-9-pro-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
+| `motorola-edge-50-ultra-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
+| `motorola-edge-30-ultra` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
+| `moto-g34-android15` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits |
+| `motorola-razr-50-android15` | Dimensity 7300X: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
+| `xiaomi-13-ultra-android16` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
+| `poco-f5-pro-android15` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.
