@@ -11,6 +11,8 @@
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in a Redmi 12 of its other edition (heat), with as much memory: 3.87 GB. The rest of /proc/meminfo is estimated, for the 4 GB model.",
     "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
+    "Battery: how much it holds is what phones of its other editions say (deviceinfo.app). What is in it at a moment is not of any phone: the emulator works out the day of one.",
+    "How the cores are put together, and how much each can do: the device tree of a Redmi 12 with Android 14, which has the same chip. What chooses their speeds is what a phone with a Helio G99 has.",
     "Revision of the cores and what they can do: what phones with a Helio G85 and a Helio G91, of the same family, say in /proc/cpuinfo (github.com/hrw/arm-socs-table, 44 and 195), as the kernel of this one would say it.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
@@ -58,6 +60,30 @@
   "timer_hz": 13000000,
   "revisions": {
     "cortex-a55": "r1p0"
+  },
+  "battery_mah": 5000,
+  "governor": "sugov_ext",
+  "together": {
+    "clusters": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1
+    ],
+    "capacity": [
+      445,
+      445,
+      445,
+      445,
+      445,
+      445,
+      1024,
+      1024
+    ]
   },
   "sensors": [
     {

@@ -40,6 +40,11 @@ type Host struct {
 	// Sensors and Configuration describe the device further.
 	Sensors       func() []Sensor
 	Configuration func() Configuration
+	// Battery, RAM (in bytes), ThermalStatus and Headroom are how it is at the moment.
+	Battery       func() Battery
+	RAM           func() (total, available, threshold int64)
+	ThermalStatus func() int32
+	Headroom      func(ahead time.Duration) float32
 	// DRM are its schemes of DRM; nil: ClearKey.
 	DRM map[[16]byte]DRM
 }

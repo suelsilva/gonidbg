@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sisi0318/gonidbg/emulator"
 	"github.com/sisi0318/gonidbg/internal/arm64"
 )
 
@@ -280,6 +281,86 @@ func processor(root *node) (cores []Core, timer int) {
 }
 
 const cpuDir = "/sys/devices/system/cpu"
+
+// layout is how the tree puts the cores together (its cpu-map), and how much each can do at
+// its highest speed, as Linux works it out from their capacity-dmips-mhz. Without a tree it
+// is not known, and those of one kind and speed are taken for a cluster.
+func layout(root *node, cores []Core) (out *emulator.Cores, right bool) {
+	out = &emulator.Cores{}
+	var kinds []string
+	var speeds []int
+	for i, c := range cores {
+		for range c.Count {
+			out.Clusters, speeds, kinds = append(out.Clusters, i), append(speeds, c.Max/1000), append(kinds, c.Kind)
+		}
+	}
+	if root == nil {
+		return out, false
+	}
+	var phandles, dmips []int
+	var clusters [][]int // of phandles
+	root.walk(func(n *node) {
+		if n.name != "cpus" || len(phandles) > 0 {
+			return
+		}
+		for _, cpu := range n.children {
+			if t := cpu.strings("device_type"); len(t) != 0 && t[0] == "cpu" {
+				phandles, dmips = append(phandles, cpu.number("phandle")), append(dmips, cpu.number("capacity-dmips-mhz"))
+			}
+		}
+		for _, m := range n.children {
+			if m.name != "cpu-map" {
+				continue
+			}
+			m.walk(func(c *node) {
+				if !strings.HasPrefix(c.name, "cluster") {
+					return
+				}
+				var of []int
+				for _, core := range c.children {
+					if strings.HasPrefix(core.name, "core") {
+						of = append(of, core.number("cpu"))
+					}
+				}
+				if len(of) > 0 {
+					clusters = append(clusters, of)
+				}
+			})
+		}
+	})
+	if len(phandles) != len(speeds) {
+		return out, false
+	}
+	// The systems with a Snapdragon 8 Elite have the trees of others of its family too.
+	for i := 1; i < len(kinds); i++ {
+		if strings.HasPrefix(kinds[i], "oryon") && (kinds[i] == kinds[i-1]) != (dmips[i] == dmips[i-1]) {
+			return out, true
+		}
+	}
+	where := make([]int, len(phandles))
+	for i, p := range phandles {
+		if where[i] = slices.IndexFunc(clusters, func(of []int) bool { return slices.Contains(of, p) }); p == 0 || where[i] < 0 {
+			where = nil
+			break
+		}
+	}
+	if where != nil {
+		out.Clusters = where
+	}
+	most := 0
+	for i := range dmips {
+		if dmips[i] == 0 {
+			return out, true
+		}
+		most = max(most, dmips[i]*speeds[i])
+	}
+	if most > 0 {
+		for i := range dmips {
+			out.Capacity = append(out.Capacity, dmips[i]*speeds[i]*1024/most)
+		}
+	}
+	return out, true
+}
 
 // ssbsHidden are the first versions of Linux that no longer say that there is SSBS if a core
 // has the mistake of Arm's erratum 3194386, and those that count the Cortex-A715 among them.

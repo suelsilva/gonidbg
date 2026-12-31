@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -580,7 +581,7 @@ func TestRecipes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if filepath.Base(file) != r.Name+".json" || !reflect.DeepEqual(d.About, r.About) || !reflect.DeepEqual(d.Sensors, r.Sensors) || d.Screen != r.Screen || d.StorageGB != r.StorageGB || !maps.Equal(d.Countries, r.Countries) || len(d.FileSystems) != 3 {
+		if filepath.Base(file) != r.Name+".json" || !reflect.DeepEqual(d.About, r.About) || !reflect.DeepEqual(d.Sensors, r.Sensors) || d.Screen != r.Screen || d.StorageGB != r.StorageGB || d.BatteryMAh != r.BatteryMAh || r.BatteryMAh < 2000 || d.CPU == nil || d.CPU.Governor == "" || len(d.CPU.Capacity) == 0 || slices.Max(d.CPU.Capacity) != 1024 || !maps.Equal(d.Countries, r.Countries) || len(d.FileSystems) != 3 {
 			t.Errorf("%s: the phone is not that of the recipe: run mkdevice", r.Name)
 		}
 		if m, err := r.meminfo(d.KernelRelease); err != nil || m != d.Files["/proc/meminfo"] {

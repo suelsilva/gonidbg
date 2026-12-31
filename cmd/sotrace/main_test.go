@@ -792,7 +792,7 @@ func testShowsTheSensors(t *testing.T) {
 	accel, first := no14("BMI160 accelerometer", "icm4x6xx Accelerometer Non-wakeup"), no14("RPR0521 Proximity Sensor", "icm4x6xx Accelerometer Non-wakeup")
 	density, count := no14("420", "450"), no14("24", "38")
 	wantInOrder(t, out, "VEIO DO EMULADOR", "[sensores] ASensorManager_getSensorList  -> "+count, `ASensorManager_getDefaultSensor  (1)  -> "`+accel+`"`,
-		"ASensorEventQueue_getEvents  -> 8, tipo 5: 180, tipo 1: 0.0", ", ...  [", "AConfiguration_getDensity  -> "+density)
+		"ASensorEventQueue_getEvents  -> 8, tipo 5: ", ", tipo 1: 0.0", ", ...  [", "AConfiguration_getDensity  -> "+density)
 	wantInOrder(t, out, "== SENSORES E TELA (NDK)", `ASensorManager_getInstanceForPackage  ("com.example")  -> achou`, `ASensor_getName  ("`+first+`")  -> "`+first+`"`,
 		`ASensor_getResolution  ("`+accel+`")  -> 0.0023`, "ASensorManager_getDefaultSensor  (21)  -> nenhum", `ASensorEventQueue_registerSensor  ("`+accel+`", 20000)  -> 0`,
 		`AConfiguration_getLanguage  -> "`+no14("en", "pt")+`"`, "ALooper_pollOnce  (1000)  -> -3")

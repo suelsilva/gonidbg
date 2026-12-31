@@ -59,6 +59,13 @@ type Recipe struct {
 	Announces []string `json:"announces,omitempty"`
 	Hides     []string `json:"hides,omitempty"`
 
+	// BatteryMAh is what its battery holds, and Governor what chooses the speeds of its
+	// cores, if its system does not say it.
+	BatteryMAh int    `json:"battery_mah"`
+	Governor   string `json:"governor,omitempty"`
+	// Together is how its cores are put together, if no device tree of its system says it.
+	Together *emulator.Cores `json:"together,omitempty"`
+
 	Sensors []emulator.Sensor `json:"sensors"`
 }
 
@@ -110,14 +117,19 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 	if err != nil {
 		return nil, notes, fmt.Errorf("%s: %w", kernel, err)
 	}
-	if d.Files, err = r.processor(src, d.Properties["ro.board.platform"], release, &notes); err != nil {
+	if d.Files, d.CPU, err = r.processor(src, d.Properties["ro.board.platform"], release, &notes); err != nil {
 		return nil, notes, err
 	}
 	d.Files["/proc/version"], d.KernelRelease, d.KernelVersion = banner+"\n", release, version
 	if d.Files["/proc/meminfo"], err = r.meminfo(release); err != nil {
 		return nil, notes, err
 	}
-	d.StorageGB, d.Countries = r.StorageGB, r.Countries
+	d.StorageGB, d.Countries, d.BatteryMAh = r.StorageGB, r.Countries, r.BatteryMAh
+	if d.CPU != nil {
+		if d.CPU.Governor, err = r.governor(src, &notes, d.Properties["ro.board.platform"], d.Properties["ro.hardware"], d.Properties["ro.soc.model"]); err != nil {
+			return nil, notes, err
+		}
+	}
 	if d.FileSystems, err = r.fileSystems(src, d.Properties["ro.hardware"], d.Properties["ro.board.platform"], &notes); err != nil {
 		return nil, notes, err
 	}
@@ -222,8 +234,9 @@ func (r *Recipe) fileSystems(src *source, hardware, platform string, notes *[]st
 }
 
 // processor joins the device tree and the recipe, which wins.
-func (r *Recipe) processor(src *source, platform, release string, notes *[]string) (map[string]string, error) {
+func (r *Recipe) processor(src *source, platform, release string, notes *[]string) (map[string]string, *emulator.Cores, error) {
 	var tree []Core
+	var at *node // the tree they are of
 	timer := 0
 	trees := func(kind string) []string {
 		return src.matching(func(f string) bool {
@@ -241,7 +254,7 @@ func (r *Recipe) processor(src *source, platform, release string, notes *[]strin
 	for _, f := range files {
 		b, err := src.read(f)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		parse := parseTree
 		if !strings.HasSuffix(f, ".dts") {
@@ -249,9 +262,10 @@ func (r *Recipe) processor(src *source, platform, release string, notes *[]strin
 		}
 		root, err := parse(b)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f, err)
+			return nil, nil, fmt.Errorf("%s: %w", f, err)
 		}
 		if tree, timer = processor(root); len(tree) > 0 {
+			at = root
 			break
 		}
 	}
@@ -262,13 +276,42 @@ func (r *Recipe) processor(src *source, platform, release string, notes *[]strin
 	if len(r.Cores) > 0 {
 		cores = slices.Clone(r.Cores)
 		if err := join(cores, tree, notes); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if len(cores) == 0 {
-		return nil, fmt.Errorf("no device tree says which cores there are: say cores and timer_hz")
+		return nil, nil, fmt.Errorf("no device tree says which cores there are: say cores and timer_hz")
 	}
-	return r.cpuFiles(cores, timer, release)
+	out, err := r.cpuFiles(cores, timer, release)
+	if err != nil {
+		return nil, nil, err
+	}
+	together, right := layout(at, cores)
+	for i := 0; i < len(files) && (!right || len(together.Capacity) == 0); i++ { // that of another chip: one of the others may be this one's
+		b, err := src.read(files[i])
+		if err != nil {
+			return nil, nil, err
+		}
+		parse := parseTree
+		if !strings.HasSuffix(files[i], ".dts") {
+			parse = parseBlob
+		}
+		if root, err := parse(b); err == nil {
+			if other, fits := layout(root, cores); fits && (!right || len(other.Capacity) > 0) {
+				together, right = other, true
+			}
+		}
+	}
+	if r.Together != nil {
+		if len(r.Together.Clusters) != len(together.Clusters) {
+			return nil, nil, fmt.Errorf("together is of %d cores", len(r.Together.Clusters))
+		}
+		together, right = &emulator.Cores{Clusters: r.Together.Clusters, Capacity: r.Together.Capacity}, true
+	}
+	if !right {
+		*notes = append(*notes, "no device tree says how its cores are put together: those of one speed are taken for a cluster")
+	}
+	return out, together, nil
 }
 
 // join gives the recipe's cores what only the device tree says of them. They have to agree
@@ -373,4 +416,40 @@ func (r *Recipe) meminfo(release string) (string, error) {
 		return "", fmt.Errorf("%d kB are more than %d GB", r.MemTotalKB, r.MemoryGB)
 	}
 	return b.String(), nil
+}
+
+// governor is what the start-up scripts of the system choose for the speeds of the cores.
+func (r *Recipe) governor(src *source, notes *[]string, names ...string) (string, error) {
+	if r.Governor != "" {
+		return r.Governor, nil
+	}
+	names = append(names, r.Boot["ro.boot.product.vendor.sku"])
+	for i := range names {
+		names[i] = regexp.QuoteMeta(strings.ToLower(names[i]))
+	}
+	names = slices.DeleteFunc(names, func(s string) bool { return s == "" })
+	ours := regexp.MustCompile(`^vendor/.*(post_boot-(` + strings.Join(names, "|") + `)([-_]\w+)*\.sh|/init\.(` + strings.Join(names, "|") + `)[\w.]*\.rc)$`)
+	files := src.matching(func(f string) bool { return ours.MatchString(f) && !strings.Contains(f, "usb") })
+	files = append(files, src.matching(func(f string) bool { return f == "vendor/bin/init.qcom.post_boot.sh" })...)
+	chosen := regexp.MustCompile(`(?m)(?:echo\s+"?([\w-]+)"?\s*>\s*|write\s+)/sys/\S*scaling_governor(?:\s+([\w-]+))?`)
+	for _, f := range files {
+		b, err := src.read(f)
+		if err != nil {
+			return "", err
+		}
+		found := ""
+		for _, m := range chosen.FindAllSubmatch(b, -1) {
+			if g := cmp.Or(string(m[1]), string(m[2])); found != "walt" && g != "" { // which has another one for when it is not there
+				found = g
+			}
+		}
+		if found != "" {
+			if strings.HasSuffix(f, "init.qcom.post_boot.sh") {
+				found = "schedutil" // it has those of all the chips there were
+			}
+			return found, nil
+		}
+	}
+	*notes = append(*notes, "what chooses the speeds of the cores is not known: say governor")
+	return "", nil
 }

@@ -952,3 +952,51 @@ AXIS(ToolMinor, 7, 0)
 AXIS(Orientation, 8, 0)
 E float AMotionEvent_getAxisValue(const AInputEvent* e, int32_t axis, size_t p) { return axis_at(e, p, e->history, axis); }
 E float AMotionEvent_getHistoricalAxisValue(const AInputEvent* e, int32_t axis, size_t p, size_t h) { return axis_at(e, p, h, axis); }
+
+// ---- how warm it is ---------------------------------------------------------
+
+// AThermal, of Android 11 and 12. Nobody is called when it changes: a library that waits
+// for that in here would wait for minutes of the guest's clock.
+void __gonidbg_thermal(int ahead, float* headroom, int* status);
+
+typedef struct AThermalManager { int unused; } AThermalManager;
+typedef void (*AThermal_StatusCallback)(void* data, int status);
+
+static struct { AThermal_StatusCallback call; void* data; } warm[16];
+static pthread_mutex_t warm_lock = PTHREAD_MUTEX_INITIALIZER;
+
+E AThermalManager* AThermal_acquireManager(void) { return calloc(1, sizeof(AThermalManager)); }
+E void AThermal_releaseManager(AThermalManager* m) { free(m); }
+
+E int AThermal_getCurrentThermalStatus(AThermalManager* m) {
+    if (!m) return -1; // ATHERMAL_STATUS_ERROR
+    float headroom; int status = -1;
+    __gonidbg_thermal(0, &headroom, &status);
+    return status;
+}
+
+E float AThermal_getThermalHeadroom(AThermalManager* m, int ahead) {
+    if (!m || ahead < 0 || ahead > 60) return __builtin_nanf("");
+    float headroom = __builtin_nanf(""); int status;
+    __gonidbg_thermal(ahead, &headroom, &status);
+    return headroom;
+}
+
+static int warm_change(AThermal_StatusCallback call, void* data, bool add) {
+    int found = -1, room = -1;
+    pthread_mutex_lock(&warm_lock);
+    for (int i = 0; i < 16; i++) {
+        if (warm[i].call == call && warm[i].data == data && call) found = i;
+        if (!warm[i].call) room = i;
+    }
+    int r = 0;
+    if (!call || add == (found >= 0)) r = EINVAL;
+    else if (add && room < 0) r = ENOMEM;
+    else if (add) { warm[room].call = call; warm[room].data = data; }
+    else warm[found].call = NULL;
+    pthread_mutex_unlock(&warm_lock);
+    return r;
+}
+
+E int AThermal_registerThermalStatusListener(AThermalManager* m, AThermal_StatusCallback call, void* data) { return m ? warm_change(call, data, true) : EINVAL; }
+E int AThermal_unregisterThermalStatusListener(AThermalManager* m, AThermal_StatusCallback call, void* data) { return m ? warm_change(call, data, false) : EINVAL; }

@@ -46,7 +46,10 @@ type Device struct {
 	Hidden []string `json:"hidden,omitempty"`
 	// StorageGB is what it is sold with, and FileSystems are the types of those of its
 	// partitions, by where they are mounted: "/", "/vendor" and "/data".
-	StorageGB   int               `json:"storage_gb,omitempty"`
+	StorageGB int `json:"storage_gb,omitempty"`
+	// BatteryMAh is how much its battery holds, and CPU how its cores are put together.
+	BatteryMAh  int               `json:"battery_mah,omitempty"`
+	CPU         *Cores            `json:"cpu,omitempty"`
 	FileSystems map[string]string `json:"file_systems,omitempty"`
 	// Files are those of /proc and /sys that describe the machine, such as /proc/cpuinfo.
 	Files map[string]string `json:"files"`
@@ -196,8 +199,12 @@ func (d *Device) check() error {
 			return fmt.Errorf("%s does not describe the machine: give it with FileResolver or AddFile", p)
 		}
 	}
-	if n := d.cores(); n < 1 || n > kernel.MaxCores {
+	n := d.cores()
+	if n < 1 || n > kernel.MaxCores {
 		return fmt.Errorf("the device has to have from 1 to %d cores", kernel.MaxCores)
+	}
+	if c := d.CPU; c != nil && (len(c.Clusters) != n || len(c.Capacity) != 0 && len(c.Capacity) != n) {
+		return fmt.Errorf("cpu: it is of %d cores, and the device has %d", len(c.Clusters), n)
 	}
 	return nil
 }
@@ -372,6 +379,16 @@ func (e *Emulator) setupProfile() error {
 			e.fs.SetGen(p, func() []byte { return []byte(text) })
 		}
 	}
+	if text := d.Files["/proc/meminfo"]; text != "" {
+		e.fs.SetGen("/proc/meminfo", func() []byte { return []byte(e.meminfo(text)) })
+		e.kctx.Usage = func() kernel.Usage {
+			now := Device{Files: map[string]string{"/proc/meminfo": e.meminfo(text)}}
+			m := e.moment()
+			return kernel.Usage{MemFree: now.memory("MemFree") << 10, Shared: now.memory("Shmem") << 10, Buffers: now.memory("Buffers") << 10,
+				SwapTotal: now.memory("SwapTotal") << 10, SwapFree: now.memory("SwapFree") << 10, Written: m.written(), Loads: m.loads()}
+		}
+	}
+	e.coreFiles(d)
 	if d.Files["/proc/cpuinfo"] != "" {
 		e.fs.SetGen("/proc/cpuinfo", func() []byte { return []byte(d.cpuinfo(e.fs.CPUFeatures)) })
 	}

@@ -11,6 +11,8 @@
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in a Redmi 12 5G, which has the same chip and as much memory: 7.80 GB. The rest of /proc/meminfo is estimated, for the 8 GB model.",
     "Storage: that of a version sold in Brazil, by its press. What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
+    "Battery: how much it holds is what phones of this model say (deviceinfo.app). What is in it at a moment is not of any phone: the emulator works out the day of one.",
+    "How the cores are put together, and how much each can do: the device tree in the same system, if there is one. What chooses their speeds is what the start-up scripts of the same system say.",
     "Estimated: the revision of the cores and what they can do, as in the Snapdragon 695, of the same family.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
@@ -1037,6 +1039,30 @@
     "wifi.aware.interface"
   ],
   "storage_gb": 256,
+  "battery_mah": 5000,
+  "cpu": {
+    "clusters": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1
+    ],
+    "capacity": [
+      482,
+      482,
+      482,
+      482,
+      482,
+      482,
+      1024,
+      1024
+    ],
+    "governor": "schedutil"
+  },
   "file_systems": {
     "/": "ext4",
     "/data": "f2fs",

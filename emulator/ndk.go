@@ -127,6 +127,7 @@ var ndkFuncs = map[string]cFunc{
 	"__gonidbg_surface": openSurface, "__gonidbg_posted": posted, "__gonidbg_forget_surface": forgetSurface, "__gonidbg_java_surface": javaSurface,
 	"__gonidbg_event": readEvent, "__gonidbg_drm": hasDRM, "__gonidbg_drm_property": propertyOfDRM, "__gonidbg_drm_session": sessionOfDRM,
 	"__gonidbg_sensors": listSensors, "__gonidbg_measure": measure, "__gonidbg_clock": sensorClock, "__gonidbg_configuration": fillConfiguration,
+	"__gonidbg_thermal": thermal,
 
 	"AAssetManager_fromJava": func(e *Emulator, arg func(int) uint64) uint64 {
 		if e.vm.Deref(dvm.Ref(int32(arg(1)))) == nil {

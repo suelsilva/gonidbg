@@ -11,6 +11,8 @@
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in phones of this model, to within 1 MB. The rest of /proc/meminfo is estimated, for the 8 GB model.",
     "Storage: that of a version sold in Brazil, by its press. What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
+    "Battery: how much it holds is what phones of this model say (deviceinfo.app). What is in it at a moment is not of any phone: the emulator works out the day of one.",
+    "How the cores are put together, and how much each can do: the device tree in the same system, if there is one. What chooses their speeds is what the start-up scripts of the same system say.",
     "Estimated: the revision of the cores and what they can do, as in the Snapdragon 8+ Gen 1, of the same year.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
@@ -72,6 +74,7 @@
   "hides": [
     "bf16"
   ],
+  "battery_mah": 4500,
   "sensors": [
     {
       "name": "bmi3x0 Accelerometer Non-wakeup",

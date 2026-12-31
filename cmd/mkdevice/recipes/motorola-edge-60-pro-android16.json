@@ -12,6 +12,8 @@
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in other phones with this chip and as much memory, which goes from 11.88 to 11.89 GB. The rest of /proc/meminfo is estimated, for the 12 GB model.",
     "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
+    "Battery: how much it holds is what phones of this model say (deviceinfo.app). What is in it at a moment is not of any phone: the emulator works out the day of one.",
+    "How the cores are put together, and how much each can do: the device tree in the same system, if there is one. What chooses their speeds is what a phone with a Helio G99 has.",
     "Estimated: the revision of the cores and what they can do, as in the Dimensity 7200, which has these cores.",
     "It lacks what the phone has and the emulator does not: SVE2. It is not announced either.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
@@ -77,6 +79,8 @@
       "min_khz": 400000
     }
   ],
+  "battery_mah": 6000,
+  "governor": "sugov_ext",
   "sensors": [
     {
       "name": "icm45621_acc",

@@ -244,6 +244,8 @@ type Context struct {
 	FileSystems map[string]string
 	// MemTotal and MemFree are the memory of the machine, in bytes; 0, 4 and 2 GiB.
 	MemTotal, MemFree uint64
+	// Usage, if not nil, is what is in use at the moment.
+	Usage func() Usage
 	// Uptime is how long the device had been up when the emulator booted.
 	Uptime time.Duration
 	Arm32  bool // the guest is 32-bit code
@@ -3076,15 +3078,31 @@ func sysUname(c *Context, a [6]uint64) int64 {
 	return 0
 }
 
+// Usage is how much of the machine is in use, in bytes, and how many threads wanted to run
+// in the last 1, 5 and 15 minutes.
+type Usage struct {
+	MemFree, Shared, Buffers, SwapTotal, SwapFree uint64
+	// Written is what of the disk applications have taken.
+	Written uint64
+	Loads   [3]float64
+}
+
 func sysSysinfo(c *Context, a [6]uint64) int64 {
-	total, free := cmp.Or(c.MemTotal, 4<<30), cmp.Or(c.MemFree, 2<<30)
+	total, now := cmp.Or(c.MemTotal, 4<<30), Usage{MemFree: cmp.Or(c.MemFree, 2<<30)}
+	if c.Usage != nil {
+		now = c.Usage()
+	}
 	unit := uint64(1)
 	if c.Arm32 { // too much for a long: it is counted in pages
 		unit = 4096
 	}
 	info := make([]uint64, 14, 16) // up to mem_unit
 	info[0] = uint64(c.SinceBoot() / time.Second)
-	info[4], info[5] = total/unit, free/unit
+	for i, l := range now.Loads {
+		info[1+i] = uint64(l * (1 << 16))
+	}
+	info[4], info[5], info[6], info[7] = total/unit, now.MemFree/unit, now.Shared/unit, now.Buffers/unit
+	info[8], info[9] = now.SwapTotal/unit, now.SwapFree/unit
 	info[10] = 64 // procs
 	info[13] = unit
 	if c.Arm32 {

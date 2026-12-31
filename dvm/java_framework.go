@@ -356,6 +356,12 @@ func init() {
 				return c.vm.object(class, android("SensorManager"))
 			case "accessibility":
 				return c.vm.object(class, android("AccessibilityManager"))
+			case "batterymanager":
+				return c.vm.object(class, android("BatteryManager"))
+			case "power":
+				return c.vm.object(class, android("PowerManager"))
+			case "activity":
+				return c.vm.object(class, android("ActivityManager"))
 			}
 			return c.vm.object(class, nil)
 		},

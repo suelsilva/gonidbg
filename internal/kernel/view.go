@@ -143,7 +143,11 @@ func (c *Context) disk(p string) (blocks, free uint64) {
 		return 1 << 30 / diskBlockSize, 0
 	}
 	blocks = (c.Storage - 14e9) / diskBlockSize
-	return blocks, blocks / 5 * 3
+	free = blocks / 5 * 3
+	if c.Usage != nil {
+		free -= min(free, c.Usage().Written/diskBlockSize)
+	}
+	return blocks, free
 }
 
 // ownerOf is the user and group of a file: root, or the application.

@@ -395,6 +395,16 @@ go run ./cmd/sotrace -aparelhos BR
   differ. `ro.debuggable` and `ro.secure`, for one, are out of reach only where the vendor's
   part of the phone is of Android 14 or newer, which is in some 60 of them: that of an older
   one still lets them through. What `Config.Properties` has is always seen.
+- What changes from one moment to the next is worked out from the time of the guest
+  (`emulator/moment.go`), so that all the ways of asking agree and nothing jumps: the battery
+  (`BatteryManager`, the intent `BATTERY_CHANGED`), how warm the phone is (`PowerManager`,
+  `AThermal_*`), the speeds of the cores (`scaling_cur_freq`), and the memory and the disk in
+  use. The day is one that the emulator makes up, not one measured in a phone: full in the
+  morning, in use until the night, and then on the charger. `Config.Battery` gives another,
+  `Config.RandSeed` another day, and with `Config.Epoch` it is always the same moment.
+- The files of `/sys/devices/system/cpu` have how the cores are put together and how much each
+  can do, from the device tree of the phone's system. The steps between the lowest and the
+  highest speed are estimated, so `scaling_available_frequencies` and `stats` are not there.
 - The disk is as large as the phone's, less what Android keeps, and its file systems are those
   of its table of partitions: `f2fs` for data in all of these, and for the system `erofs`, or
   `ext4` in some 30 of them.

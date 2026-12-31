@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -184,7 +185,10 @@ func (e *Emulator) setupView() {
 			e.fs.Sealed[dir+lib] = 0o100644
 		}
 	}
-	e.fs.Modes = modes
+	if e.fs.Modes == nil {
+		e.fs.Modes = map[string]uint32{}
+	}
+	maps.Copy(e.fs.Modes, modes)
 	for p, text := range map[string]string{
 		"/system/etc/hosts": "127.0.0.1       localhost\n::1             ip6-localhost\n", "/sys/devices/system/cpu/kernel_max": "31\n",
 		"/sys/kernel/mm/transparent_hugepage/enabled": "always [madvise] never\n",

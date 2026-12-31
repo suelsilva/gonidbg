@@ -157,6 +157,13 @@ func (e *Emulator) reading(s *Sensor, at time.Duration) []float32 {
 	switch s.Type {
 	case 8: // nothing near
 		return []float32{s.MaxRange}
+	case 5: // that of a room, with clouds going by
+		step := max(s.Resolution, 1)
+		values[0] = step * float32(math.Round(float64(values[0]/step)*(1+0.16*e.moment().drift("light", 90*time.Second))))
+	case 0x10000:
+		m := e.moment()
+		m.at = m.at.In(e.timeZone())
+		values[0] = float32(math.Round(m.warmth()*10) / 10)
 	case 1, 2, 4, 6, 14, 16, 35:
 		h := uint64(at) ^ uint64(s.Handle)<<56
 		for i := range values[:min(len(values), 3)] {

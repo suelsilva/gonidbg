@@ -83,6 +83,10 @@ type Config struct {
 	// Device is the phone to be: one of KnownDevices, or read with ReadDevice. Without
 	// it, Android 6 is a Nexus 5X, as in unidbg, and Android 14 a Motorola Edge 50 Pro.
 	Device *Device
+	// Battery, if not nil, is the battery at a time of the guest's clock. Without it, it
+	// has the day of any phone: full in the morning, in use until the night, and then on
+	// the charger. RandSeed makes it another day.
+	Battery func(at time.Time) Battery
 	// SensorReading, if not nil, is what a sensor measures at a time, counted from when
 	// the device started: the values of ASensorEvent.data. nil is Sensor.Reading or, if
 	// there is none, that of a phone lying still on a table.
@@ -666,6 +670,10 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Pid:      func() int { return e.kctx.Process.Pid },
 
 		Sensors:       e.appSensors,
+		Battery:       e.battery,
+		Headroom:      e.headroom,
+		ThermalStatus: e.thermalStatus,
+		RAM:           e.ram,
 		Configuration: e.configuration,
 		DRM:           cfg.DRM,
 	})

@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -80,7 +81,7 @@ func TestSensorsOfTheDevice(t *testing.T) {
 		"android.sensor.accelerometer":           "BMI160 accelerometer|Bosch|1|android.sensor.accelerometer|1|0.0023942|2500|3000|5736|0|0",
 		"android.sensor.proximity":               "RPR0521 Proximity Sensor|Rohm|8|android.sensor.proximity|6|1|200000|300|7170|1|1|5.0000",
 		"android.sensor.significant_motion":      "Significant motion|Google|17|android.sensor.significant_motion|12|1|-1|0|0|2|1",
-		"com.google.sensor.internal_temperature": "BMP280 temperature|Bosch|65536|com.google.sensor.internal_temperature|5|0.01|40000|20|7170|0|0|29.5000",
+		"com.google.sensor.internal_temperature": "BMP280 temperature|Bosch|65536|com.google.sensor.internal_temperature|5|0.01|40000|20|7170|0|0|",
 	}, map[string]string{
 		"android.sensor.accelerometer":      "icm4x6xx Accelerometer Non-wakeup|TDK-Invensense|1|android.sensor.accelerometer|1|0.0023942|5000|3000|10000|0|0",
 		"android.sensor.proximity":          "stk_stk3acx Proximity Sensor Non-wakeup|sensortek|8|android.sensor.proximity|15|5|0|0|10000|1|0|5.0000",
@@ -96,6 +97,11 @@ func TestSensorsOfTheDevice(t *testing.T) {
 		for name, line := range want {
 			if s := strings.Join(got[name], "|"); !strings.HasPrefix(s, line) {
 				t.Errorf("%s: %s\nwant %s", lib, s, line)
+			}
+		}
+		if g := got["com.google.sensor.internal_temperature"]; g != nil {
+			if c, err := strconv.ParseFloat(g[11], 64); err != nil || c < 22 || c > 41 {
+				t.Errorf("%s: %v degrees", lib, g[11:])
 			}
 		}
 		if g := got["android.sensor.accelerometer"]; len(g) < 14 || !strings.HasPrefix(g[13], "9.7") {
