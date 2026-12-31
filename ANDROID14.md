@@ -174,13 +174,14 @@ What is not as in a phone:
 
 ## The phones
 
-`KnownDevice` has these, with the Android 14 that their makers published, but for the two that say another. Each file in
+`KnownDevice` has these, with the Android 14 that their makers published, unless the name says another. Each file in
 `assets/devices` says where every part of it comes from, and what in it is estimated.
 
 | Name | Processor | Kernel | Libraries |
 | --- | --- | --- | --- |
 | `motorola-edge-50-pro` (the default) | Snapdragon 7 Gen 3: 4 Cortex-A715 and 4 Cortex-A510 | 5.15 | 64 and 32 bits |
-| `motorola-edge-50-pro-android15`, `-android16` (the defaults of 15 and 16) | the same phone, updated | 5.15 | 64 and 32 bits |
+| `motorola-edge-50-pro-android15` (the default of 15) | the same phone, with Android 15 | 5.15 | 64 and 32 bits |
+| `motorola-edge-50-pro-android16` (the default of 16) | the same phone, with Android 16 | 5.15 | 64 and 32 bits |
 | `galaxy-a55` | Exynos 1480: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
 | `redmi-note-13-5g` | Dimensity 6080: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `galaxy-a15` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
@@ -193,6 +194,12 @@ What is not as in a phone:
 | `redmi-note-12` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo 265 Silver (as a Cortex-A53) | 5.15 | 64 and 32 bits |
 | `moto-g04` | Unisoc T606: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits |
 | `poco-x6` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `moto-g84-android15` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits |
+| `moto-g54-android15` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `galaxy-s23-ultra-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
+| `galaxy-a34` | Dimensity 1080: 2 Cortex-A78 and 6 Cortex-A55 | 4.19 | 64 and 32 bits |
+| `galaxy-a15-android15` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `galaxy-s24-android15` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.
@@ -208,6 +215,9 @@ What is not as in a phone:
   differ. `ro.debuggable` and `ro.secure`, for one, are only out of reach in the Galaxy A55 and
   S24: the policy of Android 14 forbids them, but that of a phone whose vendor's part is of
   Android 13 still lets them through. What `Config.Properties` has is always seen.
+- The disk is as large as the phone's, less what Android keeps, and its file systems are those
+  of its table of partitions: `erofs` for the system and `f2fs` for data in all of these.
+  `/proc/meminfo` has all the lines of a phone's, most of them estimated.
 - The Galaxy S24 lacks its SVE2 and MTE here, which it does not announce either.
 - The Galaxy A55 and S24 have nothing of 32 bits, and a library of 32 bits is refused with an error.
 - The Moto G54 has an Android 14 of another edition than that in Brazil: its file says which.

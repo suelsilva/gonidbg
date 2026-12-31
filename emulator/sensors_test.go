@@ -132,7 +132,7 @@ func TestSensorsOfKnownDevices(t *testing.T) {
 				}
 			}
 			for _, want := range []string{"accelerometer", "gyroscope", "magnetic_field", "light", "proximity"} {
-				missing := want == "gyroscope" && (name == "galaxy-a15" || name == "moto-g04") || want == "magnetic_field" && name == "moto-g04" // the phone has none
+				missing := strings.Contains(strings.Join(d.About, " "), "no "+map[string]string{"magnetic_field": "compass"}[want]+strings.TrimPrefix(want, "magnetic_field")) // the phone has none, and its file says so
 				if (got["android.sensor."+want] == nil) != missing {
 					t.Errorf("%s: %v", want, got["android.sensor."+want])
 				}

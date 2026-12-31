@@ -37,6 +37,10 @@ type Device struct {
 	// Hidden are those of Properties that the phone does not let an application read: it
 	// sees them as not there. One that Config.Properties has is seen.
 	Hidden []string `json:"hidden,omitempty"`
+	// StorageGB is what it is sold with, and FileSystems are the types of those of its
+	// partitions, by where they are mounted: "/", "/vendor" and "/data".
+	StorageGB   int               `json:"storage_gb,omitempty"`
+	FileSystems map[string]string `json:"file_systems,omitempty"`
 	// Files are those of /proc and /sys that describe the machine, such as /proc/cpuinfo.
 	Files map[string]string `json:"files"`
 }
@@ -293,6 +297,7 @@ func (e *Emulator) setupProfile() error {
 	}
 	e.fs.Cores = d.cores()
 	e.kctx.Cores = d.cores()
+	e.kctx.Storage, e.kctx.FileSystems = uint64(d.StorageGB)*1e9, d.FileSystems
 	if d.KernelRelease != "" {
 		e.kctx.Release, e.kctx.Version = d.KernelRelease, d.KernelVersion
 		e.fs.SetGen("/proc/version", func() []byte {

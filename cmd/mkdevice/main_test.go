@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
@@ -44,7 +45,7 @@ func system() map[string]string {
 		"vendor/odm/etc/build.prop":    "ro.odm.product.cpu.abilist=arm64-v8a,armeabi-v7a\nro.odm.product.cpu.abilist32=armeabi-v7a\nro.odm.product.cpu.abilist64=arm64-v8a\n",
 		"product/etc/build.prop":       "ro.sf.lcd_density=3\npersist.sys.usb.config=mtp\n",
 		"more/cust.prop":               "ro.more=yes\n",
-		"vendor/etc/fstab.chip":        "",
+		"vendor/etc/fstab.chip":        "# <src> <mnt_point> <type> <flags>\n#x /data ext4 ro\nsystem /system erofs ro wait\nsystem /system ext4 ro wait\n/dev/x /data f2fs noatime wait\nx /vendor swap a b\nbad\n",
 		"vendor/etc/fstab.enableswap":  "",
 		"boot/kernel":                  "MZ\x1f\x8b\x08 not one" + zipped("Linux version %s\x00.."+banner+"\n\x00"),
 		"dtbo/dts/01.dts":              "/ {\n\tcpus {\n\t};\n};\n",
@@ -115,7 +116,7 @@ const tree = `/dts-v1/;
 func recipe() map[string]any {
 	return map[string]any{"name": "one", "about": []string{"A phone."}, "boot": map[string]string{"ro.boot.product.hardware.sku": "one"}, "also": []string{"more/cust.prop"}, "locale": "pt-BR", "time_zone": "America/Sao_Paulo",
 		"set": []string{"ro.maker=${ro.product.brand}-${ro.build.id}"}, "screen": map[string]int{"width": 1080, "height": 2340, "bars_dp": 72},
-		"memory_gb": 4, "mem_total_kb": 3800000, "memory": map[string]int{"Dirty": 77}, "sensors": []emulator.Sensor{{Name: "A", Vendor: "B", Type: 1, StringType: "s", Mode: "continuous", MinDelay: 1}}}
+		"memory_gb": 4, "storage_gb": 128, "mem_total_kb": 3800000, "memory": map[string]int{"Dirty": 77}, "sensors": []emulator.Sensor{{Name: "A", Vendor: "B", Type: 1, StringType: "s", Mode: "continuous", MinDelay: 1}}}
 }
 
 // made runs the command with the system and the recipe, and gives what it wrote and said.
@@ -178,6 +179,12 @@ func TestDeviceOfASystem(t *testing.T) {
 		}
 	}
 	if s := d.Files["/proc/cpuinfo"]; strings.Count(s, "0xd05") != 2 || strings.Count(s, "0xd41") != 1 || strings.Count(s, ": 51.20\n") != 3 {
+		t.Error(s)
+	}
+	if want := map[string]string{"/": "erofs", "/data": "f2fs"}; d.StorageGB != 128 || !maps.Equal(d.FileSystems, want) || !strings.Contains(said, "file system of /vendor is not known") {
+		t.Errorf("%d GB, %v", d.StorageGB, d.FileSystems)
+	}
+	if s := d.Files["/proc/meminfo"]; !strings.Contains(s, "SecPageTables:         0 kB\n") || !strings.Contains(s, "CommitLimit:     3997148 kB\n") || strings.Count(s, "\n") != 45 {
 		t.Error(s)
 	}
 	if s := d.Files["/proc/meminfo"]; !strings.Contains(s, "MemTotal:        3800000 kB\n") || !strings.Contains(s, "Dirty:                77 kB\n") || !strings.Contains(s, "Cached:          1572864 kB\n") {
@@ -262,7 +269,7 @@ func TestCoresOfTwoSpeeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	cores, timer := processor(root)
-	if want := []Core{{"cortex-a55", 2, 500000, 2000000}, {"cortex-a55", 1, 500000, 2750000}}; !reflect.DeepEqual(cores, want) || timer != 25600000 {
+	if want := []Core{{Kind: "cortex-a55", Count: 2, Min: 500000, Max: 2000000}, {Kind: "cortex-a55", Count: 1, Min: 500000, Max: 2750000}}; !reflect.DeepEqual(cores, want) || timer != 25600000 {
 		t.Errorf("%+v, %d Hz", cores, timer)
 	}
 }
@@ -286,6 +293,23 @@ func TestCoresThatThereAreNot(t *testing.T) {
 }
 
 // Qualcomm's trees say only how many cores there are.
+// A device tree may have a wrong name for the cores: the recipe says which.
+func TestCoresThatTheTreeMisnames(t *testing.T) {
+	tree := []Core{{Kind: "cortex-a55", Count: 6, Min: 5, Max: 20}, {Kind: "cortex-a76", Count: 2, Min: 6, Max: 24}}
+	cores := []Core{{Kind: "cortex-a55", Count: 6}, {Kind: "cortex-a78", Count: 2}}
+	var notes []string
+	if err := join(cores, tree, &notes); err == nil {
+		t.Error("the names are not the same")
+	}
+	cores[1].InTree = "cortex-a76"
+	if err := join(cores, tree, &notes); err != nil || cores[1].Max != 24 || cores[1].Kind != "cortex-a78" {
+		t.Errorf("%+v (%v)", cores, err)
+	}
+	if cores[1].InTree = "cortex-a75"; join(cores, tree, &notes) == nil {
+		t.Error("the name is another in the tree")
+	}
+}
+
 func TestCoresOfQualcomm(t *testing.T) {
 	for _, name := range []string{"qcom,kryo", "arm,armv8"} {
 		coresOfQualcomm(t, name)
@@ -295,11 +319,11 @@ func TestCoresOfQualcomm(t *testing.T) {
 func coresOfQualcomm(t *testing.T, name string) {
 	f, r := system(), recipe()
 	f["vendor_boot/dts/01_board.dts"] = strings.NewReplacer("arm,ananke", name, "arm,hercules", name, "arm,cortex-a55", name).Replace(tree)
-	r["cores"] = []Core{{"cortex-a55", 1, 1000, 2000}, {"cortex-a78", 2, 3000, 4000}}
+	r["cores"] = []Core{{Kind: "cortex-a55", Count: 1, Min: 1000, Max: 2000}, {Kind: "cortex-a78", Count: 2, Min: 3000, Max: 4000}}
 	if d, said := made(t, f, r); d == nil || strings.Count(d.Files["/proc/cpuinfo"], "0xd41") != 2 || d.Files[cpuDir+"/cpu1/cpufreq/cpuinfo_max_freq"] != "4000\n" {
 		t.Error(said)
 	}
-	r["cores"] = []Core{{"cortex-a55", 1, 1000, 2000}, {"cortex-a78", 1, 3000, 4000}}
+	r["cores"] = []Core{{Kind: "cortex-a55", Count: 1, Min: 1000, Max: 2000}, {Kind: "cortex-a78", Count: 1, Min: 3000, Max: 4000}}
 	if d, said := made(t, f, r); d != nil || !strings.Contains(said, "the recipe has 2 cores, and the device tree 3") {
 		t.Error(said)
 	}
@@ -487,10 +511,10 @@ func TestRecipes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if filepath.Base(file) != r.Name+".json" || !reflect.DeepEqual(d.About, r.About) || !reflect.DeepEqual(d.Sensors, r.Sensors) || d.Screen != r.Screen {
+		if filepath.Base(file) != r.Name+".json" || !reflect.DeepEqual(d.About, r.About) || !reflect.DeepEqual(d.Sensors, r.Sensors) || d.Screen != r.Screen || d.StorageGB != r.StorageGB || len(d.FileSystems) != 3 {
 			t.Errorf("%s: the phone is not that of the recipe: run mkdevice", r.Name)
 		}
-		if m, err := r.meminfo(); err != nil || m != d.Files["/proc/meminfo"] {
+		if m, err := r.meminfo(d.KernelRelease); err != nil || m != d.Files["/proc/meminfo"] {
 			t.Errorf("%s: %v %s", r.Name, err, m)
 		}
 		n := 0

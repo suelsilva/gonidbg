@@ -131,7 +131,8 @@ func (c *Context) FileSpace(path string) (total, free int64) {
 	if _, _, _, ok := c.pathExists(path); !ok {
 		return 0, 0
 	}
-	return diskBlocks * diskBlockSize, diskFree * diskBlockSize
+	blocks, left := c.disk(path)
+	return int64(blocks * diskBlockSize), int64(left * diskBlockSize)
 }
 
 // FileSetTime sets when a file was modified.

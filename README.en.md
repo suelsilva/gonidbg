@@ -416,7 +416,7 @@ BenchmarkLoadStore-24              189991320         3.21 ns/op      0 B/op     
 | `AndroidModule`, `JniGraphics` | Built in; `dvm.NewBitmap` |
 | Signal handlers | Delivered on the guest stack (`SIGSEGV`, `SIGTRAP`, `SIGILL`, `raise`/`kill`), with an editable `ucontext` |
 | `getauxval` / environment / uptime of a given device | `Config.Auxv`, `Config.Env`, `Config.Uptime` |
-| Another phone at once: properties, kernel, processor, memory, screen, sensors | `Config.Device`, from `KnownDevice` (Motorola Edge 50 Pro, Moto G84, G73, G54 and G04, Galaxy S24, S23, A55, A54 and A15, Redmi Note 13 5G and Note 12, POCO X6) or `ReadDevice`; `-device` in the command. See [ANDROID14.md](ANDROID14.md#the-phones) |
+| Another phone at once: properties, kernel, processor, memory, screen, sensors | `Config.Device`, from `KnownDevice` (phones of Motorola, Samsung, Xiaomi and others, with Android 14, 15 and 16: `gonidbg -h` and [the table](ANDROID14.md#the-phones) have them all) or `ReadDevice`; `-device` in the command. See [ANDROID14.md](ANDROID14.md#the-phones) |
 | Which classes exist | From `Config.DexPath`, or `Config.FindClass` |
 | Float arguments and results of a hooked function | `Hook.FReg`, `Hook.SetFReg` |
 | `SystemPropertyHook` | `e.SetProperty("ro.build...", "...")`, `Config.Properties`, or `Config.PropertyProvider` |

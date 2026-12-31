@@ -43,6 +43,12 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 		{"moto-g73", 0x412fd050, 13000000, "2200000", "0xd41", 2, true, 8},
 		{"moto-g04", 0x412fd050, 26000000, "1612000", "0xd0a", 2, true, 8},
 		{"poco-x6", 0x412fd050, 19200000, "2400000", "0xd41", 4, true, 8},
+		{"moto-g84-android15", 0x412fd050, 19200000, "2208000", "0xd41", 2, true, 8},
+		{"moto-g54-android15", 0x412fd050, 13000000, "2200000", "0xd41", 2, true, 8},
+		{"galaxy-s23-ultra-android15", 0x411fd461, 19200000, "3360000", "0xd4e", 1, true, 8},
+		{"galaxy-a34", 0x412fd050, 13000000, "2600000", "0xd41", 2, true, 8},
+		{"galaxy-a15-android15", 0x412fd050, 13000000, "2200000", "0xd0b", 2, true, 8},
+		{"galaxy-s24-android15", 0x410fd801, 25600000, "3207000", "0xd82", 1, false, 10},
 	} {
 		t.Run(phone.name, func(t *testing.T) {
 			d, err := KnownDevice(phone.name)
@@ -173,7 +179,7 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 // What comes with the emulator is of models: nothing in it is of one phone.
 func TestKnownDevicesAreNobodys(t *testing.T) {
 	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone_?num|barcode`)
-	if len(KnownDevices()) < 16 {
+	if len(KnownDevices()) < 22 {
 		t.Error(KnownDevices())
 	}
 	for _, name := range KnownDevices() {
@@ -261,6 +267,26 @@ func TestDeviceOfAFile(t *testing.T) {
 		_ = os.WriteFile(file, []byte(bad), 0o600)
 		if _, err := ReadDevice(file); err == nil || !strings.Contains(err.Error()+" invalid", name) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Each phone is in the table of the document, and in the test above.
+func TestPhonesAreInTheDocument(t *testing.T) {
+	document, err := os.ReadFile("../ANDROID14.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, err := os.ReadFile("profile_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range KnownDevices() {
+		if !strings.Contains(string(document), "`"+name+"`") {
+			t.Errorf("%s is not in ANDROID14.md", name)
+		}
+		if name != genericDevice && !strings.Contains(string(self), "{\""+name+"\", 0x") {
+			t.Errorf("%s is not tried", name)
 		}
 	}
 }

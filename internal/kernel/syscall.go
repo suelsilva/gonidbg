@@ -238,6 +238,10 @@ type Context struct {
 	Release, Version string
 	// Cores is how many the processor has, up to 8; 0, those 8.
 	Cores int
+	// Storage is what the device is sold with, in bytes, and FileSystems the types of those
+	// of its partitions, by where they are: "/", "/vendor" and "/data".
+	Storage     uint64
+	FileSystems map[string]string
 	// MemTotal and MemFree are the memory of the machine, in bytes; 0, 4 and 2 GiB.
 	MemTotal, MemFree uint64
 	// Uptime is how long the device had been up when the emulator booted.
@@ -2622,7 +2626,7 @@ func sysNewfstatat(c *Context, a [6]uint64) int64 {
 }
 
 // sysStatfs / sysFstatfs fills Linux LP64 `struct statfs` (120 bytes) with
-// realistic ext4 metrics so free-space / filesystem-magic checks pass.
+// what the device has (FileSystems, Storage).
 func sysStatfs(c *Context, a [6]uint64) int64 {
 	p, err := c.statfsPath(a[0])
 	if err != 0 {
@@ -2656,7 +2660,7 @@ func sysFstatfs(c *Context, a [6]uint64) int64 {
 	return c.statfs(p, a[1])
 }
 
-// The disk: 16 GiB, half of it free.
+// The disk, if nobody says which: 16 GiB, half of it free.
 const (
 	diskBlockSize = 4096
 	diskBlocks    = 16 << 30 / diskBlockSize
@@ -2666,11 +2670,12 @@ const (
 func (c *Context) statfs(p string, at uint64) int64 {
 	var st [120]byte
 	put := func(off int, v uint64) { binary.LittleEndian.PutUint64(st[off:], v) }
-	put(0, fileSystem(p))
+	blocks, free := c.disk(p)
+	put(0, c.fileSystem(p))
 	put(8, diskBlockSize)  // f_bsize
-	put(16, diskBlocks)    // f_blocks
-	put(24, diskFree)      // f_bfree
-	put(32, diskFree)      // f_bavail
+	put(16, blocks)        // f_blocks
+	put(24, free)          // f_bfree
+	put(32, free)          // f_bavail
 	put(40, 1000000)       // f_files
 	put(48, 900000)        // f_ffree
 	put(64, 255)           // f_namelen

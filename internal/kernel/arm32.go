@@ -417,9 +417,10 @@ func (c *Context) statfs64(p string, a [6]uint64) int64 {
 		return -EINVAL
 	}
 	le := binary.LittleEndian
-	b := le.AppendUint32(nil, uint32(fileSystem(p)))
+	blocks, free := c.disk(p)
+	b := le.AppendUint32(nil, uint32(c.fileSystem(p)))
 	b = le.AppendUint32(b, 4096)
-	for _, v := range []uint64{16 * 1024 * 256, 8 * 1024 * 256, 8 * 1024 * 256, 1000000, 900000, 0} {
+	for _, v := range []uint64{blocks, free, free, 1000000, 900000, 0} {
 		b = le.AppendUint64(b, v) // blocks, free, available; files, free; id
 	}
 	b = le.AppendUint32(b, 255)

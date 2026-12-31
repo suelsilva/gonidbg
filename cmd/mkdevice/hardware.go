@@ -20,6 +20,9 @@ type Core struct {
 	// In kHz. Without them, those of the device tree.
 	Min int `json:"min_khz,omitempty"`
 	Max int `json:"max_khz,omitempty"`
+	// InTree is what the device tree calls them, if it is another kind and it is wrong: some
+	// makers of chips leave there the name of the cores of an older one.
+	InTree string `json:"in_tree,omitempty"`
 }
 
 const (

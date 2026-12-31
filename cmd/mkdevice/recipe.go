@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"slices"
 	"strings"
 
@@ -35,6 +37,10 @@ type Recipe struct {
 	// MemoryGB is what the phone is sold with, and MemTotalKB what is left for Linux.
 	MemoryGB   int `json:"memory_gb"`
 	MemTotalKB int `json:"mem_total_kb"`
+	// StorageGB is what the phone is sold with, and FileSystems what its table of partitions
+	// (fstab) does not say of the types of "/", "/vendor" and "/data".
+	StorageGB   int               `json:"storage_gb"`
+	FileSystems map[string]string `json:"file_systems,omitempty"`
 	// Memory are lines of /proc/meminfo, in kB, that are not to be estimated.
 	Memory map[string]int `json:"memory,omitempty"`
 
@@ -62,7 +68,7 @@ func readRecipe(file string) (*Recipe, error) {
 		name string
 		has  bool
 	}{{"name", r.Name != ""}, {"about", len(r.About) > 0}, {"locale", r.Locale != ""}, {"time_zone", r.TimeZone != ""}, {"screen", r.Screen.Width > 0 && r.Screen.Height > 0},
-		{"memory_gb", r.MemoryGB > 0}, {"mem_total_kb", r.MemTotalKB > 0}} {
+		{"memory_gb", r.MemoryGB > 0}, {"mem_total_kb", r.MemTotalKB > 0}, {"storage_gb", r.StorageGB >= 32}} {
 		if !need.has {
 			return nil, fmt.Errorf("%s: it has no %s", file, need.name)
 		}
@@ -85,9 +91,6 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 	if d.Files, err = r.processor(src, &notes); err != nil {
 		return nil, notes, err
 	}
-	if d.Files["/proc/meminfo"], err = r.meminfo(); err != nil {
-		return nil, notes, err
-	}
 	kernel := src.first("boot/kernel", "boot/boot.img-kernel", "aosp-device-tree/prebuilts/kernel", "boot.img")
 	if kernel == "" {
 		return nil, notes, fmt.Errorf("no kernel is in the system")
@@ -101,6 +104,13 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 		return nil, notes, fmt.Errorf("%s: %w", kernel, err)
 	}
 	d.Files["/proc/version"], d.KernelRelease, d.KernelVersion = banner+"\n", release, version
+	if d.Files["/proc/meminfo"], err = r.meminfo(release); err != nil {
+		return nil, notes, err
+	}
+	d.StorageGB = r.StorageGB
+	if d.FileSystems, err = r.fileSystems(src, d.Properties["ro.hardware"], &notes); err != nil {
+		return nil, notes, err
+	}
 	return d, notes, nil
 }
 
@@ -166,6 +176,39 @@ func hardwareOf(src *source, names ...string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("ro.hardware is not known: say hardware, of %s", strings.Join(kinds, ", "))
+}
+
+// fileSystems are those of the table of partitions. Of several types for one, which are
+// tried in their order, the first is taken.
+func (r *Recipe) fileSystems(src *source, hardware string, notes *[]string) (map[string]string, error) {
+	types := map[string]string{}
+	maps.Copy(types, r.FileSystems)
+	tables := src.matching(func(f string) bool {
+		dir, name := path.Split(f)
+		return (name == "fstab."+hardware || name == "fstab.default") && (dir == "vendor/etc/" || dir == "odm/etc/" || strings.HasSuffix(dir, "ramdisk/") || strings.HasSuffix(dir, "ramdisk/first_stage_ramdisk/"))
+	})
+	for _, f := range tables {
+		b, err := src.read(f)
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.Lines(string(b)) {
+			p := strings.Fields(line)
+			if len(p) < 4 || strings.HasPrefix(p[0], "#") {
+				continue
+			}
+			at := map[string]string{"/": "/", "/system": "/", "/vendor": "/vendor", "/data": "/data"}[p[1]]
+			if at != "" && types[at] == "" && slices.Contains([]string{"ext4", "f2fs", "erofs"}, p[2]) {
+				types[at] = p[2]
+			}
+		}
+	}
+	for _, at := range []string{"/", "/vendor", "/data"} {
+		if types[at] == "" {
+			*notes = append(*notes, "the type of the file system of "+at+" is not known: say it in file_systems")
+		}
+	}
+	return types, nil
 }
 
 // processor joins the device tree and the recipe, which wins.
@@ -234,7 +277,7 @@ func join(cores, tree []Core, notes *[]string) error {
 	for i := range cores {
 		c, t := &cores[i], tree[i]
 		switch {
-		case t.Kind != c.Kind || t.Count != c.Count:
+		case t.Kind != cmp.Or(c.InTree, c.Kind) || t.Count != c.Count:
 			return fmt.Errorf("the recipe's cores are not those of the device tree: %+v", tree)
 		case c.Min == 0 && c.Max == 0:
 			c.Min, c.Max = t.Min, t.Max
@@ -245,24 +288,46 @@ func join(cores, tree []Core, notes *[]string) error {
 	return nil
 }
 
-// What /proc/meminfo has of a phone of 8 GB that is in use, in kB. It is estimated.
+// What /proc/meminfo has of a phone of 8 GB that is in use, in kB, in the order of Linux.
+// It is estimated. What is the same in any is fixed.
 var memoryOf8GB = []struct {
-	name string
-	kB   int
-}{{"MemTotal", 0}, {"MemFree", 524288}, {"MemAvailable", 3670016}, {"Buffers", 6144}, {"Cached", 3145728}, {"SwapCached", 24576}, {"Active", 1835008},
-	{"Inactive", 2883584}, {"SwapTotal", 4194300}, {"SwapFree", 3145728}, {"Dirty", 512}, {"Writeback", 0}, {"AnonPages", 1703936}, {"Mapped", 917504}, {"Shmem", 32768}}
+	name  string
+	kB    int
+	fixed bool
+}{{"MemTotal", 0, true}, {"MemFree", 524288, false}, {"MemAvailable", 3670016, false}, {"Buffers", 6144, false}, {"Cached", 3145728, false}, {"SwapCached", 24576, false}, {"Active", 1835008, false},
+	{"Inactive", 2883584, false}, {"Active(anon)", 819200, false}, {"Inactive(anon)", 1032192, false}, {"Active(file)", 1015808, false}, {"Inactive(file)", 1851392, false}, {"Unevictable", 180224, false},
+	{"Mlocked", 147456, false}, {"SwapTotal", 4194300, false}, {"SwapFree", 3145728, false}, {"Dirty", 512, false}, {"Writeback", 0, true}, {"AnonPages", 1703936, false}, {"Mapped", 917504, false}, {"Shmem", 32768, false},
+	{"KReclaimable", 311296, false}, {"Slab", 622592, false}, {"SReclaimable", 163840, false}, {"SUnreclaim", 458752, false}, {"KernelStack", 57344, false}, {"ShadowCallStack", 14336, false}, {"PageTables", 114688, false},
+	{"SecPageTables", 0, true}, {"NFS_Unstable", 0, true}, {"Bounce", 0, true}, {"WritebackTmp", 0, true}, {"CommitLimit", 0, true}, {"Committed_AS", 98566144, false}, {"VmallocTotal", 263061440, true}, {"VmallocUsed", 163840, false},
+	{"VmallocChunk", 0, true}, {"Percpu", 16384, false}, {"AnonHugePages", 0, true}, {"ShmemHugePages", 0, true}, {"ShmemPmdMapped", 0, true}, {"FileHugePages", 0, true}, {"FilePmdMapped", 0, true},
+	{"CmaTotal", 327680, false}, {"CmaFree", 16384, false}}
 
-func (r *Recipe) meminfo() (string, error) {
+// meminfo is that of a kernel, by its version, of which a line depends.
+func (r *Recipe) meminfo(release string) (string, error) {
 	var b strings.Builder
-	said := 0
+	said, swap := 0, 0
 	for _, m := range memoryOf8GB {
-		kB := m.kB * r.MemoryGB / 8 / 4 * 4
-		if m.name == "MemTotal" {
+		kB := m.kB
+		if !m.fixed {
+			kB = kB * r.MemoryGB / 8 / 4 * 4
+		}
+		switch m.name {
+		case "MemTotal":
 			kB = r.MemTotalKB
+		case "CommitLimit":
+			kB = swap + r.MemTotalKB/2
+		case "SecPageTables": // since 6.1
+			var major, minor int
+			if fmt.Sscanf(release, "%d.%d", &major, &minor); major < 6 || major == 6 && minor < 1 {
+				continue
+			}
 		}
 		if v, ok := r.Memory[m.name]; ok {
 			kB = v
 			said++
+		}
+		if m.name == "SwapTotal" {
+			swap = kB
 		}
 		fmt.Fprintf(&b, "%-15s %8d kB\n", m.name+":", kB)
 	}

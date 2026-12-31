@@ -337,7 +337,7 @@ E int old_calls() {
     // Structures of longs.
     struct statfs64 fs;
     memset(&fs, 0x55, sizeof fs);
-    CHECK(33, syscall(STATFS64, "/data", sizeof fs, &fs) == 0 && fs.f_type == 0xef53 && fs.f_bsize == 4096 && fs.f_blocks == 16 * 1024 * 256 && fs.f_namelen == 255 && fs.f_spare[3] == 0);
+    CHECK(33, syscall(STATFS64, "/data", sizeof fs, &fs) == 0 && (fs.f_type == 0xef53 && fs.f_blocks == 16 * 1024 * 256 || fs.f_type == 0xf2f52010 && fs.f_blocks > 16 * 1024 * 256) && fs.f_bsize == 4096 && fs.f_bfree < fs.f_blocks && fs.f_namelen == 255 && fs.f_spare[3] == 0);
     CHECK(34, statfs64("/data", &fs) == 0 && fs.f_frsize == 4096 && syscall(STATFS64, "/data", 12, &fs) == -1 && errno == EINVAL);
     struct sysinfo si;
     memset(&si, 0x55, sizeof si);

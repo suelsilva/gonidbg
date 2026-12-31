@@ -10,6 +10,7 @@
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Their ranges are of the parts' data sheets. Estimated: power, buffers, rates and the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in phones of this model, to within 1 MB. The rest of /proc/meminfo is estimated, for the 12 GB model.",
+    "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
     "Estimated: the variant and the revision of the cores, the list of features, the lowest speeds.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
@@ -44,6 +45,7 @@
   },
   "memory_gb": 12,
   "mem_total_kb": 11569332,
+  "storage_gb": 256,
   "memory": {
     "MemFree": 1843200,
     "MemAvailable": 6291456,

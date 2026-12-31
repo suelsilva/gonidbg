@@ -96,9 +96,31 @@ func (c *Context) procLink(p string) (string, bool) {
 	return "", false
 }
 
-// file systems, by the paths they are mounted on (statfs).
-func fileSystem(p string) uint64 {
-	const ext4, tmpfs, proc, sysfs, fuse = 0xef53, 0x01021994, 0x9fa0, 0x62656572, 0x65735546
+// FileSystem is the type of the file system of one of the partitions "/", "/vendor" and
+// "/data".
+func (c *Context) FileSystem(at string) string {
+	if t := c.FileSystems[at]; t != "" {
+		return t
+	}
+	return "ext4"
+}
+
+// partition is which of them a path is in, and whether it is only to be read.
+func partition(p string) (at string, readOnly bool) {
+	for _, dir := range []string{"/data", "/storage", "/sdcard", "/mnt"} {
+		if p == dir || strings.HasPrefix(p, dir+"/") {
+			return "/data", false
+		}
+	}
+	if p == "/vendor" || strings.HasPrefix(p, "/vendor/") {
+		return "/vendor", true
+	}
+	return "/", true
+}
+
+// fileSystem is the number that statfs gives for that of a path.
+func (c *Context) fileSystem(p string) uint64 {
+	const tmpfs, proc, sysfs, fuse = 0x01021994, 0x9fa0, 0x62656572, 0x65735546
 	for _, m := range []struct {
 		at  string
 		typ uint64
@@ -107,7 +129,21 @@ func fileSystem(p string) uint64 {
 			return m.typ
 		}
 	}
-	return ext4
+	at, _ := partition(p)
+	return map[string]uint64{"ext4": 0xef53, "f2fs": 0xf2f52010, "erofs": 0xe0f5e1e2}[c.FileSystem(at)]
+}
+
+// disk is how large the file system of a path is and what of it is free, in blocks. A
+// phone keeps some 14 GB of what it is sold with for itself, and this one is in use.
+func (c *Context) disk(p string) (blocks, free uint64) {
+	if c.Storage == 0 {
+		return diskBlocks, diskFree
+	}
+	if _, readOnly := partition(p); readOnly {
+		return 1 << 30 / diskBlockSize, 0
+	}
+	blocks = (c.Storage - 14e9) / diskBlockSize
+	return blocks, blocks / 5 * 3
 }
 
 // ownerOf is the user and group of a file: root, or the application.

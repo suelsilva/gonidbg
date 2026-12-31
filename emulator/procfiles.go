@@ -2,6 +2,7 @@ package emulator
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -94,7 +95,11 @@ func (e *Emulator) seContext() string {
 }
 
 func (e *Emulator) procCgroup() string {
-	return fmt.Sprintf("3:cpuset:/top-app\n2:cpu:/top-app\n1:blkio:/\n0::/uid_%d/pid_%d\n", kernel.AppUID, e.kctx.Pid)
+	apps := ""
+	if e.android.api >= 36 { // which has the system's apart
+		apps = "/apps"
+	}
+	return fmt.Sprintf("3:cpuset:/top-app\n2:cpu:/top-app\n1:blkio:/\n0::%s/uid_%d/pid_%d\n", apps, kernel.AppUID, e.kctx.Pid)
 }
 
 func (e *Emulator) procLimits() string {
@@ -121,19 +126,29 @@ func (e *Emulator) procLimits() string {
 // procMounts lists the mounts that every device has.
 func (e *Emulator) procMounts(info bool) string {
 	var b strings.Builder
+	data := "rw,seclabel,nosuid,nodev,noatime"
+	if e.kctx.FileSystem("/data") == "f2fs" {
+		data = "rw,lazytime,seclabel,nosuid,nodev,noatime,background_gc=on,nogc_merge,discard,user_xattr,inline_xattr,acl,inline_data,inline_dentry,flush_merge,extent_cache,mode=adaptive,active_logs=6,reserve_root=32768,resuid=0,resgid=1065,inlinecrypt,alloc_mode=default,checkpoint_merge,fsync_mode=nobarrier"
+	}
+	readOnly := func(at string) string {
+		if e.kctx.FileSystem(at) == "erofs" {
+			return "ro,seclabel,relatime,user_xattr,acl,cache_strategy=readaround"
+		}
+		return "ro,seclabel,relatime"
+	}
 	for i, m := range []struct{ dev, at, typ, options string }{
-		{"/dev/block/dm-0", "/", "ext4", "ro,seclabel,relatime"},
+		{"/dev/block/dm-0", "/", e.kctx.FileSystem("/"), readOnly("/")},
 		{"tmpfs", "/dev", "tmpfs", "rw,seclabel,nosuid,relatime,mode=755"},
 		{"devpts", "/dev/pts", "devpts", "rw,seclabel,relatime,mode=600,ptmxmode=000"},
 		{"proc", "/proc", "proc", "rw,relatime,gid=3009,hidepid=invisible"},
 		{"sysfs", "/sys", "sysfs", "rw,seclabel,relatime"},
 		{"selinuxfs", "/sys/fs/selinux", "selinuxfs", "rw,relatime"},
-		{"/dev/block/dm-1", "/vendor", "ext4", "ro,seclabel,relatime"},
+		{"/dev/block/dm-1", "/vendor", e.kctx.FileSystem("/vendor"), readOnly("/vendor")},
 		{"tmpfs", "/apex", "tmpfs", "rw,seclabel,nosuid,nodev,noexec,relatime,mode=755"},
 		{"/dev/block/loop1", "/apex/com.android.runtime", "ext4", "ro,dirsync,seclabel,nodev,noatime"},
 		{"/dev/block/loop2", "/apex/com.android.art", "ext4", "ro,dirsync,seclabel,nodev,noatime"},
 		{"/dev/block/loop3", "/apex/com.android.tzdata", "ext4", "ro,dirsync,seclabel,nodev,noatime"},
-		{"/dev/block/dm-2", "/data", "ext4", "rw,seclabel,nosuid,nodev,noatime"},
+		{"/dev/block/dm-2", "/data", e.kctx.FileSystem("/data"), data},
 		{"tmpfs", "/storage", "tmpfs", "rw,seclabel,relatime,mode=755,gid=1000"},
 		{"/dev/fuse", "/storage/emulated", "fuse", "rw,lazytime,nosuid,nodev,noexec,noatime,user_id=0,group_id=0,allow_other"},
 	} {
@@ -178,10 +193,14 @@ func (e *Emulator) procStatus(t vfs.Task) []byte {
 		fmt.Fprintf(&groups, "%d ", g)
 	}
 	state := e.threadState(t.Tid)
+	kthread := ""
+	if e.kernelSince(6, 6, 66) {
+		kthread = "Kthread:\t0\n"
+	}
 	kb := func(name string, pages uint64) string { return fmt.Sprintf("%s:\t%8d kB\n", name, pages*4) }
 	id := fmt.Sprintf("%d\t%[1]d\t%[1]d\t%[1]d", kernel.AppUID)
-	b := fmt.Appendf(nil, "Name:\t%s\nUmask:\t0077\nState:\t%s\nTgid:\t%d\nNgid:\t0\nPid:\t%d\nPPid:\t%d\nTracerPid:\t%d\nUid:\t%s\nGid:\t%s\nFDSize:\t128\nGroups:\t%s\n",
-		t.Name, state, e.kctx.Pid, t.Tid, e.kctx.ParentPid, e.kctx.TracerOf(t.Tid), id, id, groups.String())
+	b := fmt.Appendf(nil, "Name:\t%s\nUmask:\t0077\nState:\t%s\nTgid:\t%d\nNgid:\t0\nPid:\t%d\nPPid:\t%d\nTracerPid:\t%d\nUid:\t%s\nGid:\t%s\nFDSize:\t128\nGroups:\t%s\n%s",
+		t.Name, state, e.kctx.Pid, t.Tid, e.kctx.ParentPid, e.kctx.TracerOf(t.Tid), id, id, groups.String(), kthread)
 	for _, line := range []string{kb("VmPeak", size), kb("VmSize", size), kb("VmLck", 0), kb("VmPin", 0), kb("VmHWM", resident), kb("VmRSS", resident), kb("RssAnon", resident/2),
 		kb("RssFile", resident-resident/2), kb("RssShmem", 0), kb("VmData", resident), kb("VmStk", 2048), kb("VmExe", 8), kb("VmLib", resident/2), kb("VmPTE", size/512+1), kb("VmSwap", 0)} {
 		b = append(b, line...)
@@ -194,6 +213,21 @@ func (e *Emulator) procStatus(t vfs.Task) []byte {
 	cores := e.kctx.Affinity(t.Tid)
 	b = append(b, "NoNewPrivs:\t0\nSeccomp:\t2\nSeccomp_filters:\t1\nSpeculation_Store_Bypass:\tthread vulnerable\nSpeculationIndirectBranch:\tunknown\n"...)
 	return fmt.Appendf(b, "Cpus_allowed:\t%0*x\nCpus_allowed_list:\t%s\nMems_allowed:\t1\nMems_allowed_list:\t0\nvoluntary_ctxt_switches:\t150\nnonvoluntary_ctxt_switches:\t40\n", (e.fs.Cores+3)/4, cores, coreList(cores))
+}
+
+// kernelSince reports whether the device's kernel is of that version or later.
+func (e *Emulator) kernelSince(want ...int) bool {
+	d := e.cfg.Device
+	if d == nil {
+		return false
+	}
+	release, _, _ := strings.Cut(d.KernelRelease, "-")
+	var have []int
+	for _, p := range strings.Split(release, ".") {
+		n, _ := strconv.Atoi(p)
+		have = append(have, n)
+	}
+	return slices.Compare(have, want) >= 0
 }
 
 // coreList is a mask as Linux writes it: 0-3,7.

@@ -612,7 +612,7 @@ func testKernelRequests(t *testing.T) {
 		`openat | "/data/a.txt" | abriu`, `dup | "/data/a.txt" | 4`, `read | "/data/a.txt" | "0123"`,
 		`lseek | "/data/a.txt", 0 a partir do começo | 0`, `pread64 | "/data/a.txt", a partir de 2 | "234"`, `pread64 | "/data/a.txt", a partir de 5000000000 | vazio`, `readv | "/data/a.txt" | "01" + "234"`,
 		`fcntl | "/data/a.txt", 0x0, 0x32 | 50`, `read | "/data/a.txt" | "56"`, // pelos descritores duplicados
-		`newfstatat | "/data/a.txt" | modo 100644, dono 10000, 10 bytes`, `statfs | "/data" | tipo 0xef53`, `faccessat | "/nao/existe" | ENOENT`,
+		`newfstatat | "/data/a.txt" | modo 100644, dono 10000, 10 bytes`, `statfs | "/data" | tipo `+no14("0xef53", "0xf2f52010"), `faccessat | "/nao/existe" | ENOENT`,
 		`openat | "/data/local/tmp/novo.txt", para escrever, criando | abriu`, `write | "/data/local/tmp/novo.txt" | escreveu "gravado"`,
 		`writev | "/data/local/tmp/novo.txt" | "um" + "dois"`, `ftruncate | "/data/local/tmp/novo.txt", 3 bytes | 0`,
 		renamed+` | "/data/local/tmp/novo.txt" para "/data/local/tmp/outro.txt" | 0`, `unlinkat | "/data/local/tmp/outro.txt" | 0`,

@@ -10,6 +10,7 @@
     "Sensors: it has no gyroscope and no compass. Which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Ranges and resolutions are of the parts' data sheets. Estimated: power, rates and the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in other phones with this chip and as much memory, which goes from 3.90 to 3.96 GB. The rest of /proc/meminfo is estimated, for the 4 GB model.",
+    "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
     "Estimated: the variant and the revision of the cores, and the list of features.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
@@ -39,6 +40,7 @@
   },
   "memory_gb": 4,
   "mem_total_kb": 3844724,
+  "storage_gb": 128,
   "cores": [
     {
       "kind": "cortex-a55",
