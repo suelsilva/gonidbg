@@ -10,7 +10,7 @@
     "Processor: which cores it has and their highest speeds are what phones of this model say (deviceinfo.app), and their lowest speeds and the timer's frequency those of the device tree in the same system.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Its library has no table that could be read: ranges, rates, buffers and power are those of the same kinds in a Redmi Note 13 5G, which has the same software of MediaTek. Estimated: the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
-    "Memory: it is estimated, from what Google Play measures in other phones of 4 GB with chips of MediaTek (3.7 to 3.9 GB).",
+    "Memory: MemTotal is what Google Play measures in a Redmi 13C of its other edition (gust), with as much memory: 3.90 GB. The rest of /proc/meminfo is estimated, for the 4 GB model.",
     "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
     "Estimated: the variant and the revision of the cores, and the list of features.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
@@ -36,7 +36,7 @@
     "bars_dp": 72
   },
   "memory_gb": 4,
-  "mem_total_kb": 3710936,
+  "mem_total_kb": 3807616,
   "storage_gb": 128,
   "file_systems": {
     "/": "erofs",

@@ -268,6 +268,14 @@ What is not as in a phone:
 | `redmi-note-13-pro-android15` | Helio G99 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `redmi-note-13-pro-5g-android15` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `galaxy-a16` | Exynos 1330: 2 Cortex-A78 and 6 Cortex-A55 | 5.15 | 64 and 32 bits |
+| `pixel-9-android16` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
+| `poco-m7-android16` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits |
+| `pixel-8-android15` | Tensor G3: 1 Cortex-X3, 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only |
+| `pixel-7a-android15` | Tensor G2: 2 Cortex-X1, 2 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
+| `redmi-note-13-nfc-android15` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits |
+| `poco-c71-android15` | T7250: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits |
+| `poco-c65-android15` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 and 32 bits |
+| `galaxy-s24-ultra` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.

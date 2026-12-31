@@ -9,7 +9,7 @@
     "Processor: which cores it has and their highest speeds are what phones of this model say (deviceinfo.app); the lowest speeds and the frequency of the timer are those of the device tree in the same system, which calls the big cores Cortex-A75: they are Cortex-A76, as MediaTek says.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Its library has no table that could be read: ranges, rates, buffers and power are those of the same kinds in a Redmi Note 13 5G, which has the same software of MediaTek. Estimated: the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
-    "Memory: it is estimated, from what Google Play measures in other phones of 8 GB with chips of MediaTek (7.8 to 8.1 GB).",
+    "Memory: MemTotal is what Google Play measures in a Redmi Note 12S of its other edition (sea), with as much memory: 8.11 GB. The rest of /proc/meminfo is estimated, for the 8 GB model.",
     "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
     "Estimated: the variant and the revision of the cores, and the list of features.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
@@ -35,7 +35,7 @@
     "bars_dp": 72
   },
   "memory_gb": 8,
-  "mem_total_kb": 7753904,
+  "mem_total_kb": 7917968,
   "storage_gb": 256,
   "file_systems": {
     "/": "erofs",
