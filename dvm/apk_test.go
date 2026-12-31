@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -34,6 +35,20 @@ func TestDamagedAPK(t *testing.T) {
 		for range 3000 {
 			_, _ = parseManifest(damage(manifest))
 			_, _ = apkCertificates(damage(apk), z)
+		}
+	}
+}
+
+// Manifests compiled with aapt2: what they ask to see, and not what is outside <queries>.
+func TestManifestQueries(t *testing.T) {
+	for name, want := range map[string][]string{"queries": {"com.example.asked", "com.example.other"}, "queries-all": {"com.example.asked", "*", "com.example.other"}} {
+		raw, err := os.ReadFile("testdata/" + name + ".axml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		app, err := parseManifest(raw)
+		if err != nil || !slices.Equal(app.Queries, want) || !slices.Equal(app.Permissions, []string{"android.permission.INTERNET", "android.permission.READ_PHONE_STATE"}) || app.PackageName != "com.example.queries" || app.TargetSDK != 34 {
+			t.Errorf("%s: %+v, %v", name, app, err)
 		}
 	}
 }

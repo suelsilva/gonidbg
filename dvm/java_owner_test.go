@@ -3,6 +3,7 @@ package dvm
 import (
 	"net/netip"
 	"testing"
+	"time"
 )
 
 // What Java is told of the owner of the phone, what it is refused, and that without an
@@ -15,12 +16,15 @@ func TestOwner(t *testing.T) {
 		resolver, group = "(Landroid/content/ContentResolver;" + tS, "android/provider/Settings$"
 	)
 	j := java{t, NewVM()}
+	day := func(n int) time.Time { return time.Unix(1700000000+int64(n)*86400, 0) }
 	o := &Owner{AndroidID: "7e57000000000001", AdvertisingID: "7e577e57-0000-4000-8000-000000000001", DRMID: make([]byte, 32), Carrier: &Carrier{"Claro BR", "72405", "br"},
 		IMEI: []string{"007357001234563", "007357007654320"}, IMSI: "001017357000001", ICCID: "8900101735700000014", Serial: "7E5700000001",
+		Packages: []Package{{Name: "android", System: true, Installed: day(0), Updated: day(0)}, {Name: "com.android.vending", System: true, Installed: day(0), Updated: day(9)},
+			{Name: "com.example.app"}, {Name: "com.example.asked", Installed: day(3), Updated: day(8)}, {Name: "com.example.hidden", Installed: day(4), Updated: day(4)}, {Name: "com.example.other", Installed: day(5), Updated: day(5)}},
 		Wifi: true, Interface: "wlan0", Address: netip.MustParseAddr("192.168.0.7"), Settings: map[string]string{"global/adb_enabled": "0", "system/font_scale": "1.0", "secure/default_input_method": "a/b"}}
 	host := Host{API: 34, Owner: func() *Owner { return o }, Packages: []string{"com.example.other"}, Property: func(n string) (string, bool) { return "dsds", n == "persist.radio.multisim.config" }}
 	j.vm.SetHost(host)
-	j.vm.App().PackageName = "com.example.app"
+	j.vm.App().PackageName, j.vm.App().Queries = "com.example.app", []string{"com.example.asked"}
 	ctx := j.vm.Application()
 	service := func(name string) *Object {
 		return j.call(ctx, CX+"getSystemService("+tS+")Ljava/lang/Object;", name).(*Object)
@@ -77,18 +81,48 @@ func TestOwner(t *testing.T) {
 	pm := j.call(ctx, CX+"getPackageManager()Landroid/content/pm/PackageManager;").(*Object)
 	is(pm, PM+"getInstallerPackageName("+tS+")"+tS, playStore, "com.example.app")
 	list := j.call(pm, PM+"getInstalledPackages(I)Ljava/util/List;", 0).(*Object)
-	is(list, "java/util/List->size()I", "7")
+	is(list, "java/util/List->size()I", "5")
 	const get = PM + "getPackageInfo(" + tS + "I)Landroid/content/pm/PackageInfo;"
-	for _, name := range []string{"com.example.app", "com.google.android.gms", "com.example.other"} {
+	for _, name := range []string{"com.example.app", "com.android.vending", "com.example.asked", "com.example.other"} {
 		p, _ := j.call(pm, get, name, 0).(*Object)
 		if v, _ := j.vm.JavaField(p, "android/content/pm/PackageInfo->packageName:"+tS); j.show(v) != name {
 			t.Errorf("%s is %v", name, v)
 		}
 	}
-	missing := NewVaList(j.vm, []uint64{uint64(uint32(NewString(j.vm, "com.example.missing"))), 0})
+	missing := NewVaList(j.vm, []uint64{uint64(uint32(NewString(j.vm, "com.example.hidden"))), 0})
 	if _, ok := j.vm.CallJava(pm, get, missing); !ok || j.vm.TakeThrown().Class.Name != "android/content/pm/PackageManager$NameNotFoundException" {
-		t.Error("what is not there is found")
+		t.Error("what it may not see is found")
 	}
+	p := j.call(pm, get, "com.example.asked", 0).(*Object)
+	for field, want := range map[string]any{"firstInstallTime:J": day(3).UnixMilli(), "lastUpdateTime:J": day(8).UnixMilli()} {
+		if v, _ := j.vm.JavaField(p, "android/content/pm/PackageInfo->"+field); v != want {
+			t.Errorf("%s = %v, want %v", field, v, want)
+		}
+	}
+	for name, want := range map[string]int32{"com.android.vending": 1 | 1<<7, "com.example.asked": 0} {
+		a := j.call(pm, PM+"getApplicationInfo("+tS+"I)Landroid/content/pm/ApplicationInfo;", name, 0).(*Object)
+		if v, _ := j.vm.JavaField(a, "android/content/pm/ApplicationInfo->flags:I"); v.(int32)&(1|1<<7) != want {
+			t.Errorf("%s: %#x", name, v)
+		}
+	}
+	is(pm, PM+"getInstallerPackageName("+tS+")"+tS, playStore, "com.example.asked")
+	size := func(why string, want int) {
+		t.Helper()
+		list := j.call(pm, PM+"getInstalledApplications(I)Ljava/util/List;", 0).(*Object)
+		if n := j.call(list, "java/util/List->size()I"); n != int32(want) {
+			t.Errorf("%s: it sees %v, want %d", why, n, want)
+		}
+	}
+	app := j.vm.App()
+	app.Queries = nil
+	size("that asks for nothing", 4)
+	app.Queries = []string{"*"}
+	size("that opens any", 6)
+	app.Queries, app.Permissions = nil, []string{"android.permission.QUERY_ALL_PACKAGES"}
+	size("with the permission", 6)
+	app.Permissions, app.TargetSDK = nil, 29
+	size("made for Android 10", 6)
+	app.TargetSDK = 0
 	for i, want := range []string{"com.example.app", "android"} {
 		p := j.call(list, "java/util/List->get(I)Ljava/lang/Object;", i).(*Object)
 		if v, _ := j.vm.JavaField(p, "android/content/pm/PackageInfo->packageName:"+tS); j.show(v) != want {

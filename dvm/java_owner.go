@@ -44,6 +44,9 @@ type Owner struct {
 	Started time.Time
 	BootID  string
 
+	// Packages are the applications in it, by name; which of them one sees is another matter.
+	Packages []Package
+
 	// Settings are those of android.provider.Settings, as "global/adb_enabled".
 	Settings map[string]string
 }
@@ -59,7 +62,7 @@ var widevine = [16]byte{0xed, 0xef, 0x8b, 0xa9, 0x79, 0xd6, 0x4a, 0xce, 0xa3, 0x
 
 type (
 	networkInfo   struct{ wifi bool }
-	otherPackage  string
+	otherPackage  Package
 	installSource struct{}
 	advertisingID string
 )
@@ -71,24 +74,51 @@ func (advertisingID) javaKind() string { return "AdvertisingIdInfo" }
 
 func (p otherPackage) javaField(vm *VM, name, _ string) (any, bool) {
 	switch name {
-	case "packageName":
-		return vm.str(string(p)), true
+	case "packageName", "processName":
+		return vm.str(p.Name), true
 	case "applicationInfo":
 		return vm.object("android/content/pm/ApplicationInfo", p), true
+	case "firstInstallTime":
+		return p.Installed.UnixMilli(), true
+	case "lastUpdateTime":
+		return p.Updated.UnixMilli(), true
+	case "enabled":
+		return true, true
+	case "flags":
+		const system, code, updated, installed = 1, 1 << 2, 1 << 7, 1 << 23
+		flags := int32(code | installed)
+		if p.System {
+			flags |= system
+			if p.Updated.After(p.Installed) {
+				flags |= updated
+			}
+		}
+		return flags, true
 	}
 	return nil, false
 }
 
+// Package is an application in the phone, besides the one that runs.
+type Package struct {
+	Name               string
+	System             bool // it came with the phone
+	Installed, Updated time.Time
+}
+
 // seenByAll are the packages that any application sees since Android 11, besides itself:
 // those without which it does not work. A phone may have more of them.
-var seenByAll = []string{"android", "com.android.vending", "com.google.android.gms", "com.google.android.providers.media.module", "com.google.android.webview"}
+var seenByAll = []string{"android", playStore, "com.google.android.gms", "com.google.android.providers.media.module", "com.google.android.webview"}
 
-// seen are those that this one does: it asks for the others in <queries> of its manifest.
-func (vm *VM) seen() []string {
-	out := slices.Clone(seenByAll)
-	for _, name := range vm.host.Packages {
-		if !slices.Contains(out, name) && name != vm.app.PackageName {
-			out = append(out, name)
+// seen are those in the phone that this application is told of: all before Android 11, or
+// with a permission for it, or if it says that it opens any; or else what it names in
+// <queries>, and those that all see.
+func (vm *VM) seen() []Package {
+	o, a := vm.owner(), &vm.app
+	all := vm.host.API < 30 || a.TargetSDK != 0 && a.TargetSDK < 30 || slices.Contains(a.Permissions, "android.permission.QUERY_ALL_PACKAGES") || slices.Contains(a.Queries, "*")
+	var out []Package
+	for _, p := range o.Packages {
+		if p.Name != a.PackageName && (all || slices.Contains(seenByAll, p.Name) || slices.Contains(a.Queries, p.Name) || slices.Contains(vm.host.Packages, p.Name)) {
+			out = append(out, p)
 		}
 	}
 	return out
@@ -97,11 +127,13 @@ func (vm *VM) seen() []string {
 // another answers about an application that is not this one. ok is false if it is not
 // known what there is.
 func (c *call) another(name, class string) (any, bool) {
-	if c.vm.owner() == nil || c.vm.host.API < 30 || name == "" {
+	if c.vm.owner() == nil || name == "" {
 		return nil, false
 	}
-	if slices.Contains(c.vm.seen(), name) {
-		return c.vm.object(class, otherPackage(name)), true
+	for _, p := range c.vm.seen() {
+		if p.Name == name {
+			return c.vm.object(class, otherPackage(p)), true
+		}
 	}
 	c.vm.Throw("android/content/pm/PackageManager$NameNotFoundException", name)
 	return nil, true
@@ -354,7 +386,7 @@ func init() {
 	// Applications.
 	packages := func(kind string) javaFunc {
 		return of(func(c *call, _ *Owner) any {
-			if c.vm.host.API < 30 || c.vm.app.PackageName == "" { // there it sees them all
+			if c.vm.app.PackageName == "" {
 				c.unknown = true
 				return nil
 			}
@@ -364,8 +396,8 @@ func init() {
 			} else {
 				out = append(out, c.vm.object("android/content/pm/"+kind, applicationInfo{}))
 			}
-			for _, name := range c.vm.seen() {
-				out = append(out, c.vm.object("android/content/pm/"+kind, otherPackage(name)))
+			for _, p := range c.vm.seen() {
+				out = append(out, c.vm.object("android/content/pm/"+kind, otherPackage(p)))
 			}
 			return c.vm.object("java/util/ArrayList", &List{items: out})
 		})
@@ -382,7 +414,24 @@ func init() {
 	define("PackageManager", map[string]javaFunc{
 		"getInstalledPackages(I)Ljava/util/List;":     packages("PackageInfo"),
 		"getInstalledApplications(I)Ljava/util/List;": packages("ApplicationInfo"),
-		"getInstallerPackageName(" + S + ")" + S:      mine(func(c *call) any { return c.vm.str(playStore) }),
+		"getInstallerPackageName(" + S + ")" + S: of(func(c *call, _ *Owner) any {
+			switch name := c.str(0); {
+			case c.vm.app.PackageName == "":
+				c.unknown = true
+			case name == c.vm.app.PackageName:
+				return c.vm.str(playStore)
+			default:
+				for _, p := range c.vm.seen() {
+					if p.Name == name && !p.System {
+						return c.vm.str(playStore)
+					} else if p.Name == name {
+						return nil // it came with the phone
+					}
+				}
+				c.vm.Throw("java/lang/IllegalArgumentException", "Unknown package: "+name)
+			}
+			return nil
+		}),
 		"getInstallSourceInfo(" + S + ")Landroid/content/pm/InstallSourceInfo;": mine(func(c *call) any {
 			return c.vm.object("android/content/pm/InstallSourceInfo", installSource{})
 		}),

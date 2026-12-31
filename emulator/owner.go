@@ -189,7 +189,7 @@ func (e *Emulator) newOwner() *Owner {
 	}
 	m := e.moment()
 	m.at = m.at.In(e.timeZone())
-	o := &Owner{Carrier: e.carrier(), Interface: "wlan0", Wifi: true, Settings: e.settings(m)}
+	o := &Owner{Carrier: e.carrier(), Interface: "wlan0", Wifi: true, Settings: e.settings(m), Packages: e.installed(m)}
 	if net := e.cfg.Network; net != nil && net.Address.Is4() {
 		o.Address = net.Address
 	} else if o.Carrier == nil || m.atWifi() {

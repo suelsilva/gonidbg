@@ -28,7 +28,11 @@ type App struct {
 	APKPath     string   // on the host; "" if there is none
 	InstallPath string   // /data/app/..., instead of the one that InstallDir makes up
 	api         int      // of the Android it runs on
-	Err         error    // why the manifest or the certificates could not be read
+	// Permissions are those that it asks for, and Queries the packages that it says it needs
+	// to see: "*" if it is all that can be opened (an <intent> of MAIN).
+	Permissions []string
+	Queries     []string
+	Err         error // why the manifest or the certificates could not be read
 }
 
 // App returns the app's description, which the host may change.
@@ -169,6 +173,7 @@ func (r *reader) chunk() []byte { return r.take(int(r.u32())) }
 
 // Resources that identify manifest attributes whatever they are called.
 const (
+	attrName        = 0x01010003
 	attrDebuggable  = 0x0101000f
 	attrMinSDK      = 0x0101020c
 	attrVersionCode = 0x0101021b
@@ -183,7 +188,8 @@ func parseManifest(raw []byte) (App, error) {
 	if r.u32() != 0x00080003 {
 		return app, errors.New("not binary XML")
 	}
-	r.u32() // file size
+	r.u32()          // file size
+	queries := false // in that element
 	var names []string
 	var ids []uint32
 	text := func(i uint32) string {
@@ -212,12 +218,19 @@ func parseManifest(raw []byte) (App, error) {
 			for c := (&reader{b: body[8:]}); len(c.b) >= 4; {
 				ids = append(ids, c.u32())
 			}
+		case 0x0103: // the end of one
+			e := &reader{b: body}
+			e.take(20) // and the namespace
+			if text(e.u32()) == "queries" {
+				queries = false
+			}
 		case 0x0102: // start of an element
 			e := &reader{b: body}
 			e.take(16) // chunk header, line, comment
 			at := len(e.b)
 			e.u32() // namespace
 			element := text(e.u32())
+			queries = queries || element == "queries"
 			start, width, count := int(e.u16()), int(e.u16()), int(e.u16())
 			e.take(start - (at - len(e.b)))
 			for range count {
@@ -247,6 +260,12 @@ func parseManifest(raw []byte) (App, error) {
 				switch {
 				case element == "manifest" && id == 0 && text(name) == "package":
 					app.PackageName = str
+				case element == "uses-permission" && id == attrName:
+					app.Permissions = append(app.Permissions, str)
+				case queries && element == "package" && id == attrName:
+					app.Queries = append(app.Queries, str)
+				case queries && element == "action" && id == attrName && str == "android.intent.action.MAIN":
+					app.Queries = append(app.Queries, "*")
 				case element == "manifest" && id == attrVersionCode:
 					app.VersionCode = int32(data)
 				case element == "manifest" && id == attrVersionName:

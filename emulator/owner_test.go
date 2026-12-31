@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -194,6 +195,34 @@ func TestAccountsOfTheDocument(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"android", "com.android.vending", "com.google.android.gms", "com.google.android.providers.media.module", "com.google.android.webview"} {
-		has("any", "| `"+name+"` |")
+		has("any", "`"+name+"`")
+	}
+	// The year of its applications.
+	e := ownerOf(t, "moto-g84", moto, at(4))
+	var had []string
+	for day := range 365 {
+		var now []string
+		m := moment{at(4 + day), e.seed()}
+		for _, p := range e.installed(m) {
+			if !p.System {
+				now = append(now, p.Name)
+			}
+		}
+		if day == 0 {
+			has(moto, fmt.Sprintf("Em 4 de janeiro ela tem %d:\n\n```text\n%s\n```", len(now), strings.Join(now, "\n")))
+		} else {
+			date := m.at.Format("02/01")
+			for _, name := range now {
+				if !slices.Contains(had, name) {
+					has(moto, "| "+date+" | instala | `"+name+"` |")
+				}
+			}
+			for _, name := range had {
+				if !slices.Contains(now, name) {
+					has(moto, "| "+date+" | remove | `"+name+"` |")
+				}
+			}
+		}
+		had = now
 	}
 }

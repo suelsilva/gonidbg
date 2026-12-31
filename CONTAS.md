@@ -85,6 +85,7 @@ quando a lista for mexida, e aí volta a valer a primeira coluna.
 | Quanto do disco está ocupado | Velocidade dos núcleos e memória livre |
 | Os hábitos do dono: se carrega depressa, se usa muito | Há quanto tempo está ligado |
 | Operadora, identificadores de teste, ajustes | Rede (Wi-Fi ou móvel) e `boot_id` |
+| Os aplicativos que o dono sempre usa | Os que ele instala e remove, de meses em meses |
 
 Nenhum dia é igual a outro. Estes são dois Moto G84 na mesma semana de janeiro de 2027, com as
 recargas de cada dia:
@@ -174,7 +175,7 @@ Duas contas, em 4 de janeiro de 2027 às 15h:
 | Telefone | `getImei`, `getDeviceId`, `getSubscriberId`, `getSimSerialNumber`, `Build.getSerial` |
 | Operadora | `getSimOperator`, `getNetworkOperator`, os nomes, o país, `getSimState`, `getPhoneCount`; e `gsm.*` |
 | Rede | `ConnectivityManager`, `NetworkCapabilities`, `NetworkInfo`, `WifiManager`; e `getifaddrs`, `ioctl` |
-| Aplicativos | `getInstalledPackages`, `getInstalledApplications`, `getPackageInfo`, `getInstallerPackageName`, `getInstallSourceInfo` |
+| Aplicativos | `getInstalledPackages`, `getInstalledApplications`, `getPackageInfo`, `getApplicationInfo`, `getInstallerPackageName`, `getInstallSourceInfo` |
 | Ajustes | `Settings.Secure`, `Global` e `System`: `getInt`, `getLong`, `getFloat`, `getString` |
 | Pessoais | `getLastKnownLocation` recusada; `BluetoothAdapter.getName` recusado do Android 12 em diante; `AccountManager.getAccounts` vazia |
 | Reinício | `/proc/sys/kernel/random/boot_id` |
@@ -196,27 +197,99 @@ número de série está em `Build.SERIAL` e em `ro.serialno`, sem permissão, co
 
 ### Aplicativos instalados
 
-Desde o Android 11, um aplicativo não vê todos os outros. Estes aparecem para qualquer um:
+Cada conta tem os seus. O catálogo tem 170 aplicativos populares no Brasil, e cada dono fica com uma
+parte, de uns 10 a uns 50, além dos que vêm de fábrica com o Android e com a marca do aparelho. A maioria
+fica para sempre; outros são instalados, removidos e, às vezes, instalados de novo, **com meses entre uma
+coisa e outra**. Tudo sai da conta e da data, sem guardar nada, como a bateria e o `boot_id`.
 
-| Pacote | O que é |
+A conta do Moto G84 é a mesma de antes. Em 4 de janeiro ela tem 19:
+
+```text
+br.gov.caixa.fgts.trabalhador
+br.gov.dataprev.carteiradigital
+br.gov.datasus.cnsdigital
+br.jus.tse.eleitoral.etitulo
+com.canva.editor
+com.google.android.apps.walletnfcrel
+com.gympass
+com.instagram.android
+com.itau
+com.mercadopago.wallet
+com.netflix.mediaclient
+com.nu.production
+com.picpay
+com.strava
+com.taxis99
+com.tuya.smart
+com.ubercab
+com.whatsapp
+com.whatsapp.w4b
+```
+
+E isto é o que muda nela no resto de 2027:
+
+| Dia | O que faz | Aplicativo |
+|---|---|---|
+| 08/02 | remove | `com.mercadopago.wallet` |
+| 13/02 | remove | `br.jus.tse.eleitoral.etitulo` |
+| 21/02 | remove | `com.canva.editor` |
+| 22/02 | remove | `br.gov.dataprev.carteiradigital` |
+| 06/05 | instala | `com.google.android.apps.bard` |
+| 14/06 | instala | `br.com.riachuelo.app` |
+| 16/07 | instala | `com.canva.editor` |
+| 16/08 | instala | `br.jus.tse.eleitoral.etitulo` |
+| 24/08 | instala | `br.gov.dataprev.carteiradigital` |
+| 14/09 | remove | `br.com.riachuelo.app` |
+| 14/09 | remove | `com.canva.editor` |
+| 15/10 | remove | `com.google.android.apps.bard` |
+| 29/10 | instala | `br.gov.meugovbr` |
+| 10/11 | remove | `br.jus.tse.eleitoral.etitulo` |
+| 13/11 | instala | `br.com.intermedium` |
+| 27/11 | instala | `com.mercadopago.wallet` |
+| 07/12 | instala | `br.com.riachuelo.app` |
+
+O Canva sai em fevereiro, volta em julho e sai de novo em setembro. Em Go, a lista do momento:
+
+```go
+for _, p := range e.Owner().Packages {
+	if !p.System {
+		fmt.Println(p.Name, p.Installed.Format("02/01/2006"), p.Updated.Format("02/01/2006"))
+	}
+}
+```
+
+**`Owner.Packages` é tudo o que há no aparelho; a biblioteca vê só o que o Android a deixa ver.** Isso sai do
+manifesto do seu APK:
+
+| O manifesto | O que o aplicativo vê |
 |---|---|
-| o do próprio aplicativo | Instalado pela Play Store |
-| `android` | O sistema |
-| `com.android.vending` | Play Store |
-| `com.google.android.gms` | Serviços do Google Play |
-| `com.google.android.providers.media.module` | Fotos, vídeos e músicas |
-| `com.google.android.webview` | Navegador embutido |
+| Não pede nada | Ele mesmo, `android`, Play Store, Google Play Services, o de mídia e o WebView |
+| `<queries>` com pacotes | Esses também, se a conta os tiver |
+| `<queries>` com um `<intent>` de `MAIN` | Todos |
+| Permissão `QUERY_ALL_PACKAGES` | Todos |
+| `targetSdkVersion` 29 ou menor, ou Android até o 10 | Todos |
 
-Os que o seu manifesto pede em `<queries>`, se estiverem instalados, vão em `Config.Packages`:
+Perguntar por um que não há, ou que ele não pode ver, dá `NameNotFoundException` nos dois casos, como no
+Android. Dos que vê, sabe o nome, quando foi instalado e atualizado, se é do sistema e que veio da Play Store;
+o número da versão fica para o seu tratador.
+
+Os pacotes que todos veem são `android`, `com.android.vending`, `com.google.android.gms`,
+`com.google.android.providers.media.module` e `com.google.android.webview`.
+
+Sem APK, diga você o que o manifesto diria:
+
+```go
+app := e.VM().App()
+app.PackageName, app.TargetSDK = "com.exemplo.app", 34
+app.Queries = []string{"com.whatsapp", "com.nu.production"} // ou "*", para todos
+```
+
+E, para um teste que precisa de um aplicativo instalado e visível em qualquer conta:
 
 ```go
 e, err := emulator.New(emulator.Config{SOPath: so, Device: d, Unit: conta.ID,
 	Packages: []string{"com.whatsapp", "com.android.chrome"}})
 ```
-
-Perguntar por qualquer outro dá `NameNotFoundException`, que é o que um aplicativo recebe tanto de um
-que não existe como de um que ele não pode ver. Dos outros só se sabe o nome do pacote: a versão deles
-fica para o seu tratador. Antes do Android 11 a lista toda fica para ele.
 
 ### Ajustes
 
@@ -285,7 +358,10 @@ diferentes veem valores diferentes na mesma conta.
 ## O que é estimado e o que não existe
 
 - **Estimados:** a fatia de cada operadora, os horários de Wi-Fi, o nome exato da interface móvel, os
-  ajustes e a lista de aplicativos que todos veem. São plausíveis, e não medidos num aparelho.
+  ajustes, os aplicativos de fábrica e os que todos veem. São plausíveis, e não medidos num aparelho.
+- **Quantos têm cada aplicativo:** os 170 nomes foram conferidos um a um na Google Play do Brasil. A proporção
+  segue pesquisas só para WhatsApp, Instagram, Facebook, TikTok, Kwai e Threads (Panorama Mobile Time/Opinion
+  Box); a dos outros é estimada, a partir dos mais baixados no país (AppMagic, pelo Mobile Time).
 - **A rede** é a do momento em que o emulador é criado e não muda enquanto ele roda.
 - **O tipo da rede móvel** (4G, 5G) só aparece em `NetworkInfo`, sempre como LTE. Sinal, antenas e número
   de telefone ficam para o seu tratador.

@@ -53,7 +53,7 @@ type Host struct {
 	// Owner is who has it; nil, or giving nil: that is left to the handler.
 	Owner func() *Owner
 	// PhoneState is whether the application may read what identifies the phone and its SIM;
-	// and Packages are applications that it sees besides those that all do.
+	// and Packages are applications that it sees whatever its manifest says.
 	PhoneState bool
 	Packages   []string
 	// DRM are its schemes of DRM; nil: ClearKey.

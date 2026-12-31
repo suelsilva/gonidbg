@@ -96,8 +96,9 @@ type Config struct {
 	// SIM and the serial number of the owner's phone (see Unit). Since Android 10 only those
 	// of the system may: without it they are refused, as to any other.
 	PhoneState bool
-	// Packages are the applications in the phone that this one sees with a Unit, by their
-	// names, besides itself and those that all see: what it has in <queries>, if it is there.
+	// Packages are applications that are in the phone and that this one sees, with a Unit,
+	// by their names. Without them the owner has some (see Owner.Packages), and an
+	// application is told of those that its manifest lets it see.
 	Packages []string
 	// Battery, if not nil, is the battery at a time of the guest's clock. Without it, it
 	// has the days of any phone, none of them like another: see Unit.
