@@ -187,6 +187,7 @@ What is not as in a phone:
 | `moto-g54` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `galaxy-a54` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits |
 | `redmi-note-12` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo 265 Silver (as a Cortex-A53) | 5.15 | 64 and 32 bits |
+| `moto-g04` | Unisoc T606: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits |
 | `poco-x6` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
@@ -205,6 +206,7 @@ What is not as in a phone:
   end in `SIGILL`, as on the phone.
 - The Galaxy A54 is the SM-A546B: the Android 14 of the one sold in Brazil, the SM-A546E, was not
   found.
+- The Moto G04 has no gyroscope and no compass.
 - The Galaxy A15 has no gyroscope. It is the SM-A155F: the system of the one sold in Brazil,
   the SM-A155M, was not found.
 - Another phone is a file in the same form, for `ReadDevice` or `-device file.json`.
