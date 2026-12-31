@@ -271,9 +271,9 @@ func TestFeatures(t *testing.T) {
 		t.Errorf("%#x, %#x", a, b)
 	}
 	// What Linux lets a program read of a processor with all of them. The values are
-	// those QEMU gives, but for what is not here.
-	for reg, want := range map[uint32]uint64{0xd5380400: 0x0001000000110011, 0xd5380420: 0x21, 0xd5380600: 0x0021111110212120,
-		0xd5380620: 0x0010101101211052, 0xd5380700: 0xff000000, 0xd5380740: 1 << 32, 0xd5380640: 0, 0xd53800a0: 1 << 31} {
+	// those QEMU gives, but for what is not here, and for the newest, which are of the documentation.
+	for reg, want := range map[uint32]uint64{0xd5380400: 0x0001000000110011, 0xd5380420: 0x21, 0xd5380600: 0x1021111110212120,
+		0xd5380620: 0x0010101101211052, 0xd5380700: 1<<60 | 0xff000000, 0xd5380740: 1 << 32, 0xd5380640: 1 << 4, 0xd5380720: 1 << 44, 0xd53800a0: 1 << 31} {
 		c := newTest(t, reg)
 		c.SetFeatures(AllFeatures)
 		if err := c.Run(0, 1); err != nil || c.R[0] != want {
@@ -335,6 +335,7 @@ func TestNewerNeeds(t *testing.T) {
 	for raw, want := range map[uint32]Features{
 		0xd503415f: HasDIT, 0xd53b42a0: HasDIT, 0xd503403f: HasSSBS, 0xd53b42c0: HasSSBS, 0xd65f0bff: HasPACA,
 		0xd500401f: HasFLAGM, 0xd500403f: HasFLAGM2, 0xd500405f: HasFLAGM2, 0x1ee22820: HasFPHP, 0x4e421420: HasASIMDHP,
+		0xd53b2400: HasRNG, 0xd53b2420: HasRNG, 0xd51b2400: 0, 0xd53be0a0: HasECV, 0xd53be0c0: HasECV, 0xd51be0c0: 0,
 		0xd53342a0: 0, 0xd5180600: 0, 0xd503233f: 0, // mrs s2_3_c4_c2_5, a write to an identification register, a hint
 	} {
 		if got := Needs(raw); got != want {
@@ -479,9 +480,79 @@ func TestSomeFeatures(t *testing.T) {
 			}
 		}
 	}
-	for name, f := range map[string]Features{"sb": HasSB, "pacg": HasPACG, "dcpodp": 1 << 32, "flagm2": HasFLAGM2, "frint": HasFRINT, "i8mm": HasI8MM, "bf16": HasBF16, "bti": HasBTI, "asimdfhm": HasASIMDFHM} {
+	for name, f := range map[string]Features{"sb": HasSB, "pacg": HasPACG, "dcpodp": 1 << 32, "flagm2": HasFLAGM2, "frint": HasFRINT, "i8mm": HasI8MM, "bf16": HasBF16, "bti": HasBTI, "rng": 1 << 48, "ecv": 1 << 51, "afp": 1 << 52, "rpres": 1 << 53, "asimdfhm": HasASIMDFHM} {
 		if got := ParseFeatures(name); got != f || got == 0 {
 			t.Errorf("%s is %#x", name, uint64(got))
 		}
+	}
+}
+
+// The Oryon of a Snapdragon 8 Elite: what a Galaxy S25+ says in /proc/cpuinfo
+// (github.com/hrw/arm-socs-table, 115), against ID_AA64ISAR0_EL1 as read in a OnePlus Ace 6
+// (github.com/SUlTlUS/hackios-oneplus-ace6-plq110), without the field that Linux hides: TLB.
+const oryon = "fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 " +
+	"asimdfhm dit uscat ilrcpc flagm ssbs sb paca pacg dcpodp flagm2 frint i8mm bf16 rng bti ecv afp rpres"
+
+func TestOryon(t *testing.T) {
+	f := ParseFeatures(oryon)
+	if f.String() != oryon {
+		t.Errorf("not all that it says: %s", f)
+	}
+	for raw, want := range map[uint32]uint64{
+		0xd5380600: 0x1221111110212120 &^ (0xf << 56),                           // id_aa64isar0_el1
+		0xd5380640: 1 << 4, 0xd5380720: 1 << 44, 0xd5380700: 1<<60 | 0xff000000, // isar2, mmfr1, mmfr0
+	} {
+		c := newTest(t, raw)
+		c.SetFeatures(f)
+		if err := c.Run(0, 1); err != nil || c.R[0] != want {
+			t.Errorf("%s: %#x, %v, want %#x", Disasm(raw, 0), c.R[0], err, want)
+		}
+	}
+
+	words := []uint32{
+		0xd53b2400,             // mrs x0, rndr
+		0xd53b2421,             // mrs x1, rndrrs
+		0xd53be0a2, 0xd53be0c3, // mrs x2, cntpctss_el0; mrs x3, cntvctss_el0
+		0xd51b4404, 0xd53b4405, // msr fpcr, x4; mrs x5, fpcr
+	}
+	c := newTest(t, words...)
+	c.SetFeatures(f)
+	c.R[4] = 0xffffffff
+	n := byte(0)
+	c.Random = func(b []byte) {
+		for i := range b {
+			n++
+			b[i] = n
+		}
+	}
+	c.NZCV = 0xf0000000
+	if err := c.Run(0, 6); err != nil || c.R[0] != 0x0807060504030201 || c.R[1] != 0x100f0e0d0c0b0a09 || c.NZCV != 0 {
+		t.Errorf("%v: %#x, %#x, flags %#x", err, c.R[0], c.R[1], c.NZCV)
+	}
+	if c.R[2] == 0 || c.R[3] != c.R[2]+1 {
+		t.Errorf("the counter: %d, %d", c.R[2], c.R[3])
+	}
+	if c.R[5] != fpcrMask|fpcrAFP {
+		t.Errorf("fpcr %#x", c.R[5])
+	}
+
+	c = newTest(t, words[0]) // with no numbers ready
+	c.SetFeatures(f)
+	c.R[0] = 9
+	if err := c.Run(0, 1); err != nil || c.R[0] != 0 || c.NZCV != 1<<30 {
+		t.Errorf("%v: %#x, flags %#x", err, c.R[0], c.NZCV)
+	}
+	for _, raw := range words[:4] { // which a processor of before does not have
+		c = newTest(t, raw)
+		c.SetFeatures(f &^ (HasRNG | HasECV))
+		if err := c.Run(0, 1); err == nil {
+			t.Errorf("%s runs without its feature", Disasm(raw, 0))
+		}
+	}
+	c = newTest(t, words[4], words[5])
+	c.SetFeatures(f &^ HasAFP)
+	c.R[4] = 7
+	if err := c.Run(0, 2); err != nil || c.R[5] != 0 {
+		t.Errorf("fpcr without afp: %v, %#x", err, c.R[5])
 	}
 }

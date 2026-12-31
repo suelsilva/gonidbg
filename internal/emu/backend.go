@@ -314,4 +314,6 @@ type ProcessorNamer interface {
 	SetProcessor(midr, frequency uint64)
 	// SetFeatures says which instructions it has. It comes before any of them runs.
 	SetFeatures(arm64.Features)
+	// SetRandom gives the source of the numbers of its own generator.
+	SetRandom(func([]byte))
 }

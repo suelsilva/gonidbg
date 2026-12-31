@@ -15,8 +15,8 @@ else was looked at for each, and agrees with its file or is explained in the fil
 | label | the regulatory labels in the maker's own system | the countries of this exact number |
 
 GSMArena was asked for some only: it limits how much is read. For those approved in Brazil
-the memory and the storage are of a version sold there, by its press, but for four that it
-does not say: `poco-c71`, `redmi-note-12-pro-5g`, `redmi-note-13-5g` and `redmi-note-13-pro-5g`.
+the memory and the storage are of a version sold there, by its press, but for five that it
+does not say: `poco-c71`, `poco-f8-pro`, `redmi-note-12-pro-5g`, `redmi-note-13-5g` and `redmi-note-13-pro-5g`.
 
 | Phone | Number | Confirmed by |
 | --- | --- | --- |
@@ -53,6 +53,12 @@ does not say: `poco-c71`, `redmi-note-12-pro-5g`, `redmi-note-13-5g` and `redmi-
 | `galaxy-s24-ultra-android15` | SM-S928B | system, owner, parts, Play, sheet, GSMArena, Anatel |
 | `galaxy-s24-ultra` | SM-S928B | system, owner, parts, Play, sheet, GSMArena, Anatel |
 | `galaxy-s24` | SM-S921B | system, owner, parts, Play, sheet, GSMArena, Anatel |
+| `galaxy-s25-android15` | SM-S931B | system, owner, parts, Anatel |
+| `galaxy-s25-android16` | SM-S931B | system, owner, parts, Anatel |
+| `galaxy-s25-edge-android16` | SM-S937B | system, owner, parts, Anatel |
+| `galaxy-s25-plus-android16` | SM-S936B | system, owner, parts, Anatel |
+| `galaxy-s25-ultra-android15` | SM-S938B | system, owner, parts, Anatel |
+| `galaxy-s25-ultra-android16` | SM-S938B | system, owner, parts, Anatel |
 | `galaxy-z-flip3` | SM-F711B | system, owner, Play, sheet, Anatel |
 | `galaxy-z-flip5` | SM-F731B | system, owner, parts, Play, sheet, GSMArena, Anatel |
 | `galaxy-z-flip6` | SM-F741B | system, owner, parts, Play, sheet, GSMArena, Anatel |
@@ -99,6 +105,7 @@ does not say: `poco-c71`, `redmi-note-12-pro-5g`, `redmi-note-13-5g` and `redmi-
 | `motorola-razr-50-ultra-android15` | XT2451-3 | system, owner, Play, sheet, Anatel, label |
 | `motorola-razr-50-ultra` | XT2451-3 | system, owner, Play, sheet, Anatel, label |
 | `motorola-razr-50` | XT2453-1 | system, owner, Play, sheet, Anatel, label |
+| `motorola-razr-60-ultra-android15` | XT2551-6 | system, owner, parts, Anatel, label |
 | `pixel-6-android15` | Pixel 6 | system, owner, parts, Play, sheet, GSMArena |
 | `pixel-6-pro-android15` | Pixel 6 Pro | system, owner, parts, Play, sheet |
 | `pixel-6` | Pixel 6 | system, owner, parts, Play, sheet, GSMArena |
@@ -133,6 +140,7 @@ does not say: `poco-c71`, `redmi-note-12-pro-5g`, `redmi-note-13-5g` and `redmi-
 | `poco-f6-pro` | 23113RKC6G | system, owner, parts, Play, sheet |
 | `poco-f7-android15` | 25053PC47G | system, owner, parts, sheet |
 | `poco-f7-android16` | 25053PC47G | system, owner, parts, sheet |
+| `poco-f8-pro-android16` | 2510DPC44G | system, owner, parts, Anatel |
 | `poco-m6-pro-android15` | 2312FPCA6G | system, owner, parts, Play, sheet |
 | `poco-m6-pro` | 2312FPCA6G | system, owner, parts, Play, sheet |
 | `poco-m7-android16` | 25062PC34G | system, owner, parts |

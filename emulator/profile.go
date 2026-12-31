@@ -381,6 +381,7 @@ func (e *Emulator) setupProfile() error {
 			if e.abi.ptr == 8 {
 				f := d.features()
 				be.SetFeatures(f)
+				be.SetRandom(func(b []byte) { e.kctx.Random(b) })
 				e.hwcap, e.hwcap2 = f.HWCap()
 				e.kctx.HasBTI = f&arm64.HasBTI != 0
 				e.fs.CPUFeatures = f.String()

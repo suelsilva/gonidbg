@@ -59,6 +59,9 @@ type CPU struct {
 
 	Mem Memory
 
+	// Random fills what RNDR gives. Without it there is never a number ready.
+	Random func([]byte)
+
 	// Instructions retired since the CPU was created; also CNTVCT_EL0, which
 	// keeps guest time deterministic.
 	icount   uint64

@@ -1,6 +1,7 @@
 package arm64
 
 import (
+	"encoding/binary"
 	"math"
 	"math/bits"
 )
@@ -237,6 +238,11 @@ func opAxflag(c *CPU, _ *inst) {
 var (
 	regDIT  = sysreg(3, 3, 4, 2, 5)
 	regSSBS = sysreg(3, 3, 4, 2, 6)
+
+	regRNDR     = sysreg(3, 3, 2, 4, 0)
+	regRNDRRS   = sysreg(3, 3, 2, 4, 1)
+	regCNTPCTSS = sysreg(3, 3, 14, 0, 5)
+	regCNTVCTSS = sysreg(3, 3, 14, 0, 6)
 )
 
 func (c *CPU) decodeNewerSys(in *inst, raw uint32) Features {
@@ -322,6 +328,19 @@ func (c *CPU) decodeNewerSys(in *inst, raw uint32) Features {
 				return HasDIT
 			}
 			return HasSSBS
+		case regRNDR, regRNDRRS:
+			if read {
+				in.fn = opRndr
+				return HasRNG
+			}
+			return 0
+		case regCNTPCTSS, regCNTVCTSS: // the counter, which here is always in order
+			if read {
+				in.imm = uint64(regCNTVCT)
+				in.fn = opMrs
+				return HasECV
+			}
+			return 0
 		}
 		if v, ok := c.idRegister(reg); ok && read {
 			in.imm2 = v
@@ -330,6 +349,19 @@ func (c *CPU) decodeNewerSys(in *inst, raw uint32) Features {
 		}
 	}
 	return 0
+}
+
+// opRndr gives 8 random bytes and clears the flags. With no source of them it fails as
+// the architecture has it: zero, and Z.
+func opRndr(c *CPU, i *inst) {
+	v, flags := uint64(0), uint32(1<<30)
+	if c.Random != nil {
+		var b [8]byte
+		c.Random(b[:])
+		v, flags = binary.LittleEndian.Uint64(b[:]), 0
+	}
+	c.R[i.rd], c.NZCV = v, flags
+	c.PC += 4
 }
 
 // The bits of the state that DIT and SSBS are read in. Neither changes what a program

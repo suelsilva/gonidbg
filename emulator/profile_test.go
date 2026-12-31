@@ -186,6 +186,14 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 		{"xiaomi-13-lite-android15", 0x411fd461, 19200000, "2419200", "0xd47", 4, true, 8},
 		{"redmi-note-12-android15", 0x51af8014, 19200000, "2803200", "0xd09", 4, true, 8},
 		{"motorola-edge-40-android15", 0x412fd050, 13000000, "2600000", "0xd41", 4, true, 8},
+		{"galaxy-s25-android15", 0x514f0014, 19200000, "4473600", "0x001", 8, false, 8},
+		{"galaxy-s25-android16", 0x514f0014, 19200000, "4473600", "0x001", 8, false, 8},
+		{"galaxy-s25-plus-android16", 0x514f0014, 19200000, "4473600", "0x001", 8, false, 8},
+		{"galaxy-s25-ultra-android15", 0x514f0014, 19200000, "4473600", "0x001", 8, false, 8},
+		{"galaxy-s25-ultra-android16", 0x514f0014, 19200000, "4473600", "0x001", 8, false, 8},
+		{"galaxy-s25-edge-android16", 0x514f0014, 19200000, "4473600", "0x001", 8, false, 8},
+		{"motorola-razr-60-ultra-android15", 0x514f0014, 19200000, "4320000", "0x001", 8, false, 8},
+		{"poco-f8-pro-android16", 0x514f0014, 19200000, "4320000", "0x001", 8, false, 8},
 	} {
 		t.Run(phone.name, func(t *testing.T) {
 			d, err := KnownDevice(phone.name)
@@ -291,7 +299,8 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 				t.Fatal(err)
 			}
 			// An instruction is there if its feature is announced, and only then.
-			for feature, insn := range map[string]uint32{"atomics": 0x88e0fc42 /* casal w0, w2, [x2] */, "asimddp": 0x6e809400 /* udot v0.4s, v0.16b, v0.16b */, "sha3": 0xce000000 /* eor3 v0.16b, v0.16b, v0.16b, v0.16b */} {
+			for feature, insn := range map[string]uint32{"atomics": 0x88e0fc42 /* casal w0, w2, [x2] */, "asimddp": 0x6e809400 /* udot v0.4s, v0.16b, v0.16b */, "sha3": 0xce000000, /* eor3 v0.16b, v0.16b, v0.16b, v0.16b */
+				"rng": 0xd53b2400 /* mrs x0, rndr */, "ecv": 0xd53be0c0 /* mrs x0, cntvctss_el0 */} {
 				at := code + 64
 				_ = e.WriteBytes(at, binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(nil, insn), 0xd65f03c0))
 				_, err := e.CallFunc(at, 0, 0, buf+64)
@@ -316,7 +325,7 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 // What comes with the emulator is of models: nothing in it is of one phone.
 func TestKnownDevicesAreNobodys(t *testing.T) {
 	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone_?num|barcode`)
-	if len(KnownDevices()) < 158 {
+	if len(KnownDevices()) < 166 {
 		t.Error(KnownDevices())
 	}
 	for _, name := range KnownDevices() {

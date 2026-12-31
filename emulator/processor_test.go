@@ -134,3 +134,35 @@ func TestProcessorOfToday(t *testing.T) {
 		t.Errorf("on a processor without atomics: %v", err)
 	}
 }
+
+// The random numbers of the processor come from where all of the emulator's do, and are the
+// same again with the same seed.
+func TestProcessorsRandomNumbers(t *testing.T) {
+	numbers := func(seed int64) [2]uint64 {
+		d, err := KnownDevice("galaxy-s25-android16")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := New(Config{Device: d, RandSeed: seed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer e.Close()
+		code := e.Alloc(4096, ProtRead|ProtWrite|emu.ProtExec)
+		// mrs x0, rndr; csinv x0, x0, xzr, ne; ret
+		if err := e.WriteBytes(code, []byte{0x00, 0x24, 0x3b, 0xd5, 0x00, 0x10, 0x9f, 0xda, 0xc0, 0x03, 0x5f, 0xd6}); err != nil {
+			t.Fatal(err)
+		}
+		var n [2]uint64
+		for i := range n {
+			if n[i], err = e.CallFunc(code); err != nil || n[i] == 0 || n[i] == ^uint64(0) {
+				t.Fatalf("%#x, %v", n[i], err)
+			}
+		}
+		return n
+	}
+	a, b, c := numbers(7), numbers(7), numbers(8)
+	if a != b || a == c || a[0] == a[1] {
+		t.Errorf("%#x, %#x and with another seed %#x", a, b, c)
+	}
+}

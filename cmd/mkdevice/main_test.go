@@ -591,7 +591,7 @@ func TestRecipes(t *testing.T) {
 		for _, c := range r.Cores {
 			k := coreKinds[c.Kind]
 			for range c.Count {
-				if want := fmt.Sprintf("CPU implementer\t: 0x%x\nCPU architecture: 8\nCPU variant\t: 0x%x\nCPU part\t: 0x%x\nCPU revision\t: %d", k.maker, k.variant, k.part, k.revision); !strings.HasSuffix(cores[n], want) {
+				if want := fmt.Sprintf("CPU implementer\t: 0x%x\nCPU architecture: 8\nCPU variant\t: 0x%x\nCPU part\t: 0x%03x\nCPU revision\t: %d", k.maker, k.variant, k.part, k.revision); !strings.HasSuffix(cores[n], want) {
 					t.Errorf("%s: core %d is not a %s: %s", r.Name, n, c.Kind, cores[n])
 				}
 				if speed := d.Files[fmt.Sprintf("%s/cpu%d/cpufreq/cpuinfo_max_freq", cpuDir, n)]; c.Max != 0 && speed != fmt.Sprintln(c.Max) {

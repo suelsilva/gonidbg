@@ -175,6 +175,9 @@ func (h funcHook) Remove() error {
 // SetFeatures implements ProcessorNamer.
 func (b *interpBackend) SetFeatures(f arm64.Features) { b.c.SetFeatures(f) }
 
+// SetRandom implements ProcessorNamer.
+func (b *interpBackend) SetRandom(f func([]byte)) { b.c.Random = f }
+
 // SetProcessor implements ProcessorNamer.
 func (b *interpBackend) SetProcessor(midr, frequency uint64) {
 	b.c.MIDR = midr

@@ -309,6 +309,14 @@ func sysregName(reg uint32) string {
 		return "dit"
 	case regSSBS:
 		return "ssbs"
+	case regRNDR:
+		return "rndr"
+	case regRNDRRS:
+		return "rndrrs"
+	case regCNTPCTSS:
+		return "cntpctss_el0"
+	case regCNTVCTSS:
+		return "cntvctss_el0"
 	case regCTR:
 		return "ctr_el0"
 	case regDCZID:

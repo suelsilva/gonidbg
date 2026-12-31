@@ -170,7 +170,10 @@ What is not as in a phone:
   keys nobody can read. A wrong one is a `SIGILL` at the check, as with `FEAT_FPAC`.
 - `BTI` marks do nothing: a jump to where there is none is not refused.
 - Atomics that cross 16 bytes work, where a phone gives `SIGBUS`.
-- `FPCR`'s rounding mode counts only in conversions, and `FPSR` has only `QC`, as before.
+- `FPCR`'s rounding mode counts only in conversions, and `FPSR` has only `QC`, as before. The
+  modes of `FEAT_AFP`, in processors that have it, are kept as they are written, and change
+  nothing: `NEP`, `AH` (which `FEAT_RPRES` goes with) and `FIZ`.
+- `RNDR` never runs out of numbers: they are those of `getrandom`.
 
 ## The phones
 
@@ -235,6 +238,12 @@ go run ./cmd/sotrace -aparelhos BR
 | `galaxy-s24-plus` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | BR |
 | `galaxy-s24-ultra` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | BR |
 | `galaxy-s24-ultra-android15` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | BR |
+| `galaxy-s25-android15` | Snapdragon 8 Elite: 2 Oryon-Phoenix-L and 6 Oryon-Phoenix-M | 6.6 | 64 bits only | BR |
+| `galaxy-s25-android16` | Snapdragon 8 Elite: 2 Oryon-Phoenix-L and 6 Oryon-Phoenix-M | 6.6 | 64 bits only | BR |
+| `galaxy-s25-edge-android16` | Snapdragon 8 Elite: 2 Oryon-Phoenix-L and 6 Oryon-Phoenix-M | 6.6 | 64 bits only | BR |
+| `galaxy-s25-plus-android16` | Snapdragon 8 Elite: 2 Oryon-Phoenix-L and 6 Oryon-Phoenix-M | 6.6 | 64 bits only | BR |
+| `galaxy-s25-ultra-android15` | Snapdragon 8 Elite: 2 Oryon-Phoenix-L and 6 Oryon-Phoenix-M | 6.6 | 64 bits only | BR |
+| `galaxy-s25-ultra-android16` | Snapdragon 8 Elite: 2 Oryon-Phoenix-L and 6 Oryon-Phoenix-M | 6.6 | 64 bits only | BR |
 | `galaxy-z-flip3` | Snapdragon 888: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
 | `galaxy-z-flip5` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-z-flip6` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | BR |
@@ -278,6 +287,7 @@ go run ./cmd/sotrace -aparelhos BR
 | `motorola-razr-50-android15` | Dimensity 7300X: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR, AU, ES, GB, IN, IT, MX, PL |
 | `motorola-razr-50-ultra` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, AU, ES, GB, IN, IT, KR, MX |
 | `motorola-razr-50-ultra-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, AU, ES, GB, IN, IT, KR, MX |
+| `motorola-razr-60-ultra-android15` | Snapdragon 8 Elite: 2 Oryon-Phoenix-L and 6 Oryon-Phoenix-M | 6.6 | 64 bits only | BR, AR, ES, GB, IT, MX, RU |
 | `pixel-6` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | |
 | `pixel-6-android15` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 6.1 | 64 and 32 bits | |
 | `pixel-6-pro-android15` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 6.1 | 64 and 32 bits | |
@@ -312,6 +322,7 @@ go run ./cmd/sotrace -aparelhos BR
 | `poco-f6-pro-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | |
 | `poco-f7-android15` | Snapdragon 8s Gen 4: 1 Cortex-X4 and 7 Cortex-A720 | 6.6 | 64 bits only | |
 | `poco-f7-android16` | Snapdragon 8s Gen 4: 1 Cortex-X4 and 7 Cortex-A720 | 6.6 | 64 bits only | |
+| `poco-f8-pro-android16` | Snapdragon 8 Elite: 2 Oryon-Phoenix-L and 6 Oryon-Phoenix-M | 6.6 | 64 bits only | BR |
 | `poco-m6-pro` | Helio G99 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | |
 | `poco-m6-pro-android15` | Helio G99 Ultra: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | |
 | `poco-m7-android16` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits | |
@@ -366,11 +377,14 @@ go run ./cmd/sotrace -aparelhos BR
 - The names of the chips, the memory, the screens, the speeds and the sensors, with their
   names and makers, are those of real phones: Google Play's catalogue of devices, as
   exported by one of its developers, and deviceinfo.app, to which their owners send them.
-- The processors are of three kinds. Those with a Cortex-A510 or newer are of Armv9, here with
+- The processors are of four kinds. Those with a Cortex-A510 or newer are of Armv9, here with
   what they have of Armv8 up to 8.7. Those with a Cortex-A55 and no newer are of Armv8.2: an
   instruction that they do not announce, such as those of SHA-3, is not there, as on the
   phone. Those of the Snapdragon 680 and 685 (Galaxy A05s, Redmi 15, Note 12 and Note 13, POCO
   M7) are of Armv8.0: the atomics of Armv8.1, and all that came after, end in `SIGILL`.
+  Those of the Snapdragon 8 Elite (Galaxy S25, Razr 60 Ultra, POCO F8 Pro) have Qualcomm's own
+  cores, with random numbers from an instruction: their `/proc/cpuinfo` was compared with those
+  of two real phones, and is the same line by line.
 - An application does not see all of the properties: which ones it cannot read (`Hidden`) was
   worked out from the SELinux policy of each phone, and it is as if they were not there. They
   differ. `ro.debuggable` and `ro.secure`, for one, are out of reach only where the vendor's
@@ -388,7 +402,9 @@ go run ./cmd/sotrace -aparelhos BR
   the Galaxy the system of the one sold in Brazil was not found, and it is that of another
   country, with another name, model and build.
 - Not here, for want of something that says them:
-  - phones with a Snapdragon 8 Elite: what their processor announces was not found;
+  - phones with a Snapdragon 8 Elite Gen 5 (Galaxy S26 Ultra): it announces SVE2 and SME, and
+    there are no instructions of those here;
+  - the Razr 60 Ultra with Android 16: the system that was found is of the Chinese edition;
   - those of OnePlus, OPPO and realme, whose init joins the properties of parts of its own, and
     those of Nothing, whose system does not say the memory of Java;
   - the Galaxy A13 5G and the Redmi A3, whose systems run 32-bit applications only.

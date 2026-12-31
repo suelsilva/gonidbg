@@ -30,6 +30,8 @@ const (
 	features82 = "fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp"
 	features90 = "fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp " +
 		"sha512 asimdfhm dit uscat ilrcpc flagm ssbs sb paca pacg dcpodp flagm2 frint i8mm bf16 bti"
+	featuresOryon = "fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp " +
+		"sha512 asimdfhm dit uscat ilrcpc flagm ssbs sb paca pacg dcpodp flagm2 frint i8mm bf16 rng bti ecv afp rpres"
 )
 
 const arm, qualcomm = 0x41, 0x51
@@ -50,6 +52,8 @@ var coreKinds = map[string]struct {
 	"cortex-a55": {arm, 0xd05, 2, 0, features82}, "cortex-a76": {arm, 0xd0b, 4, 1, features82}, "cortex-a78": {arm, 0xd41, 1, 1, features82},
 	"cortex-a510": {arm, 0xd46, 1, 1, features90}, "cortex-a710": {arm, 0xd47, 2, 0, features90}, "cortex-a715": {arm, 0xd4d, 1, 0, features90}, "cortex-x3": {arm, 0xd4e, 1, 1, features90},
 	"cortex-a520": {arm, 0xd80, 0, 1, features90}, "cortex-a720": {arm, 0xd81, 0, 1, features90}, "cortex-x4": {arm, 0xd82, 0, 1, features90},
+	// Of the Snapdragon 8 Elite, as a Galaxy S25+ says it: github.com/hrw/arm-socs-table, 115.
+	"oryon-phoenix-m": {qualcomm, 0x001, 4, 4, featuresOryon}, "oryon-phoenix-l": {qualcomm, 0x001, 3, 4, featuresOryon},
 }
 
 // codenames are what some device trees call them.
@@ -307,7 +311,7 @@ func cpuFiles(cores []Core, timer int) (map[string]string, error) {
 		k := coreKinds[c.Kind]
 		for range c.Count {
 			fmt.Fprintf(&info, "processor\t: %d\nBogoMIPS\t: %d.%02d\nFeatures\t: %s\nCPU implementer\t: 0x%x\nCPU architecture: 8\n"+
-				"CPU variant\t: 0x%x\nCPU part\t: 0x%x\nCPU revision\t: %d\n\n", n, timer/500000, timer/5000%100, features, k.maker, k.variant, k.part, k.revision)
+				"CPU variant\t: 0x%x\nCPU part\t: 0x%03x\nCPU revision\t: %d\n\n", n, timer/500000, timer/5000%100, features, k.maker, k.variant, k.part, k.revision)
 			dir := fmt.Sprintf("%s/cpu%d/cpufreq/cpuinfo_", cpuDir, n)
 			files[dir+"min_freq"], files[dir+"max_freq"] = fmt.Sprintln(c.Min), fmt.Sprintln(c.Max)
 			n++

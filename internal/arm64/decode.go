@@ -638,6 +638,9 @@ func opMsr(c *CPU, i *inst) {
 		c.NZCV = uint32(v) & 0xf0000000
 	case regFPCR:
 		c.FPCR = uint32(v) & fpcrMask
+		if c.features&HasAFP != 0 {
+			c.FPCR |= uint32(v) & fpcrAFP
+		}
 	case regFPSR:
 		c.FPSR = uint32(v) & fpsrMask
 	case regTPIDR:
@@ -650,6 +653,7 @@ func opMsr(c *CPU, i *inst) {
 // DZE IOE / QC IDC IXC UFC OFC DZC IOC), as QEMU masks them.
 const (
 	fpcrMask = 0x07ff9f00
+	fpcrAFP  = 7 // NEP AH FIZ
 	fpsrMask = 0xf800009f
 )
 

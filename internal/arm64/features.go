@@ -47,14 +47,19 @@ const (
 	HasFRINT  Features = 1 << (32 + 8)
 	HasI8MM   Features = 1 << (32 + 13)
 	HasBF16   Features = 1 << (32 + 14)
+	HasRNG    Features = 1 << (32 + 16)
 	HasBTI    Features = 1 << (32 + 17)
+	HasECV    Features = 1 << (32 + 19)
+	HasAFP    Features = 1 << (32 + 20) // the bits of FPCR are kept, and change nothing
+	HasRPRES  Features = 1 << (32 + 21) // which counts only with FPCR.AH
 )
 
 const (
 	// BaseFeatures are those that every CPU here has: a Cortex-A72's.
 	BaseFeatures = HasFP | HasASIMD | HasEVTSTRM | HasAES | HasPMULL | HasSHA1 | HasSHA2 | HasCRC32
 	// AllFeatures are those there are instructions for.
-	AllFeatures = (HasDCPODP<<1-1)&^hasSVE | HasFLAGM2 | HasFRINT | HasI8MM | HasBF16 | HasBTI
+	AllFeatures = (HasDCPODP<<1-1)&^hasSVE | HasFLAGM2 | HasFRINT | HasI8MM | HasBF16 | HasRNG | HasBTI |
+		HasECV | HasAFP | HasRPRES
 )
 
 // featureNames has the names of /proc/cpuinfo, by bit.
@@ -62,7 +67,7 @@ var featureNames = [64]string{
 	"fp", "asimd", "evtstrm", "aes", "pmull", "sha1", "sha2", "crc32", "atomics", "fphp", "asimdhp", "cpuid",
 	"asimdrdm", "jscvt", "fcma", "lrcpc", "dcpop", "sha3", "sm3", "sm4", "asimddp", "sha512", "sve", "asimdfhm",
 	"dit", "uscat", "ilrcpc", "flagm", "ssbs", "sb", "paca", "pacg", "dcpodp",
-	39: "flagm2", 40: "frint", 45: "i8mm", 46: "bf16", 49: "bti",
+	39: "flagm2", 40: "frint", 45: "i8mm", 46: "bf16", 48: "rng", 49: "bti", 51: "ecv", 52: "afp", 53: "rpres",
 }
 
 // ParseFeatures reads a list as that of /proc/cpuinfo. What there is no instruction for
@@ -130,6 +135,7 @@ func (c *CPU) idRegister(reg uint32) (uint64, bool) {
 		field(48, 1, HasASIMDFHM)
 		field(52, 1, HasFLAGM)
 		field(52, 2, HasFLAGM2)
+		field(60, 1, HasRNG)
 	case regIDAA64ISAR1:
 		field(0, 1, HasDCPOP)
 		field(0, 2, HasDCPODP)
@@ -153,6 +159,11 @@ func (c *CPU) idRegister(reg uint32) (uint64, bool) {
 		field(4, 2, HasSSBS)
 	case regIDAA64MMFR0:
 		v = 0xff000000
+		field(60, 1, HasECV)
+	case sysreg(3, 0, 0, 7, 1): // ID_AA64MMFR1_EL1
+		field(44, 1, HasAFP)
+	case sysreg(3, 0, 0, 6, 2): // ID_AA64ISAR2_EL1
+		field(4, 1, HasRPRES)
 	case sysreg(3, 0, 0, 7, 2): // ID_AA64MMFR2_EL1
 		field(32, 1, HasUSCAT)
 	}
