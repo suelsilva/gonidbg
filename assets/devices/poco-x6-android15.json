@@ -27,8 +27,8 @@
   },
   "sensors": [
     {
-      "name": "bmi26x Accelerometer Non-wakeup",
-      "vendor": "BOSCH",
+      "name": "lsm6dso Accelerometer Non-wakeup",
+      "vendor": "STMicro",
       "version": 1,
       "handle": 1,
       "type": 1,
@@ -43,8 +43,8 @@
       "mode": "continuous"
     },
     {
-      "name": "bmi26x Accelerometer-Uncalibrated Non-wakeup",
-      "vendor": "BOSCH",
+      "name": "lsm6dso Accelerometer-Uncalibrated Non-wakeup",
+      "vendor": "STMicro",
       "version": 1,
       "handle": 2,
       "type": 35,
@@ -90,8 +90,8 @@
       "mode": "continuous"
     },
     {
-      "name": "bmi26x Gyroscope Non-wakeup",
-      "vendor": "BOSCH",
+      "name": "lsm6dso Gyroscope Non-wakeup",
+      "vendor": "STMicro",
       "version": 1,
       "handle": 5,
       "type": 4,
@@ -105,8 +105,8 @@
       "mode": "continuous"
     },
     {
-      "name": "bmi26x Gyroscope-Uncalibrated Non-wakeup",
-      "vendor": "BOSCH",
+      "name": "lsm6dso Gyroscope-Uncalibrated Non-wakeup",
+      "vendor": "STMicro",
       "version": 1,
       "handle": 6,
       "type": 16,

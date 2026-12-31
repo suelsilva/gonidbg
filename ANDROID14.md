@@ -176,6 +176,7 @@ What is not as in a phone:
 
 `KnownDevice` has these, with the Android 14 that their makers published, unless the name says another. Each file in
 `assets/devices` says where every part of it comes from, and what in it is estimated.
+[PHONES.md](PHONES.md) has what confirms each.
 
 The last column is `Countries`: where that exact model number was approved for sale, with the
 record that says so in the file. `BR` is always the number of its approval by Anatel, from
@@ -219,6 +220,7 @@ go run ./cmd/sotrace -aparelhos BR
 | `galaxy-m14` | Exynos 1330: 2 Cortex-A78 and 6 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-m35-android16` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-m54` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
+| `galaxy-s21` | Exynos 2100: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
 | `galaxy-s21-ultra` | Exynos 2100: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
 | `galaxy-s23` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A715, 2 Cortex-A710 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-s23-fe` | Exynos 2200: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | BR |
@@ -245,7 +247,11 @@ go run ./cmd/sotrace -aparelhos BR
 | `moto-g34-android15` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR, MX |
 | `moto-g54` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
 | `moto-g54-android15` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `moto-g55-android15` | Dimensity 7025: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR, CL, CO, MX |
 | `moto-g73` | Dimensity 930: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `moto-g75` | Snapdragon 6 Gen 3: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `moto-g75-android15` | Snapdragon 6 Gen 3: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
+| `moto-g75-android16` | Snapdragon 6 Gen 3: 4 Cortex-A78 and 4 Cortex-A55 | 6.6 | 64 and 32 bits | BR |
 | `moto-g84` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR, AR, MX |
 | `moto-g84-android15` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR, AR, MX |
 | `moto-g85` | Snapdragon 6s Gen 3: 2 Cortex-A78 and 6 Cortex-A55 | 6.1 | 64 bits only | BR, AR, MX |
@@ -257,6 +263,8 @@ go run ./cmd/sotrace -aparelhos BR
 | `motorola-edge-50-fusion` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR, AR, MX |
 | `motorola-edge-50-fusion-android15` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR, AR, MX |
 | `motorola-edge-50-fusion-android16` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR, AR, MX |
+| `motorola-edge-50-neo` | Dimensity 7300: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR, CO, MX |
+| `motorola-edge-50-neo-android16` | Dimensity 7300: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR, CO, MX |
 | `motorola-edge-50-ultra` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, CL, CO, IN, MX, PE |
 | `motorola-edge-50-ultra-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, CL, CO, IN, MX, PE |
 | `motorola-edge-60-fusion-android15` | Dimensity 7300: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR, AR, MX |
@@ -376,6 +384,7 @@ go run ./cmd/sotrace -aparelhos BR
   - those of OnePlus, OPPO and realme, whose init joins the properties of parts of its own, and
     those of Nothing, whose system does not say the memory of Java;
   - the Galaxy A13 5G and the Redmi A3, whose systems run 32-bit applications only.
+  - the Moto G53, whose Android 14 was found only in the edition of China.
 - Another phone is a file in the same form, for `ReadDevice` or `-device file.json`.
 
 `cmd/mkdevice` makes the files, from the system that the maker published, unpacked in a

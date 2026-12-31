@@ -8,7 +8,7 @@
     "ro.soc.model is what phones of this model say (deviceinfo.app), and Google Play knows.",
     "Kernel: read from the boot image of the same system.",
     "Processor: which cores it has and their highest speeds are what phones of this model say (deviceinfo.app). The lowest speeds, and the exact highest ones, are those of the chip in Linux.",
-    "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Ranges and resolutions are of the parts' data sheets. Estimated: power, rates, buffers and the order. The maker's own kinds are left out.",
+    "Sensors: the phone that deviceinfo.app has is Japanese (SCG11): the light sensor is that of an SM-F926B, by Device Info HW. Otherwise, which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Ranges and resolutions are of the parts' data sheets. Estimated: power, rates, buffers and the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in phones of this model, to within 1 MB. The rest of /proc/meminfo is estimated, for the 12 GB model.",
     "Storage: that of a version sold in Brazil, by its press. What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
@@ -153,8 +153,8 @@
       "mode": "continuous"
     },
     {
-      "name": "TMD4907 Light Ambient Light Sensor Non-wakeup",
-      "vendor": "AMS",
+      "name": "STK3A8X Light Ambient Light Sensor Non-wakeup",
+      "vendor": "sensortek",
       "version": 1,
       "handle": 7,
       "type": 5,
