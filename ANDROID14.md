@@ -183,6 +183,7 @@ What is not as in a phone:
 | `moto-g84` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits |
 | `galaxy-s24` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
 | `galaxy-s23` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A715, 2 Cortex-A710 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
+| `moto-g73` | Dimensity 930: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `moto-g54` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `galaxy-a54` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits |
 | `redmi-note-12` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo 265 Silver (as a Cortex-A53) | 5.15 | 64 and 32 bits |
