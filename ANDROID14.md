@@ -248,6 +248,17 @@ What is not as in a phone:
 | `motorola-razr-50-android15` | Dimensity 7300X: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
 | `xiaomi-13-ultra-android16` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
 | `poco-f5-pro-android15` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
+| `galaxy-a34-android15` | Dimensity 1080: 2 Cortex-A78 and 6 Cortex-A55 | 6.6 | 64 and 32 bits |
+| `galaxy-s24-plus` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
+| `galaxy-z-flip3` | Snapdragon 888: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits |
+| `galaxy-a52` | Snapdragon 720G: 2 Kryo-4xx-Gold and 6 Kryo-4xx-Silver | 4.14 | 64 and 32 bits |
+| `galaxy-a72` | Snapdragon 720G: 2 Kryo-4xx-Gold and 6 Kryo-4xx-Silver | 4.14 | 64 and 32 bits |
+| `xiaomi-14` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only |
+| `xiaomi-14-ultra-android15` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only |
+| `poco-f6-pro-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
+| `xiaomi-12-android15` | Snapdragon 8 Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
+| `poco-x4-gt` | Dimensity 8100: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `poco-x6-pro-android15` | Dimensity 8300 Ultra: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.

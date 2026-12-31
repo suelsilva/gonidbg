@@ -42,6 +42,7 @@ var coreKinds = map[string]struct {
 	features                       string
 }{
 	"cortex-a73": {arm, 0xd09, 0, 2, features80}, "kryo-2xx-silver": {qualcomm, 0x801, 0xa, 4, features80},
+	"kryo-4xx-gold": {qualcomm, 0x804, 0xf, 14, features82}, "kryo-4xx-silver": {qualcomm, 0x805, 0xd, 14, features82},
 	"cortex-a75": {arm, 0xd0a, 3, 1, features82},
 	"cortex-a77": {arm, 0xd0d, 1, 0, features82}, "cortex-x1": {arm, 0xd44, 1, 1, features82},
 	"cortex-x2": {arm, 0xd48, 2, 0, features90}, "cortex-a725": {arm, 0xd87, 0, 1, features90}, "cortex-x925": {arm, 0xd85, 0, 1, features90},
