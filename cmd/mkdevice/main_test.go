@@ -590,6 +590,9 @@ func TestRecipes(t *testing.T) {
 		cores := strings.Split(d.Files["/proc/cpuinfo"], "\n\n")
 		for _, c := range r.Cores {
 			k := coreKinds[c.Kind]
+			if at := r.Revisions[c.Kind]; at != "" {
+				_, _ = fmt.Sscanf(at, "r%dp%d", &k.variant, &k.revision)
+			}
 			for range c.Count {
 				if want := fmt.Sprintf("CPU implementer\t: 0x%x\nCPU architecture: 8\nCPU variant\t: 0x%x\nCPU part\t: 0x%03x\nCPU revision\t: %d", k.maker, k.variant, k.part, k.revision); !strings.HasSuffix(cores[n], want) {
 					t.Errorf("%s: core %d is not a %s: %s", r.Name, n, c.Kind, cores[n])
@@ -613,5 +616,57 @@ func TestRecipes(t *testing.T) {
 		if !names[n] {
 			t.Errorf("%s has no recipe", n)
 		}
+	}
+}
+
+// What Linux says of a processor depends on its version too. Each of these was read in a
+// phone: github.com/hrw/arm-socs-table and github.com/fastfetch-cli/fastfetch/issues/1529.
+func TestAnnounced(t *testing.T) {
+	const armv9 = "fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp " +
+		"sha512 asimdfhm dit uscat ilrcpc flagm"
+	of := func(kinds ...string) (cores []Core) {
+		for _, k := range kinds {
+			cores = append(cores, Core{Kind: k, Count: 1, Min: 1, Max: 2})
+		}
+		return cores
+	}
+	gen2 := of("cortex-a510", "cortex-a710", "cortex-a715", "cortex-x3")
+	for _, c := range []struct {
+		cores   []Core
+		release string
+		recipe  Recipe
+		want    string
+	}{
+		{gen2, "5.15.123-android13-8", Recipe{}, armv9 + " ssbs sb paca pacg dcpodp flagm2 frint i8mm bf16 bti"},
+		{gen2, "5.15.189-android13-8-33", Recipe{}, armv9 + " sb paca pacg dcpodp flagm2 frint i8mm bf16 bti"},                                                              // a Galaxy S23
+		{of("cortex-a510", "cortex-a710", "cortex-x2"), "5.10.209-android12-9", Recipe{Hides: []string{"bf16"}}, armv9 + " ssbs sb paca pacg dcpodp flagm2 frint i8mm bti"}, // 125
+		{of("cortex-a520", "cortex-a720", "cortex-x4"), "6.1.25-android14-11", Recipe{}, armv9 + " ssbs sb paca pacg dcpodp flagm2 frint i8mm bf16 dgh bti ecv afp"},        // 98
+		{of("cortex-a520", "cortex-a720"), "6.6.98-android15-8", Recipe{}, armv9 + " sb paca pacg dcpodp flagm2 frint i8mm bf16 dgh bti ecv afp"},                           // 211
+		{of("cortex-a520", "cortex-a720", "cortex-x4"), "6.1.124-android14-11", Recipe{Announces: []string{"wfxt"}}, armv9 + " sb paca pacg dcpodp flagm2 frint i8mm bf16 dgh bti ecv afp wfxt"},
+		{of("cortex-a510", "cortex-a715"), "5.15.167-android13-8", Recipe{}, armv9 + " ssbs sb paca pacg dcpodp flagm2 frint i8mm bf16 bti"},
+		{of("cortex-a510", "cortex-a715"), "5.15.168-android13-8", Recipe{}, armv9 + " sb paca pacg dcpodp flagm2 frint i8mm bf16 bti"},
+		{of("cortex-a55", "cortex-a78"), "6.6.30-android15-8", Recipe{}, features82},
+		{of("oryon-phoenix-m", "oryon-phoenix-l"), "6.6.98-android15-8", Recipe{}, featuresOryon},
+	} {
+		files, err := c.recipe.cpuFiles(c.cores, 19200000, c.release)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, got, _ := strings.Cut(files["/proc/cpuinfo"], "Features\t: "); !strings.HasPrefix(got, c.want+"\n") {
+			t.Errorf("%s of %s: %.400s\nwant %s", c.cores[len(c.cores)-1].Kind, c.release, got, c.want)
+		}
+	}
+
+	files, err := (&Recipe{Revisions: map[string]string{"cortex-a78": "r1p2"}}).cpuFiles(of("cortex-a55", "cortex-a78"), 19200000, "5.10.1")
+	if err != nil || !strings.Contains(files["/proc/cpuinfo"], "CPU variant\t: 0x1\nCPU part\t: 0xd41\nCPU revision\t: 2\n") || !strings.Contains(files["/proc/cpuinfo"], "CPU variant\t: 0x2\nCPU part\t: 0xd05\nCPU revision\t: 0\n") {
+		t.Errorf("%v\n%s", err, files["/proc/cpuinfo"])
+	}
+	for _, r := range []Recipe{{Revisions: map[string]string{"cortex-a78": "1.2"}}, {Revisions: map[string]string{"cortex-x1": "r1p0"}}, {Hides: []string{"sve2"}}, {Announces: []string{"neverland"}}} {
+		if _, err := r.cpuFiles(of("cortex-a55", "cortex-a78"), 19200000, "5.10.1"); err == nil {
+			t.Errorf("%+v is taken", r)
+		}
+	}
+	if _, err := (&Recipe{}).cpuFiles(of("cortex-a55"), 19200000, "mainline"); err == nil {
+		t.Error("a kernel of no version")
 	}
 }

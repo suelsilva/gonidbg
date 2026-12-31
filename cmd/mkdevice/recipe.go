@@ -51,6 +51,13 @@ type Recipe struct {
 	// the chip.
 	Cores []Core `json:"cores,omitempty"`
 	Timer int    `json:"timer_hz,omitempty"`
+	// Revisions are those of its cores, by their kind, as Arm writes them: r1p2. Without
+	// one, it is that of coreKinds.
+	Revisions map[string]string `json:"revisions,omitempty"`
+	// Announces and Hides are what Linux says that its processor can do, and not, unlike what
+	// others with the same cores and the same kernel say. See announced.
+	Announces []string `json:"announces,omitempty"`
+	Hides     []string `json:"hides,omitempty"`
 
 	Sensors []emulator.Sensor `json:"sensors"`
 }
@@ -91,9 +98,6 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 	if d.Hidden, err = hiddenProperties(src, slices.Sorted(maps.Keys(d.Properties))); err != nil {
 		notes = append(notes, fmt.Sprintf("which properties an application cannot read: %v", err))
 	}
-	if d.Files, err = r.processor(src, d.Properties["ro.board.platform"], &notes); err != nil {
-		return nil, notes, err
-	}
 	kernel := src.first("boot/kernel", "boot/boot.img-kernel", "aosp-device-tree/prebuilts/kernel", "boot.img")
 	if kernel == "" {
 		return nil, notes, fmt.Errorf("no kernel is in the system")
@@ -105,6 +109,9 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 	banner, release, version, err := kernelBanner(b)
 	if err != nil {
 		return nil, notes, fmt.Errorf("%s: %w", kernel, err)
+	}
+	if d.Files, err = r.processor(src, d.Properties["ro.board.platform"], release, &notes); err != nil {
+		return nil, notes, err
 	}
 	d.Files["/proc/version"], d.KernelRelease, d.KernelVersion = banner+"\n", release, version
 	if d.Files["/proc/meminfo"], err = r.meminfo(release); err != nil {
@@ -215,7 +222,7 @@ func (r *Recipe) fileSystems(src *source, hardware, platform string, notes *[]st
 }
 
 // processor joins the device tree and the recipe, which wins.
-func (r *Recipe) processor(src *source, platform string, notes *[]string) (map[string]string, error) {
+func (r *Recipe) processor(src *source, platform, release string, notes *[]string) (map[string]string, error) {
 	var tree []Core
 	timer := 0
 	trees := func(kind string) []string {
@@ -261,7 +268,7 @@ func (r *Recipe) processor(src *source, platform string, notes *[]string) (map[s
 	if len(cores) == 0 {
 		return nil, fmt.Errorf("no device tree says which cores there are: say cores and timer_hz")
 	}
-	return cpuFiles(cores, timer)
+	return r.cpuFiles(cores, timer, release)
 }
 
 // join gives the recipe's cores what only the device tree says of them. They have to agree

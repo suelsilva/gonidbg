@@ -294,6 +294,9 @@ func (c *CPU) decodeNewerSys(in *inst, raw uint32) Features {
 			in.fn = opAut
 		}
 		return HasPACA
+	case raw&0xffffffc0 == 0xd5031000: // WFET and WFIT: an event may always come
+		in.fn = opNop
+		return HasWFXT
 	case raw == 0xd500401f:
 		in.fn = opCfinv
 		return HasFLAGM

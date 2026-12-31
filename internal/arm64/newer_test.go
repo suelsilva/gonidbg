@@ -273,7 +273,7 @@ func TestFeatures(t *testing.T) {
 	// What Linux lets a program read of a processor with all of them. The values are
 	// those QEMU gives, but for what is not here, and for the newest, which are of the documentation.
 	for reg, want := range map[uint32]uint64{0xd5380400: 0x0001000000110011, 0xd5380420: 0x21, 0xd5380600: 0x1021111110212120,
-		0xd5380620: 0x0010101101211052, 0xd5380700: 1<<60 | 0xff000000, 0xd5380740: 1 << 32, 0xd5380640: 1 << 4, 0xd5380720: 1 << 44, 0xd53800a0: 1 << 31} {
+		0xd5380620: 0x0011101101211052, 0xd5380700: 1<<60 | 0xff000000, 0xd5380740: 1 << 32, 0xd5380640: 1<<4 | 2, 0xd5380720: 1 << 44, 0xd53800a0: 1 << 31} {
 		c := newTest(t, reg)
 		c.SetFeatures(AllFeatures)
 		if err := c.Run(0, 1); err != nil || c.R[0] != want {
@@ -336,6 +336,7 @@ func TestNewerNeeds(t *testing.T) {
 		0xd503415f: HasDIT, 0xd53b42a0: HasDIT, 0xd503403f: HasSSBS, 0xd53b42c0: HasSSBS, 0xd65f0bff: HasPACA,
 		0xd500401f: HasFLAGM, 0xd500403f: HasFLAGM2, 0xd500405f: HasFLAGM2, 0x1ee22820: HasFPHP, 0x4e421420: HasASIMDHP,
 		0xd53b2400: HasRNG, 0xd53b2420: HasRNG, 0xd51b2400: 0, 0xd53be0a0: HasECV, 0xd53be0c0: HasECV, 0xd51be0c0: 0,
+		0xd5031003: HasWFXT, 0xd5031023: HasWFXT, 0xd5031043: 0, 0xd50320df: 0, // wfet x3, wfit x3, none, dgh
 		0xd53342a0: 0, 0xd5180600: 0, 0xd503233f: 0, // mrs s2_3_c4_c2_5, a write to an identification register, a hint
 	} {
 		if got := Needs(raw); got != want {
@@ -480,7 +481,7 @@ func TestSomeFeatures(t *testing.T) {
 			}
 		}
 	}
-	for name, f := range map[string]Features{"sb": HasSB, "pacg": HasPACG, "dcpodp": 1 << 32, "flagm2": HasFLAGM2, "frint": HasFRINT, "i8mm": HasI8MM, "bf16": HasBF16, "bti": HasBTI, "rng": 1 << 48, "ecv": 1 << 51, "afp": 1 << 52, "rpres": 1 << 53, "asimdfhm": HasASIMDFHM} {
+	for name, f := range map[string]Features{"sb": HasSB, "pacg": HasPACG, "dcpodp": 1 << 32, "flagm2": HasFLAGM2, "frint": HasFRINT, "i8mm": HasI8MM, "bf16": HasBF16, "bti": HasBTI, "dgh": 1 << 47, "rng": 1 << 48, "ecv": 1 << 51, "afp": 1 << 52, "rpres": 1 << 53, "wfxt": 1 << 63, "asimdfhm": HasASIMDFHM} {
 		if got := ParseFeatures(name); got != f || got == 0 {
 			t.Errorf("%s is %#x", name, uint64(got))
 		}

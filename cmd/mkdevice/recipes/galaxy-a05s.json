@@ -12,7 +12,7 @@
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: it is estimated, from what Google Play measures in other phones of 6 GB (5.6 to 5.9 GB): there is nothing of this model there.",
     "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
-    "Estimated: the variant and the revision of the cores, and the list of features.",
+    "Revision of the cores and what they can do: what another phone with this chip says in /proc/cpuinfo (github.com/hrw/arm-socs-table, 174), as the kernel of this one would say it.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband and the sales code (ro.csc.*). The operator is left to who uses it."
   ],
@@ -50,6 +50,9 @@
     }
   ],
   "timer_hz": 19200000,
+  "revisions": {
+    "cortex-a73": "r1p0"
+  },
   "sensors": [
     {
       "name": "sc7a20 Accelerometer Non-wakeup",

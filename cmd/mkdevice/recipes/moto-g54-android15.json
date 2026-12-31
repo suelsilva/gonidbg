@@ -11,7 +11,7 @@
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in the Moto G Power 5G of 2024, which has the same chip and as much memory. The rest of /proc/meminfo is estimated, for the 8 GB model.",
     "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
-    "Estimated: the variant and the revision of the cores, and the list of features.",
+    "Estimated: the revision of the cores and what they can do, as in others of MediaTek with these cores.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
   ],
@@ -68,6 +68,9 @@
       "max_khz": 2200000
     }
   ],
+  "revisions": {
+    "cortex-a78": "r1p0"
+  },
   "sensors": [
     {
       "name": "lsm6dso_acc",

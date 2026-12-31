@@ -9,8 +9,11 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/sisi0318/gonidbg/internal/arm64"
 )
 
 // Core is some cores that are alike, one after the other.
@@ -278,8 +281,39 @@ func processor(root *node) (cores []Core, timer int) {
 
 const cpuDir = "/sys/devices/system/cpu"
 
-// cpuFiles are the files of /proc and /sys that say what the processor is.
-func cpuFiles(cores []Core, timer int) (map[string]string, error) {
+// ssbsHidden are the first versions of Linux that no longer say that there is SSBS if a core
+// has the mistake of Arm's erratum 3194386, and those that count the Cortex-A715 among them.
+var ssbsHidden = map[string][2]int{"5.10": {224, 227}, "5.15": {165, 168}, "6.1": {105, 113}, "6.6": {46, 55}}
+
+// announced is what a kernel says that the processor can do. The cores of Armv9.2 have more
+// than those before, and Linux knows of it since 5.17.
+func announced(cores []Core, release string) (arm64.Features, error) {
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(release, "%d.%d.%d", &major, &minor, &patch); err != nil {
+		return 0, fmt.Errorf("the version of the kernel, %q: %w", release, err)
+	}
+	features := arm64.ParseFeatures(coreKinds[cores[0].Kind].features)
+	newest := !slices.ContainsFunc(cores, func(c Core) bool { return !slices.Contains(armv92, c.Kind) })
+	if newest && (major > 5 || major == 5 && minor >= 17) {
+		features |= arm64.HasDGH | arm64.HasECV | arm64.HasAFP
+	}
+	if hidden, ok := ssbsHidden[fmt.Sprintf("%d.%d", major, minor)]; ok {
+		for _, c := range cores {
+			big := slices.Contains([]string{"cortex-a76", "cortex-a77", "cortex-a78", "cortex-a710", "cortex-a720", "cortex-a725",
+				"cortex-x1", "cortex-x2", "cortex-x3", "cortex-x4", "cortex-x925"}, c.Kind)
+			if big && patch >= hidden[0] || c.Kind == "cortex-a715" && patch >= hidden[1] {
+				features &^= arm64.HasSSBS
+			}
+		}
+	}
+	return features, nil
+}
+
+// armv92 are the cores of Armv9.2.
+var armv92 = []string{"cortex-a520", "cortex-a720", "cortex-x4", "cortex-a725", "cortex-x925"}
+
+// cpuFiles are the files of /proc and /sys that say what the processor is, to a kernel.
+func (r *Recipe) cpuFiles(cores []Core, timer int, release string) (map[string]string, error) {
 	if timer <= 0 {
 		return nil, errors.New("the frequency of the timer is not known: say timer_hz")
 	}
@@ -301,6 +335,21 @@ func cpuFiles(cores []Core, timer int) (map[string]string, error) {
 	if total < 1 || total > 32 {
 		return nil, fmt.Errorf("%d cores", total)
 	}
+	can, err := announced(cores, release)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range append(slices.Clone(r.Announces), r.Hides...) {
+		if arm64.ParseFeatures(name) == 0 {
+			return nil, fmt.Errorf("there is nothing here for %q", name)
+		}
+	}
+	can = (can | arm64.ParseFeatures(strings.Join(r.Announces, " "))) &^ arm64.ParseFeatures(strings.Join(r.Hides, " "))
+	for kind := range r.Revisions {
+		if !slices.ContainsFunc(cores, func(c Core) bool { return c.Kind == kind }) {
+			return nil, fmt.Errorf("a revision of %s, which it does not have", kind)
+		}
+	}
 	files := map[string]string{cpuDir + "/kernel_max": "31\n"} // the 32 of Android's own kernels
 	for _, f := range []string{"possible", "present", "online"} {
 		files[cpuDir+"/"+f] = fmt.Sprintf("0-%d\n", total-1)
@@ -309,9 +358,14 @@ func cpuFiles(cores []Core, timer int) (map[string]string, error) {
 	n := 0
 	for _, c := range cores {
 		k := coreKinds[c.Kind]
+		if at := r.Revisions[c.Kind]; at != "" {
+			if n, err := fmt.Sscanf(at, "r%dp%d", &k.variant, &k.revision); n != 2 || err != nil || at != fmt.Sprintf("r%dp%d", k.variant, k.revision) {
+				return nil, fmt.Errorf("%q is not a revision, such as r1p2", at)
+			}
+		}
 		for range c.Count {
 			fmt.Fprintf(&info, "processor\t: %d\nBogoMIPS\t: %d.%02d\nFeatures\t: %s\nCPU implementer\t: 0x%x\nCPU architecture: 8\n"+
-				"CPU variant\t: 0x%x\nCPU part\t: 0x%03x\nCPU revision\t: %d\n\n", n, timer/500000, timer/5000%100, features, k.maker, k.variant, k.part, k.revision)
+				"CPU variant\t: 0x%x\nCPU part\t: 0x%03x\nCPU revision\t: %d\n\n", n, timer/500000, timer/5000%100, can, k.maker, k.variant, k.part, k.revision)
 			dir := fmt.Sprintf("%s/cpu%d/cpufreq/cpuinfo_", cpuDir, n)
 			files[dir+"min_freq"], files[dir+"max_freq"] = fmt.Sprintln(c.Min), fmt.Sprintln(c.Max)
 			n++

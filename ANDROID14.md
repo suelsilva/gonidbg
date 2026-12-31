@@ -394,7 +394,13 @@ go run ./cmd/sotrace -aparelhos BR
   of its table of partitions: `f2fs` for data in all of these, and for the system `erofs`, or
   `ext4` in some 30 of them.
   `/proc/meminfo` has all the lines of a phone's, most of them estimated.
-- Those of Armv9 lack their SVE2 and MTE here, which they do not announce either.
+- Those of Armv9 lack their SVE2 and MTE here, which they do not announce either. Of the phones,
+  those with an Exynos, a Tensor or a chip of MediaTek do, and those with a Snapdragon do not.
+- The revision of the cores and the list of what they can do are those that a phone with the same
+  chip says, in 131 of the files; each says which. In the other 35 they are those of its nearest
+  relative. The list changes with the kernel, and that is done here for the version of each:
+  `ssbs` is no longer said since 5.10.224, 5.15.165, 6.1.105 and 6.6.46, if a core has Arm's
+  erratum 3194386, and the kernels of Samsung say `bf16` where those of others hide it.
 - A phone of 64 bits only refuses a library of 32 bits with an error.
 - The Moto G54 has an Android 14 of another edition than that in Brazil: its file says which.
 - The file of each phone begins with `about`: which edition it is, where each thing comes from,

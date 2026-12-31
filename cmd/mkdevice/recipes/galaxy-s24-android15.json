@@ -7,12 +7,12 @@
     "Properties that an application cannot read: by the SELinux policy of the same system.",
     "Kernel: read from the same system.",
     "Processor: the cores and the frequency of the timer are those of the device tree in the same system, which leaves out the lowest speeds of some: they are those of the tree of its Android 14. The highest speeds are those that phones of this model reach.",
-    "It lacks what the phone has and the emulator does not: SVE2, MTE and the other features of Armv9 that are not of Armv8.6. They are not announced either.",
+    "It lacks what the phone has and the emulator does not: SVE2 and MTE. They are not announced either.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Their kinds are what the phone's own library (sensors.sensorhub.so) makes of them, run in this emulator. Ranges and resolutions are of the parts' data sheets. Estimated: power, buffers, rates and the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in phones of this model, to within 1 MB. The rest of /proc/meminfo is estimated, for the 8 GB model.",
     "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
-    "Estimated: the variant and the revision of the cores, and the list of features.",
+    "Revision of the cores and what they can do: what a Galaxy S24 says in /proc/cpuinfo (github.com/hrw/arm-socs-table, 106), as the kernel of this one would say it.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband and the sales code (ro.csc.*). The operator is left to who uses it."
   ],
@@ -55,6 +55,9 @@
       "min_khz": 672000,
       "max_khz": 3207000
     }
+  ],
+  "announces": [
+    "wfxt"
   ],
   "sensors": [
     {

@@ -10,7 +10,8 @@
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in phones of this model, to within 1 MB. The rest of /proc/meminfo is estimated, for the 8 GB model.",
     "Storage: that of a version sold in Brazil, by its press. What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
-    "Estimated: the variant and the revision of the cores, and the list of features.",
+    "Revision of the cores and what they can do: what a Galaxy S22, which has this chip, says in /proc/cpuinfo (github.com/hrw/arm-socs-table, 55), as the kernel of this one would say it.",
+    "It lacks what the phone has and the emulator does not: SVE2. It is not announced either.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband and the sales code (ro.csc.*). The operator is left to who uses it."
   ],
@@ -57,6 +58,9 @@
       "max_khz": 2803000
     }
   ],
+  "revisions": {
+    "cortex-a510": "r0p2"
+  },
   "sensors": [
     {
       "name": "LSM6DSVTR Accelerometer",

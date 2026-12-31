@@ -10,7 +10,7 @@
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in a Galaxy A16 5G, which has the same chip and as much memory: 3.62 GB. The rest of /proc/meminfo is estimated, for the 4 GB model.",
     "Storage: that of a version sold in Brazil, by its press. What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
-    "Estimated: the variant and the revision of the cores, and the list of features.",
+    "Estimated: the revision of the cores and what they can do, as in the Exynos 1380, which has these cores.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader, gsm.version.baseband and the sales code (ro.csc.*). The operator is left to who uses it."
   ],
