@@ -41,15 +41,17 @@ func TestOwner(t *testing.T) {
 			t.Errorf("%d bytes", len(o.DRMID))
 		}
 		for form, id := range map[string]string{
-			"^" + TestMark + "[0-9a-f]{12}$": o.AndroidID,
-			"^" + TestMark + TestMark + "-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$": o.AdvertisingID,
-			"^" + TestMark:                     fmt.Sprintf("%x", o.DRMID),
-			"^" + testIMEI + "[0-9]{7}$":       o.IMEI[0],
-			"^" + testIMEI + "[0-9]{7} $":      o.IMEI[1] + " ", // of the other slot
-			"^00101[0-9]{10}$":                 o.IMSI,
-			"^8900101[0-9]{12}$":               o.ICCID,
-			"^7E57[0-9A-F]{8}$":                o.Serial,
-			`^test-[0-9a-f]{10}@example\.com$`: o.Email,
+			"^[0-9a-f]{12}" + TestMark + "$": o.AndroidID,
+			"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{4}" + TestMark + TestMark + "$":  o.AdvertisingID,
+			"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{4}" + TestMark + TestMark + " $": o.AppSetID + " ",
+			"^[0-9a-f]{56}" + TestMark + TestMark + "$":                                                        fmt.Sprintf("%x", o.DRMID),
+			"^3[0-9a-f]{11}" + TestMark + "$":                                                                  fmt.Sprintf("%x", o.GSFID),
+			"^" + testIMEI + "[0-9]{7}$":                                                                       o.IMEI[0],
+			"^" + testIMEI + "[0-9]{7} $":                                                                      o.IMEI[1] + " ", // of the other slot
+			"^00101[0-9]{10}$":                                                                                 o.IMSI,
+			"^8900101[0-9]{12}$":                                                                               o.ICCID,
+			"^[0-9A-F]{8}7E57$":                                                                                o.Serial,
+			`^test-[0-9a-f]{10}@example\.com$`:                                                                 o.Email,
 		} {
 			if !regexp.MustCompile(form).MatchString(id) {
 				t.Errorf("%s: %q is not %s", unit, id, form)
@@ -185,7 +187,7 @@ func TestAccountsOfTheDocument(t *testing.T) {
 	for unit, device := range map[string]string{moto: "moto-g84", "42": "galaxy-s24"} {
 		o := ownerOf(t, device, unit, at(4)).Owner()
 		drm := fmt.Sprintf("%x", o.DRMID)
-		has(unit, o.AndroidID, o.AdvertisingID, drm[:8]+"…"+drm[58:], o.Email, o.IMSI, o.ICCID, o.Serial, o.Carrier.Name+", "+o.Carrier.Code, "`"+o.Interface+"`, "+o.Address.String())
+		has(unit, o.AndroidID, o.AdvertisingID, o.AppSetID, fmt.Sprintf("%x", o.GSFID), drm[:8]+"…"+drm[56:], o.Email, o.IMSI, o.ICCID, o.Serial, o.Carrier.Name+", "+o.Carrier.Code, "`"+o.Interface+"`, "+o.Address.String())
 		has(unit, o.IMEI...)
 	}
 	for days, on := range map[string][]int{"| 4 a 9 de janeiro | ": {4, 9}, "| 10 a 14 de janeiro | ": {10, 14}, "| 15 de janeiro | ": {15}} {
@@ -224,5 +226,78 @@ func TestAccountsOfTheDocument(t *testing.T) {
 			}
 		}
 		had = now
+	}
+}
+
+// How the identifiers begin is spread evenly, as in real ones: a sample taken by a prefix
+// has its part of the accounts.
+func TestIdentifiersAreSpread(t *testing.T) {
+	e := ownerOf(t, "moto-g84", "account 1", time.Date(2027, 1, 5, 12, 0, 0, 0, time.UTC))
+	const accounts = 8000
+	count := map[string]map[string]int{}
+	seen := map[string]bool{}
+	for i := range accounts {
+		e.cfg.Unit = fmt.Sprint("account ", i)
+		o := e.newOwner()
+		for name, id := range map[string]string{"Android ID": e.androidID(), "advertising": o.AdvertisingID, "app set": o.AppSetID, "DRM": fmt.Sprintf("%x", o.DRMID), "serial": o.Serial} {
+			if seen[name+id] {
+				t.Fatalf("two have the %s %s", name, id)
+			}
+			seen[name+id] = true
+			if count[name] == nil {
+				count[name] = map[string]int{}
+			}
+			count[name][strings.ToLower(id[:1])]++
+			count[name][strings.ToLower("2nd "+id[1:2])]++
+		}
+	}
+	for name, of := range count {
+		if len(of) != 32 {
+			t.Errorf("%s begins in %d ways", name, len(of))
+		}
+		for digit, n := range of {
+			if n < accounts/16*80/100 || n > accounts/16*120/100 {
+				t.Errorf("%s: %d of %d have %s", name, n, accounts, digit)
+			}
+		}
+	}
+}
+
+// The disk of StatFs is that of statfs, and the screen that of the phone.
+func TestSystemOfAPhone(t *testing.T) {
+	e := ownerOf(t, "moto-g84", "account 1", time.Date(2027, 1, 5, 12, 0, 0, 0, time.UTC))
+	vm := e.VM()
+	call := func(o *dvm.Object, sig string, args ...string) any {
+		t.Helper()
+		var refs []uint64
+		for _, a := range args {
+			refs = append(refs, uint64(uint32(dvm.NewString(vm, a))))
+		}
+		v, ok := vm.CallJava(o, sig, dvm.NewVaList(vm, refs))
+		if !ok {
+			t.Fatalf("%s is not answered", sig)
+		}
+		return v
+	}
+	const S = "Ljava/lang/String;"
+	fs, ok := vm.NewJava(vm.ResolveClass("android/os/StatFs"), "android/os/StatFs-><init>("+S+")V", dvm.NewVaList(vm, []uint64{uint64(uint32(dvm.NewString(vm, "/data")))}))
+	if !ok {
+		t.Fatal("no StatFs")
+	}
+	total, free := e.kctx.FileSpace("/data")
+	if a, b := call(fs, "android/os/StatFs->getTotalBytes()J"), call(fs, "android/os/StatFs->getAvailableBytes()J"); a != total/4096*4096 || b != free/4096*4096 || total < 100e9 {
+		t.Errorf("%v and %v, not %d and %d", a, b, total, free)
+	}
+	window := call(vm.Application(), "android/content/Context->getSystemService("+S+")Ljava/lang/Object;", "window").(*dvm.Object)
+	display := call(window, "android/view/WindowManager->getDefaultDisplay()Landroid/view/Display;").(*dvm.Object)
+	if hz := call(display, "android/view/Display->getRefreshRate()F"); hz != float32(120) {
+		t.Errorf("%v Hz", hz)
+	}
+	if n := call(call(nil, "java/lang/Runtime->getRuntime()Ljava/lang/Runtime;").(*dvm.Object), "java/lang/Runtime->availableProcessors()I"); n != int32(8) {
+		t.Errorf("%v cores", n)
+	}
+	night := call(call(vm.Application(), "android/content/Context->getSystemService("+S+")Ljava/lang/Object;", "uimode").(*dvm.Object), "android/app/UiModeManager->getNightMode()I")
+	if night != e.configuration().Night {
+		t.Errorf("night mode %v, and %d", night, e.configuration().Night)
 	}
 }

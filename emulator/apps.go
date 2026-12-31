@@ -23,6 +23,12 @@ var everyPhone = words(`com.android.chrome com.android.vending com.google.androi
 	com.google.android.webview com.google.android.youtube android com.android.settings com.android.systemui com.android.phone com.android.providers.telephony
 	com.android.providers.contacts com.android.providers.settings com.android.providers.downloads com.android.shell com.android.bluetooth`)
 
+// hasNoIcon are those of the system that nobody opens.
+var hasNoIcon = setOf(`android com.google.android.gms com.google.android.gsf com.google.android.inputmethod.latin com.google.android.providers.media.module
+	com.google.android.webview com.android.systemui com.android.phone com.android.providers.telephony com.android.providers.contacts com.android.providers.settings
+	com.android.providers.downloads com.android.shell com.android.bluetooth com.sec.android.app.launcher com.samsung.android.honeyboard com.osp.app.signin
+	com.motorola.launcher3 com.motorola.ccc.notification com.motorola.genie com.motorola.dolby.dolbyui com.miui.home com.xiaomi.account com.google.android.apps.nexuslauncher`)
+
 // makersApps are what each maker adds.
 var makersApps = map[string][]string{
 	"samsung": words(`com.sec.android.app.launcher com.sec.android.app.camera com.sec.android.gallery3d com.sec.android.app.clockpackage com.sec.android.app.myfiles
@@ -161,6 +167,9 @@ func (e *Emulator) installed(m moment) []dvm.Package {
 			since := awake(bought.Add(hours(day*20*of("since", name))), name)
 			out = append(out, dvm.Package{Name: name, Installed: since, Updated: updated(name, since)})
 		}
+	}
+	for i := range out {
+		out[i].Opens = !out[i].System || !hasNoIcon[out[i].Name]
 	}
 	slices.SortFunc(out, func(a, b dvm.Package) int { return cmp.Compare(a.Name, b.Name) })
 	return out

@@ -26,6 +26,8 @@ type Owner struct {
 	AndroidID     string // 16 digits
 	AdvertisingID string // a UUID
 	DRMID         []byte // deviceUniqueId of Widevine, 32 bytes
+	AppSetID      string // a UUID
+	GSFID         uint64 // of the Google Services Framework
 	Email         string // of example.com; no application is told
 
 	// What Android keeps for the system and for who has a permission: see Host.PhoneState.
@@ -39,6 +41,13 @@ type Owner struct {
 	Wifi      bool   // or the mobile network
 	Interface string // such as "wlan0"
 	Address   netip.Addr
+	Online    bool // native code has a network: without it only the loopback interface is seen
+	// Of Wi-Fi, if it is there: the signal in dBm, the speed in Mbps and the frequency in MHz.
+	Signal, LinkSpeed, Frequency int32
+
+	// Ringer is one of AudioManager.RINGER_MODE_*, and Volume that of each STREAM_*.
+	Ringer int32
+	Volume map[int]int32
 
 	// Started is when the phone was turned on, and BootID what boot_id says since then.
 	Started time.Time
@@ -102,6 +111,7 @@ func (p otherPackage) javaField(vm *VM, name, _ string) (any, bool) {
 type Package struct {
 	Name               string
 	System             bool // it came with the phone
+	Opens              bool // it has an icon to open it with
 	Installed, Updated time.Time
 }
 
@@ -445,12 +455,20 @@ func init() {
 	})
 	needs := func(what, permission string) javaFunc {
 		return of(func(c *call, _ *Owner) any {
+			if has, _ := c.vm.granted(permission); has {
+				c.unknown = true
+				return nil
+			}
 			c.vm.Throw(exSecurity, fmt.Sprintf("%s requires %s.", what, permission))
 			return nil
 		})
 	}
 	define("LocationManager", map[string]javaFunc{
 		"getLastKnownLocation(" + S + ")Landroid/location/Location;": of(func(c *call, _ *Owner) any {
+			if has, _ := c.vm.granted("android.permission.ACCESS_COARSE_LOCATION"); has {
+				c.unknown = true // where it is
+				return nil
+			}
 			c.vm.Throw(exSecurity, strconv.Quote(c.str(0))+" location provider requires ACCESS_COARSE_LOCATION or ACCESS_FINE_LOCATION permission.")
 			return nil
 		}),

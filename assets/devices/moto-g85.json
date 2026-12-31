@@ -16,6 +16,7 @@
     "Features: the files of permissions in the same system, with what Android has in those of them that are its own, and those that Android adds by itself. Those of the maker are left out; and -1 is one that only some of the versions sold have.",
     "Cameras: what phones of this model say (deviceinfo.app). Which one has which number, how they are turned and which has the light are estimated.",
     "Codecs: media_codecs.xml of another system of its maker with the same chip (moto-g34), and those that Android has in software. Their order is that of real lists, but among those of the maker it is that of the file.",
+    "Refresh rate: the highest that phones of this model say (deviceinfo.app).",
     "Battery: how much it holds is what phones of this model say (deviceinfo.app). What is in it at a moment is not of any phone: the emulator works out the day of one.",
     "How the cores are put together, and how much each can do: the device tree in the same system, if there is one. What chooses their speeds is what the start-up scripts of the same system say.",
     "Revision of the cores and what they can do: what a Motorola Edge 30 Neo, which has this chip, says in /proc/cpuinfo (github.com/hrw/arm-socs-table, 122), as the kernel of this one would say it.",
@@ -34,6 +35,7 @@
     "height": 2400,
     "bars_dp": 72
   },
+  "refresh": 120,
   "sensors": [
     {
       "name": "icm4x6xx Accelerometer Non-wakeup",

@@ -56,6 +56,11 @@ type Host struct {
 	// and Packages are applications that it sees whatever its manifest says.
 	PhoneState bool
 	Packages   []string
+	Granted    []string // permissions that the user gave
+	// Refresh is how many times in a second the screen is drawn, and Cores how many the
+	// processor has. 0: it is not known.
+	Refresh func() int32
+	Cores   func() int
 	// DRM are its schemes of DRM; nil: ClearKey.
 	DRM map[[16]byte]DRM
 }

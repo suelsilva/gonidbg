@@ -2,6 +2,7 @@ package emulator
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"maps"
@@ -18,13 +19,16 @@ import (
 // and all this is left to the Jni handler, which goes first in any case.
 //
 // The identifiers are for tests, and say so: they have the form and the size of real ones,
-// but all begin with the same mark, to be told apart (see TestMark). Those that Android does not
+// but all end with the same mark, to be told apart (see TestMark), so that how they begin is
+// spread as in real ones. Those that Android does not
 // give to an application (IMEI, IMSI, serial number) are refused, as it does.
 
 // Owner is what Emulator.Owner gives.
 type Owner = dvm.Owner
 
-// TestMark begins every identifier of an Owner, in hexadecimal: it reads "test".
+// TestMark ends the identifiers of an Owner, in hexadecimal: it reads "test". The IMEI, the
+// IMSI and the ICCID are of the ranges that the standards keep for tests, which are told by
+// how they begin.
 const TestMark = "7e57"
 
 // Owner is who has the phone, or nil without a Config.Unit.
@@ -45,7 +49,7 @@ func (e *Emulator) androidID() string {
 			whose += "\x00" + string(s)
 		}
 	}
-	return TestMark + hex.EncodeToString(e.identity(whose, 6))
+	return hex.EncodeToString(e.identity(whose, 6)) + TestMark
 }
 
 // identity gives n bytes for a purpose, always the same for the phone.
@@ -202,10 +206,13 @@ func (e *Emulator) newOwner() *Owner {
 	}
 
 	b := e.identity("advertising", 16)
-	copy(b, []byte{0x7e, 0x57, 0x7e, 0x57})
+	copy(b[12:], []byte{0x7e, 0x57, 0x7e, 0x57})
 	o.AdvertisingID = uuidOf(b)
 	o.DRMID = e.identity("drm", 32)
-	copy(o.DRMID, []byte{0x7e, 0x57})
+	copy(o.DRMID[28:], []byte{0x7e, 0x57, 0x7e, 0x57})
+	o.AppSetID = uuidOf(append(e.identity("app set", 12), 0x7e, 0x57, 0x7e, 0x57))
+	o.GSFID = e.gsfID()
+	e.fillNetwork(o, m)
 	o.Started, o.BootID = e.started().In(e.timeZone()), e.bootID()
 	slots := 1
 	if e.baseProps["persist.radio.multisim.config"] == "dsds" {
@@ -216,7 +223,7 @@ func (e *Emulator) newOwner() *Owner {
 	}
 	o.IMSI = testNetwork + digits(e.identity("imsi", 10))
 	o.ICCID = luhn("89" + testNetwork + digits(e.identity("iccid", 11)))
-	o.Serial = strings.ToUpper(TestMark + hex.EncodeToString(e.identity("serial", 4)))
+	o.Serial = strings.ToUpper(hex.EncodeToString(e.identity("serial", 4)) + TestMark)
 	o.Email = "test-" + hex.EncodeToString(e.identity("email", 5)) + "@example.com"
 	return o
 }
@@ -241,13 +248,54 @@ func (e *Emulator) settings(m moment) map[string]string {
 		"global/stay_on_while_plugged_in": "0", "global/wifi_on": "1", "global/bluetooth_on": yes("bluetooth", 0.6),
 		"system/screen_brightness": fmt.Sprint(int(30 + 200*m.draw("brightness", m.at.Unix()/3600))), "system/screen_brightness_mode": yes("automatic", 0.75),
 		"system/screen_off_timeout": pick("timeout", "30000", "30000", "60000", "120000", "300000"), "system/accelerometer_rotation": yes("rotation", 0.4),
-		"system/font_scale": "1.0",
+		"system/font_scale":    "1.0",
+		"secure/ui_night_mode": pick("night mode", "1", "2"), // light, or dark
 	}
 }
 
 // started is when the phone was turned on.
 func (e *Emulator) started() time.Time {
 	return e.kctx.Now().Add(-e.kctx.SinceBoot()).Round(time.Second)
+}
+
+// gsfID is a number that begins with 3, as those that Google gives.
+func (e *Emulator) gsfID() uint64 {
+	b := e.identity("gsf", 8)
+	b[0], b[6], b[7] = b[0]&0x0f|0x30, 0x7e, 0x57
+	return binary.BigEndian.Uint64(b)
+}
+
+// fillNetwork says how good the network is, and how loud the phone.
+func (e *Emulator) fillNetwork(o *Owner, m moment) {
+	hour := m.at.Unix() / 3600
+	o.Online = e.cfg.Network != nil
+	if o.Wifi {
+		o.Signal = int32(-42 - 32*m.draw("signal", hour))
+		o.LinkSpeed, o.Frequency = 866, 5180
+		if m.draw("old router", 0) < 0.35 {
+			o.LinkSpeed, o.Frequency = 144, 2437
+		}
+		if o.Signal < -62 {
+			o.LinkSpeed /= 2
+		}
+	}
+	// Most are silent or shake at work and at night.
+	quiet := 0.35
+	if h := m.at.Hour(); h < 7 || h >= 23 {
+		quiet = 0.6
+	}
+	o.Ringer = 2
+	if x := m.draw("ringer", hour/6); x < quiet*0.6 {
+		o.Ringer = 1
+	} else if x < quiet {
+		o.Ringer = 0
+	}
+	level := func(what string, most float64) int32 { return int32(1 + most*m.draw(what, hour/6)) }
+	o.Volume = map[int]int32{0: level("voice", 4), 3: level("music", 14), 4: level("alarm", 6), 1: 0, 2: 0, 5: 0}
+	if o.Ringer == 2 {
+		ring := level("ring", 6)
+		o.Volume[1], o.Volume[2], o.Volume[5] = ring, ring, ring
+	}
 }
 
 // bootID tells one start of the phone from another: it is the same while it is on.

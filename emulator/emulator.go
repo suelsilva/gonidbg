@@ -96,6 +96,10 @@ type Config struct {
 	// SIM and the serial number of the owner's phone (see Unit). Since Android 10 only those
 	// of the system may: without it they are refused, as to any other.
 	PhoneState bool
+	// Granted are the permissions that its user gave to the application, such as
+	// "android.permission.CAMERA". Those that nobody has to give it has if its manifest asks
+	// for them.
+	Granted []string
 	// Packages are applications that are in the phone and that this one sees, with a Unit,
 	// by their names. Without them the owner has some (see Owner.Packages), and an
 	// application is told of those that its manifest lets it see.
@@ -699,6 +703,9 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Owner:         e.Owner,
 		PhoneState:    cfg.PhoneState,
 		Packages:      cfg.Packages,
+		Granted:       cfg.Granted,
+		Refresh:       func() int32 { return e.has().Refresh },
+		Cores:         func() int { return e.kctx.Cores },
 	})
 	e.kctx = &kernel.Context{
 		B:        be,

@@ -407,8 +407,8 @@ go run ./cmd/sotrace -aparelhos BR
   anywhere. A unit also has its own disk in use and time since it was started. `Config.Battery`
   gives another battery, and with `Config.Epoch` it is always the same moment.
 - **Who has it** (`Emulator.Owner`, `emulator/owner.go`): with a `Config.Unit` there is an
-  operator, a network, applications that come and go (`emulator/apps.go`), settings, `boot_id` and identifiers, which agree in Java, in the
-  properties and in native code. The identifiers have the form of real ones and all begin
+  operator, a network, applications that come and go (`emulator/apps.go`), sound, settings, `boot_id` and identifiers, which agree in Java, in the
+  properties and in native code. The identifiers have the form of real ones and all end
   with `7e57`, so that they can be told apart: they are for tests. IMEI, IMSI,
   ICCID and serial number are refused, unless `Config.PhoneState` says that the application may.
 - **Which phone a unit is**: `DeviceFor(unit, KnownDevicesOf("BR"))` chooses one of a list

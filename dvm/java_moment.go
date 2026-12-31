@@ -63,6 +63,9 @@ type (
 	Intent struct {
 		Action string
 		Extras map[string]any
+
+		categories []string
+		target     string // the application that it is for
 	}
 	intentFilter struct{ actions []string }
 	extrasBundle map[string]any
@@ -189,7 +192,7 @@ func init() {
 			return nil
 		}
 		if hasText(f.actions, batteryChanged) && c.vm.host.Battery != nil {
-			return c.vm.object("android/content/Intent", &Intent{batteryChanged, c.vm.host.Battery().extras(c.vm)})
+			return c.vm.object("android/content/Intent", &Intent{Action: batteryChanged, Extras: c.vm.host.Battery().extras(c.vm)})
 		}
 		return nil
 	}

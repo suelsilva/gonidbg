@@ -68,7 +68,7 @@ var systemServices = map[string]string{"phone": "android/telephony/TelephonyMana
 	"keyguard": "android/app/KeyguardManager", "activity": "android/app/ActivityManager", "location": "android/location/LocationManager",
 	"window": "android/view/WindowManager", "sensor": "android/hardware/SensorManager", "uimode": "android/app/UiModeManager",
 	"display": "android/hardware/display/DisplayManager", "audio": "android/media/AudioManager", "power": "android/os/PowerManager",
-	"batterymanager": "android/os/BatteryManager", "camera": "android/hardware/camera2/CameraManager", "clipboard": "android/content/ClipboardManager", "input_method": "android/view/inputmethod/InputMethodManager",
+	"batterymanager": "android/os/BatteryManager", "camera": "android/hardware/camera2/CameraManager", "clipboard": "android/content/ClipboardManager", "user": "android/os/UserManager", "vibrator": "android/os/Vibrator", "input_method": "android/view/inputmethod/InputMethodManager",
 	"notification": "android/app/NotificationManager", "storage": "android/os/storage/StorageManager", "bluetooth": "android/bluetooth/BluetoothManager"}
 
 var buildProperties = map[string]string{"BOARD": "ro.product.board", "BOOTLOADER": "ro.bootloader", "BRAND": "ro.product.brand",
@@ -237,6 +237,11 @@ func (p packageInfo) javaField(vm *VM, name, _ string) (any, bool) {
 		return vm.str(a.VersionName), a.VersionName != ""
 	case "versionCode":
 		return a.VersionCode, a.VersionCode != 0
+	case "requestedPermissions":
+		if p.flags&4096 == 0 || a.Permissions == nil {
+			return nil, true
+		}
+		return vm.stringArray(a.Permissions), true
 	case "signatures":
 		if p.flags&64 == 0 {
 			return nil, true
@@ -368,7 +373,9 @@ func init() {
 				return c.vm.object(class, android("CameraManager"))
 			case "activity":
 				return c.vm.object(class, android("ActivityManager"))
-			case "phone", "wifi", "connectivity", "keyguard", "location", "bluetooth":
+			case "window":
+				return c.vm.object(class, android("WindowManager"))
+			case "phone", "wifi", "connectivity", "keyguard", "location", "bluetooth", "display", "audio", "uimode", "input_method", "notification", "user", "vibrator":
 				return c.vm.object(class, android(class[strings.LastIndexByte(class, '/')+1:]))
 			}
 			return c.vm.object(class, nil)

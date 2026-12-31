@@ -37,7 +37,9 @@ type Device struct {
 	KernelRelease string `json:"kernel_release"`
 	KernelVersion string `json:"kernel_version"`
 	// Screen and Sensors are what it has of them.
-	Screen  Screen   `json:"screen,omitzero"`
+	Screen Screen `json:"screen,omitzero"`
+	// Refresh is the most times in a second that the screen is drawn; 0: it is not known.
+	Refresh int32    `json:"refresh,omitempty"`
 	Sensors []Sensor `json:"sensors,omitempty"`
 	// Properties are all the system properties: with a Device, no other is there but
 	// those of Config.Properties and SetProperty.

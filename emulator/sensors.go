@@ -191,6 +191,9 @@ func (e *Emulator) configuration() dvm.Configuration {
 		// Upright, for fingers, without keys but for those on the screen, by day.
 		Orientation: 1, Touchscreen: 3, Keyboard: 1, Navigation: 1, KeysHidden: 3, Round: 1, Type: 1, Night: 1, Long: 1,
 	}
+	if e.owner != nil && e.owner.Settings["secure/ui_night_mode"] == "2" {
+		c.Night = 2
+	}
 	switch long, short := c.HeightDp, c.WidthDp; { // Android's Configuration.reduceScreenLayout
 	case long >= 960 && short >= 720:
 		c.ScreenSize = 4

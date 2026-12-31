@@ -154,14 +154,16 @@ Duas contas, em 4 de janeiro de 2027 às 15h:
 
 | | Conta `0b9d1c52-…-000000000001`, Moto G84 | Conta `42`, Galaxy S24 |
 |---|---|---|
-| Android ID | `7e57e6134dfa60b8` | `7e57afc02f32513c` |
-| Publicidade | `7e577e57-1b1a-4724-9d55-510e23b018c4` | `7e577e57-6197-4b6d-996d-144b2fb5cecc` |
-| DRM (Widevine) | `7e57cbc9…7bbb96` (32 bytes) | `7e576f69…4de146` (32 bytes) |
+| Android ID | `e6134dfa60b87e57` | `afc02f32513c7e57` |
+| Publicidade | `60195c3e-1b1a-4724-9d55-510e7e577e57` | `99647057-6197-4b6d-996d-144b7e577e57` |
+| App Set ID | `85247e29-74e0-465a-bb83-ffb57e577e57` | `ccdfce78-f073-49d3-a26a-2e557e577e57` |
+| Serviços do Google (GSF), em hexadecimal | `319b6c21ddd47e57` | `3af4ee61d37a7e57` |
+| DRM (Widevine) | `5c58cbc9…7e577e57` (32 bytes) | `e2c26f69…7e577e57` (32 bytes) |
 | E-mail | `test-24a60e4a5c@example.com` | `test-66e9ee302e@example.com` |
 | IMEI | `007357006861832`, `007357001691416` | `007357003370100` |
 | IMSI | `001010908702627` | `001013196242045` |
 | Chip (ICCID) | `8900101406220601025` | `8900101044968930676` |
-| Número de série | `7E573BD403F2` | `7E5746E10584` |
+| Número de série | `3BD403F27E57` | `46E105847E57` |
 | Operadora | TIM, 72403 | VIVO, 72411 |
 | Rede | Wi-Fi, `wlan0`, 192.168.15.88 | móvel, `rmnet1`, 10.117.236.188 |
 
@@ -172,15 +174,37 @@ Duas contas, em 4 de janeiro de 2027 às 15h:
 | Android ID | `Settings.Secure.getString(…, "android_id")` |
 | Publicidade | `AdvertisingIdClient.getAdvertisingIdInfo`, `getId`, `isLimitAdTrackingEnabled` |
 | DRM | `MediaDrm` e `AMediaDrm` do Widevine, propriedade `deviceUniqueId` |
+| Outros do Google | `AppSet.getClient`, `getAppSetIdInfo` e `Tasks.await`; o GSF ID por `ContentResolver.query` em `content://com.google.android.gsf.gservices` |
 | Telefone | `getImei`, `getDeviceId`, `getSubscriberId`, `getSimSerialNumber`, `Build.getSerial` |
 | Operadora | `getSimOperator`, `getNetworkOperator`, os nomes, o país, `getSimState`, `getPhoneCount`; e `gsm.*` |
-| Rede | `ConnectivityManager`, `NetworkCapabilities`, `NetworkInfo`, `WifiManager`; e `getifaddrs`, `ioctl` |
-| Aplicativos | `getInstalledPackages`, `getInstalledApplications`, `getPackageInfo`, `getApplicationInfo`, `getInstallerPackageName`, `getInstallSourceInfo` |
+| Rede | `ConnectivityManager`, `NetworkCapabilities`, `NetworkInfo`, `LinkProperties`, `WifiManager`, `WifiInfo` (sinal, velocidade, frequência), `DhcpInfo`, `NetworkInterface`, `InetAddress`, `Proxy`; e `getifaddrs`, `ioctl` |
+| Permissões | `checkSelfPermission`, `ContextCompat.checkSelfPermission`, `PackageManager.checkPermission` |
+| Tela | `Display`: `getMetrics`, `getRealMetrics`, `getSize`, `getRealSize`, `getRefreshRate`, `getRotation` |
+| Hora | `TimeZone`, `Calendar`, `DateFormat.is24HourFormat` |
+| Disco | `StatFs`, `Environment.getExternalStorageState` |
+| Som e aparência | `AudioManager` (volume, modo silencioso), `UiModeManager.getNightMode`, `InputMethodManager` |
+| Navegador | `WebSettings.getDefaultUserAgent` |
+| Quem observa | `isUserAMonkey`, `Debug.waitingForDebugger`, `Runtime.exec` de `su` e parecidos (não existem), `availableProcessors` |
+| Aplicativos | `getInstalledPackages`, `getInstalledApplications`, `queryIntentActivities` (os que têm ícone), `getLaunchIntentForPackage`, `getRunningAppProcesses`, `getPackageInfo`, `getApplicationInfo`, `getInstallerPackageName`, `getInstallSourceInfo` |
 | Ajustes | `Settings.Secure`, `Global` e `System`: `getInt`, `getLong`, `getFloat`, `getString` |
 | Pessoais | `getLastKnownLocation` recusada; `BluetoothAdapter.getName` recusado do Android 12 em diante; `AccountManager.getAccounts` vazia |
 | Reinício | `/proc/sys/kernel/random/boot_id` |
 
 O e-mail não chega a nenhum aplicativo: está em `Owner` para o seu próprio teste.
+
+### Permissões
+
+`checkSelfPermission` segue o manifesto do APK. As que o Android dá sozinho, como `INTERNET`, valem se o
+manifesto as pede. As que dependem do usuário, como câmera e localização, começam **negadas**. Para dizer que
+ele aceitou:
+
+```go
+e, err := emulator.New(emulator.Config{SOPath: so, Device: d, Unit: conta.ID,
+	Granted: []string{"android.permission.CAMERA", "android.permission.READ_PHONE_STATE"}})
+```
+
+Com uma permissão dada, o que depende dela e a lib não sabe, como a localização, vai para o seu tratador, em
+vez de ser recusado. Sem APK, a lib não sabe o que o manifesto pede: diga em `e.VM().App().Permissions`.
 
 ### IMEI, IMSI, chip e número de série
 
@@ -343,10 +367,16 @@ antes, leve os arquivos de uma execução para a outra.
 Os identificadores têm o formato e o tamanho dos verdadeiros, são únicos por conta e não mudam, e o
 dígito de controle do IMEI e do chip confere. Mas todos se reconhecem:
 
-- Android ID, publicidade, DRM e número de série começam por `7e57` ("test", em hexadecimal);
+- Android ID, publicidade, App Set ID, GSF ID, DRM e número de série **terminam** em `7e57` ("test", em
+  hexadecimal);
 - o IMEI começa por `00`, reservado para aparelhos de teste, e o IMSI e o chip são da rede `001 01`, a de
   testes. Por isso o IMSI não começa pelo código da operadora;
 - o e-mail é de `example.com`, domínio reservado para exemplos.
+
+A marca fica no fim para não atrapalhar amostras: o começo de cada um se espalha por igual, como nos
+verdadeiros, e pode-se separar contas pelo primeiro dígito ou por prefixo. Ao separar pelo **resto de uma
+divisão**, pelo fim do ID ou pelo IMEI, IMSI e chip, use antes um resumo (`SHA-256`) do valor inteiro, porque ali
+a marca aparece.
 
 É de propósito: servem para exercitar a sua biblioteca, que lê, confere e calcula com eles como faria com
 outros, e não para passar por aparelhos de clientes num serviço de terceiros. Quem os vir num registro
@@ -363,8 +393,13 @@ diferentes veem valores diferentes na mesma conta.
   segue pesquisas só para WhatsApp, Instagram, Facebook, TikTok, Kwai e Threads (Panorama Mobile Time/Opinion
   Box); a dos outros é estimada, a partir dos mais baixados no país (AppMagic, pelo Mobile Time).
 - **A rede** é a do momento em que o emulador é criado e não muda enquanto ele roda.
-- **O tipo da rede móvel** (4G, 5G) só aparece em `NetworkInfo`, sempre como LTE. Sinal, antenas e número
-  de telefone ficam para o seu tratador.
+- **O tipo da rede móvel** (4G, 5G) é sempre LTE, e só com a permissão de telefone. Antenas ficam para o seu
+  tratador, e o número de telefone vem vazio, como na maioria dos chips.
+- **A versão do navegador** embutido é calculada pela data, com uma nova a cada quatro semanas.
+- **A taxa de atualização da tela** é a mais alta que donos do modelo registraram; 38 dos 171 aparelhos não têm
+  esse registro, e neles a pergunta vai para o seu tratador.
+- **A pilha de chamadas** do Java e o que um programa de verdade responderia em `Runtime.exec` ficam para o seu
+  tratador.
 - **Play Integrity e atestado de chaves** não existem aqui: dependem de segredos que só o chip de cada
   aparelho tem.
 
