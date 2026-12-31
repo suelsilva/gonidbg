@@ -261,7 +261,10 @@ func (d *Device) frequency() uint64 {
 	for line := range strings.Lines(d.Files["/proc/cpuinfo"]) {
 		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == "BogoMIPS" {
 			mips, _ := strconv.ParseFloat(strings.TrimSpace(v), 64)
-			return uint64(mips * 1e6 / 2)
+			if hz := uint64(mips*1e6/2 + 0.5); hz != 24575000 {
+				return hz
+			}
+			return 24576000 // of Google's chips: BogoMIPS has only two decimals
 		}
 	}
 	return 0

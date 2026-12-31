@@ -319,6 +319,12 @@ func TestCoresThatTheTreeMisnames(t *testing.T) {
 	if err := join(cores, []Core{{Count: 9}}, &notes); err != nil {
 		t.Errorf("a tree that does not name them: %v", err)
 	}
+	// It may say how fast those that it does not name are.
+	tree = []Core{{Kind: "armv9", Count: 4, Min: 3, Max: 17}, {Kind: "armv9", Count: 1, Min: 5, Max: 29}}
+	cores = []Core{{Kind: "cortex-a510", Count: 4}, {Kind: "cortex-x3", Count: 1}}
+	if err := join(cores, tree, &notes); err != nil || cores[0].Max != 17 || cores[1].Min != 5 || cores[1].Kind != "cortex-x3" {
+		t.Errorf("%+v (%v)", cores, err)
+	}
 }
 
 // A kernel compressed with lz4: literals, a long one, and repetitions that overlap.

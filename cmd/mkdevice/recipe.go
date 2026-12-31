@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -88,7 +89,7 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 	if d.Hidden, err = hiddenProperties(src, slices.Sorted(maps.Keys(d.Properties))); err != nil {
 		notes = append(notes, fmt.Sprintf("which properties an application cannot read: %v", err))
 	}
-	if d.Files, err = r.processor(src, &notes); err != nil {
+	if d.Files, err = r.processor(src, d.Properties["ro.board.platform"], &notes); err != nil {
 		return nil, notes, err
 	}
 	kernel := src.first("boot/kernel", "boot/boot.img-kernel", "aosp-device-tree/prebuilts/kernel", "boot.img")
@@ -108,7 +109,7 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 		return nil, notes, err
 	}
 	d.StorageGB = r.StorageGB
-	if d.FileSystems, err = r.fileSystems(src, d.Properties["ro.hardware"], &notes); err != nil {
+	if d.FileSystems, err = r.fileSystems(src, d.Properties["ro.hardware"], d.Properties["ro.board.platform"], &notes); err != nil {
 		return nil, notes, err
 	}
 	return d, notes, nil
@@ -180,12 +181,12 @@ func hardwareOf(src *source, names ...string) (string, error) {
 
 // fileSystems are those of the table of partitions. Of several types for one, which are
 // tried in their order, the first is taken.
-func (r *Recipe) fileSystems(src *source, hardware string, notes *[]string) (map[string]string, error) {
+func (r *Recipe) fileSystems(src *source, hardware, platform string, notes *[]string) (map[string]string, error) {
 	types := map[string]string{}
 	maps.Copy(types, r.FileSystems)
 	tables := src.matching(func(f string) bool {
 		dir, name := path.Split(f)
-		return (name == "fstab."+hardware || name == "fstab.default") && (dir == "vendor/etc/" || dir == "odm/etc/" || strings.HasSuffix(dir, "ramdisk/") || strings.HasSuffix(dir, "ramdisk/first_stage_ramdisk/"))
+		return (name == "fstab."+hardware || name == "fstab."+platform || name == "fstab.default") && (dir == "vendor/etc/" || dir == "odm/etc/" || strings.HasSuffix(dir, "ramdisk/") || strings.HasSuffix(dir, "ramdisk/first_stage_ramdisk/"))
 	})
 	for _, f := range tables {
 		b, err := src.read(f)
@@ -212,15 +213,23 @@ func (r *Recipe) fileSystems(src *source, hardware string, notes *[]string) (map
 }
 
 // processor joins the device tree and the recipe, which wins.
-func (r *Recipe) processor(src *source, notes *[]string) (map[string]string, error) {
+func (r *Recipe) processor(src *source, platform string, notes *[]string) (map[string]string, error) {
 	var tree []Core
 	timer := 0
 	trees := func(kind string) []string {
 		return src.matching(func(f string) bool {
-			return strings.HasSuffix(f, kind) && (strings.HasPrefix(f, "boot/") || strings.HasPrefix(f, "vendor_boot/")) || f == kind
+			return strings.HasSuffix(f, kind) && (strings.HasPrefix(f, "boot/") || strings.HasPrefix(f, "vendor_boot/") || strings.HasPrefix(f, "vendor_kernel_boot/")) || f == kind
 		})
 	}
-	for _, f := range slices.Concat(trees(".dts"), trees(".dtb"), trees("aosp-device-tree/prebuilts/dtb.img")) { // the same ones, as text and not
+	files := slices.Concat(trees(".dts"), trees(".dtb"), trees("/dtb.img"), trees("aosp-device-tree/prebuilts/dtb.img")) // the same ones, as text and not
+	// A system for phones of several chips has the trees of all: those with the name of this
+	// one's go before.
+	ours := regexp.MustCompile(`(^|[^a-z0-9])` + regexp.QuoteMeta(platform) + `[^a-z0-9]`)
+	slices.SortStableFunc(files, func(a, b string) int {
+		rank := map[bool]int{true: 0, false: 1}
+		return rank[platform != "" && ours.MatchString(a)] - rank[platform != "" && ours.MatchString(b)]
+	})
+	for _, f := range files {
 		b, err := src.read(f)
 		if err != nil {
 			return nil, err
@@ -259,7 +268,9 @@ func join(cores, tree []Core, notes *[]string) error {
 	if len(tree) == 0 {
 		return nil
 	}
-	if k := tree[0].Kind; k == "" || k == "armv8" || strings.HasPrefix(k, "qcom,") { // Qualcomm's say how many, and no more
+	named := tree[0].Kind != "" && !strings.HasPrefix(tree[0].Kind, "armv")
+	sameGroups := slices.EqualFunc(cores, tree, func(a, b Core) bool { return a.Count == b.Count })
+	if !named && !sameGroups || strings.HasPrefix(tree[0].Kind, "qcom,") { // Qualcomm's say how many, and no more
 		count := func(list []Core) (n int) {
 			for _, c := range list {
 				n += c.Count
@@ -292,7 +303,7 @@ func join(cores, tree []Core, notes *[]string) error {
 	for i := range cores {
 		c, t := &cores[i], tree[i]
 		switch {
-		case t.Kind != cmp.Or(c.InTree, c.Kind) || t.Count != c.Count:
+		case named && t.Kind != cmp.Or(c.InTree, c.Kind) || t.Count != c.Count:
 			return fmt.Errorf("the recipe's cores are not those of the device tree: %+v", tree)
 		case c.Min == 0 && c.Max == 0:
 			c.Min, c.Max = t.Min, t.Max
