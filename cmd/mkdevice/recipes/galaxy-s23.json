@@ -6,7 +6,7 @@
     "ro.soc.model is what the phone's own script gives (vendor/bin/init.qti.qcv.sh) and Google Play knows.",
     "Properties that an application cannot read: by the SELinux policy of the same system.",
     "Kernel: read from the same system.",
-    "Processor: the clusters and the lowest speeds are those of its start-up scripts, the frequency of the timer that of the device tree, the parts those of the Snapdragon 8 Gen 2 in the order that Linux gives, and the highest speeds those that phones of this model reach.",
+    "Processor: the clusters are those of its start-up scripts, the lowest speeds those of the chip in Linux, the frequency of the timer that of the device tree, the parts those of the Snapdragon 8 Gen 2 in the order that Linux gives, and the highest speeds those that phones of this model reach.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Their ranges are of the parts' data sheets. Estimated: power, buffers, rates and the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in phones of this model, to within 1 MB. The rest of /proc/meminfo is estimated, for the 8 GB model.",
@@ -37,25 +37,25 @@
     {
       "kind": "cortex-a510",
       "count": 3,
-      "min_khz": 556800,
+      "min_khz": 307200,
       "max_khz": 2016000
     },
     {
       "kind": "cortex-a715",
       "count": 2,
-      "min_khz": 537600,
+      "min_khz": 499200,
       "max_khz": 2803200
     },
     {
       "kind": "cortex-a710",
       "count": 2,
-      "min_khz": 537600,
+      "min_khz": 499200,
       "max_khz": 2803200
     },
     {
       "kind": "cortex-x3",
       "count": 1,
-      "min_khz": 748800,
+      "min_khz": 595200,
       "max_khz": 3360000
     }
   ],

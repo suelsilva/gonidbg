@@ -7,7 +7,7 @@
     "Properties that an application cannot read: by the SELinux policy of the same system.",
     "ro.soc.* are what phones of this model say (deviceinfo.app).",
     "Kernel: read from the boot image of the same system.",
-    "Processor: which cores it has and their highest speeds are what phones of this model say (deviceinfo.app). The lowest speeds, and the exact highest ones, are those of the chip in Linux.",
+    "Processor: which cores it has and their highest speeds are what phones of this model say (deviceinfo.app). The exact highest speeds are those of the chip. The lowest ones are those that the start-up scripts of phones with this chip ask for: it may go lower.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Ranges and resolutions are of the parts' data sheets. Estimated: power, rates, buffers and the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: it is estimated, from what Google Play measures in other phones of 6 GB (5.6 to 5.9 GB).",

@@ -39,25 +39,25 @@
     {
       "kind": "cortex-a510",
       "count": 3,
-      "min_khz": 556800,
+      "min_khz": 307200,
       "max_khz": 2016000
     },
     {
       "kind": "cortex-a715",
       "count": 2,
-      "min_khz": 537600,
+      "min_khz": 499200,
       "max_khz": 2803200
     },
     {
       "kind": "cortex-a710",
       "count": 2,
-      "min_khz": 537600,
+      "min_khz": 499200,
       "max_khz": 2803200
     },
     {
       "kind": "cortex-x3",
       "count": 1,
-      "min_khz": 748800,
+      "min_khz": 595200,
       "max_khz": 3360000
     }
   ],
