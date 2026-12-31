@@ -1,0 +1,221 @@
+{
+  "name": "moto-g06-android15",
+  "about": [
+    "Motorola Moto G06 (XT2535-1, lagos), as sold in Brazil, with its Android 15 of October 2025. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
+    "It runs 64-bit applications only: it has no libraries nor zygote for 32 bits.",
+    "It has no gyroscope and no compass.",
+    "Properties: from the build.prop files of the system image VVOB35.78-71-9 (dumps.tadiphone.dev/dumps/motorola/lagos), merged as Android's init does.",
+    "Properties that an application cannot read: by the SELinux policy of the same system.",
+    "ro.soc.* are what phones of this model say (deviceinfo.app).",
+    "Kernel: read from the boot image of the same system.",
+    "Processor: which cores it has and their highest speeds are what phones of this model say (deviceinfo.app), and the timer's frequency that of the device tree in the same system. The lowest speeds are estimated.",
+    "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Its library has no table that could be read: ranges, rates, buffers and power are those of the same kinds in a Redmi Note 13 5G, which has the same software of MediaTek. Estimated: the order. The maker's own kinds are left out.",
+    "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
+    "Memory: MemTotal is what Google Play measures in a Moto G31 and a Moto G41, which have nearly the same chip and as much memory: 3.90 GB. The rest of /proc/meminfo is estimated, for the 4 GB model.",
+    "Storage: that of a version sold in Brazil, by its press. What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
+    "Revision of the cores and what they can do: what phones with a Helio G85 and a Helio G91, of the same family, say in /proc/cpuinfo (github.com/hrw/arm-socs-table, 44 and 195), as the kernel of this one would say it.",
+    "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
+    "Not known: ro.bootloader, gsm.version.baseband. The operator is left to who uses it."
+  ],
+  "countries": {
+    "BR": "Anatel 031172500330"
+  },
+  "source": "https://dumps.tadiphone.dev/dumps/motorola/lagos/plain/{path}?h=lagos_g-user-15-VVOB35.78-71-9-ecbb89-release-keys",
+  "boot": {
+    "ro.boot.hardware.sku": "XT2535-1",
+    "ro.boot.carrier": "retbr",
+    "ro.boot.lcd": "720"
+  },
+  "locale": "pt-BR",
+  "time_zone": "America/Sao_Paulo",
+  "set": [
+    "ro.soc.manufacturer=Mediatek",
+    "ro.soc.model=MT6769"
+  ],
+  "screen": {
+    "width": 720,
+    "height": 1640,
+    "bars_dp": 72
+  },
+  "memory_gb": 4,
+  "mem_total_kb": 3806640,
+  "storage_gb": 128,
+  "cores": [
+    {
+      "kind": "cortex-a55",
+      "count": 6,
+      "max_khz": 1700000,
+      "min_khz": 500000
+    },
+    {
+      "kind": "cortex-a75",
+      "count": 2,
+      "max_khz": 2000000,
+      "min_khz": 850000
+    }
+  ],
+  "revisions": {
+    "cortex-a55": "r1p0"
+  },
+  "sensors": [
+    {
+      "name": "lis2doc",
+      "vendor": "lis",
+      "version": 1,
+      "handle": 1,
+      "type": 1,
+      "string_type": "android.sensor.accelerometer",
+      "max_range": 78.453201,
+      "resolution": 0.0012000001,
+      "min_delay": 2500,
+      "max_delay": 200000,
+      "fifo_reserved": 3000,
+      "fifo_max": 4500,
+      "mode": "continuous"
+    },
+    {
+      "name": "UNCALI_ACC",
+      "vendor": "MTK",
+      "version": 1,
+      "handle": 35,
+      "type": 35,
+      "string_type": "android.sensor.accelerometer_uncalibrated",
+      "max_range": 39.226601,
+      "resolution": 0.0012000001,
+      "min_delay": 2500,
+      "max_delay": 200000,
+      "fifo_reserved": 3000,
+      "fifo_max": 4500,
+      "mode": "continuous"
+    },
+    {
+      "name": "sip3510_als",
+      "vendor": "sip",
+      "version": 1,
+      "handle": 5,
+      "type": 5,
+      "string_type": "android.sensor.light",
+      "max_range": 65535.0,
+      "resolution": 1.0,
+      "max_delay": 1000000,
+      "mode": "on-change"
+    },
+    {
+      "name": "sip3510_ps",
+      "vendor": "sip",
+      "version": 1,
+      "handle": 8,
+      "type": 8,
+      "string_type": "android.sensor.proximity",
+      "max_range": 1.0,
+      "resolution": 1.0,
+      "max_delay": 1000000,
+      "fifo_reserved": 100,
+      "fifo_max": 4500,
+      "wake_up": true,
+      "mode": "on-change"
+    },
+    {
+      "name": "SIGNIFICANT_MOTION",
+      "vendor": "MTK",
+      "version": 1,
+      "handle": 17,
+      "type": 17,
+      "string_type": "android.sensor.significant_motion",
+      "max_range": 1.0,
+      "resolution": 1.0,
+      "min_delay": -1,
+      "wake_up": true,
+      "mode": "one-shot"
+    },
+    {
+      "name": "STEP_DETECTOR",
+      "vendor": "MTK",
+      "version": 1,
+      "handle": 18,
+      "type": 18,
+      "string_type": "android.sensor.step_detector",
+      "max_range": 1.0,
+      "resolution": 1.0,
+      "fifo_reserved": 100,
+      "fifo_max": 4500,
+      "mode": "special"
+    },
+    {
+      "name": "STEP_DETECTOR_WAKEUP",
+      "vendor": "MTK",
+      "version": 1,
+      "handle": 218,
+      "type": 18,
+      "string_type": "android.sensor.step_detector",
+      "max_range": 1.0,
+      "resolution": 1.0,
+      "fifo_reserved": 100,
+      "fifo_max": 4500,
+      "wake_up": true,
+      "mode": "special"
+    },
+    {
+      "name": "STEP_COUNTER",
+      "vendor": "MTK",
+      "version": 1,
+      "handle": 19,
+      "type": 19,
+      "string_type": "android.sensor.step_counter",
+      "max_range": 2147483600.0,
+      "resolution": 1.0,
+      "max_delay": 1000000,
+      "mode": "on-change"
+    },
+    {
+      "name": "TILT_DETECTOR",
+      "vendor": "MTK",
+      "version": 1,
+      "handle": 22,
+      "type": 22,
+      "string_type": "android.sensor.tilt_detector",
+      "max_range": 1.0,
+      "resolution": 1.0,
+      "wake_up": true,
+      "mode": "special"
+    },
+    {
+      "name": "PICK_UP",
+      "vendor": "MTK",
+      "version": 1,
+      "handle": 25,
+      "type": 25,
+      "string_type": "android.sensor.pick_up_gesture",
+      "max_range": 1.0,
+      "resolution": 1.0,
+      "min_delay": -1,
+      "wake_up": true,
+      "mode": "one-shot"
+    },
+    {
+      "name": "DEVICE_ORIENTATION",
+      "vendor": "MTK",
+      "version": 1,
+      "handle": 27,
+      "type": 27,
+      "string_type": "android.sensor.device_orientation",
+      "max_range": 3.0,
+      "resolution": 1.0,
+      "max_delay": 1000000,
+      "mode": "on-change"
+    },
+    {
+      "name": "WAKE_GESTURE",
+      "vendor": "MTK",
+      "version": 1,
+      "handle": 23,
+      "type": 23,
+      "string_type": "android.sensor.wake_gesture",
+      "max_range": 1.0,
+      "resolution": 1.0,
+      "min_delay": -1,
+      "wake_up": true,
+      "mode": "one-shot"
+    }
+  ]
+}

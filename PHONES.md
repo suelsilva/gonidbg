@@ -66,10 +66,12 @@ does not say: `poco-c71`, `poco-f8-pro`, `redmi-note-12-pro-5g`, `redmi-note-13-
 | `galaxy-z-fold5` | SM-F946B | system, owner, parts, Play, sheet, Anatel |
 | `galaxy-z-fold6` | SM-F956B | system, owner, parts, Play, sheet, Anatel |
 | `moto-g04` | XT2421-1 | system, owner, parts, Play, sheet, GSMArena, Anatel |
+| `moto-g06-android15` | XT2535-1 | system, owner, parts, Anatel |
 | `moto-g15-android15` | XT2521-2 | system, owner, parts, sheet, Anatel |
 | `moto-g17-android15` | XT2623-1 | system, owner, parts, sheet, Anatel |
 | `moto-g34-android15` | XT2363-1 | system, owner, parts, sheet, Anatel, label |
 | `moto-g34` | XT2363-1 | system, owner, parts, sheet, Anatel |
+| `moto-g37-android16` | XT2625-13 | system, owner, parts, Anatel |
 | `moto-g54-android15` | XT2343-1 | system, owner, parts, Play, sheet, GSMArena, Anatel |
 | `moto-g54` | XT2343-1 | system, owner, parts, Play, sheet, GSMArena, Anatel |
 | `moto-g55-android15` | XT2435-1 | system, parts, Play, Anatel, label |
@@ -106,6 +108,7 @@ does not say: `poco-c71`, `poco-f8-pro`, `redmi-note-12-pro-5g`, `redmi-note-13-
 | `motorola-razr-50-ultra` | XT2451-3 | system, owner, Play, sheet, Anatel, label |
 | `motorola-razr-50` | XT2453-1 | system, owner, Play, sheet, Anatel, label |
 | `motorola-razr-60-ultra-android15` | XT2551-6 | system, owner, parts, Anatel, label |
+| `motorola-thinkphone-android16` | XT2309-2 | system, parts, Play, Anatel, label |
 | `pixel-6-android15` | Pixel 6 | system, owner, parts, Play, sheet, GSMArena |
 | `pixel-6-pro-android15` | Pixel 6 Pro | system, owner, parts, Play, sheet |
 | `pixel-6` | Pixel 6 | system, owner, parts, Play, sheet, GSMArena |
@@ -186,3 +189,5 @@ does not say: `poco-c71`, `poco-f8-pro`, `redmi-note-12-pro-5g`, `redmi-note-13-
 | `xiaomi-14-ultra-android15` | 24030PN60G | system, owner, parts, Play, sheet |
 | `xiaomi-14-ultra` | 24030PN60G | system, owner, parts, Play, sheet |
 | `xiaomi-14` | 23127PN0CG | system, owner, parts, Play, sheet |
+| `xiaomi-14t` | 2406APNFAG | system, owner, parts, Play, Anatel |
+| `xiaomi-15t-android15` | 25069PTEBG | system, owner, parts, Anatel |

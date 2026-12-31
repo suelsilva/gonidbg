@@ -251,10 +251,12 @@ go run ./cmd/sotrace -aparelhos BR
 | `galaxy-z-fold5` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-z-fold6` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | BR |
 | `moto-g04` | Unisoc T606: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
+| `moto-g06-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only | BR |
 | `moto-g15-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only | BR |
 | `moto-g17-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only | BR |
 | `moto-g34` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
 | `moto-g34-android15` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR, MX |
+| `moto-g37-android16` | Dimensity 6300: 2 Cortex-A76 and 6 Cortex-A55 | 5.15 | 64 bits only | BR |
 | `moto-g54` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
 | `moto-g54-android15` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
 | `moto-g55-android15` | Dimensity 7025: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR, CL, CO, MX |
@@ -288,6 +290,7 @@ go run ./cmd/sotrace -aparelhos BR
 | `motorola-razr-50-ultra` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, AU, ES, GB, IN, IT, KR, MX |
 | `motorola-razr-50-ultra-android15` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, AU, ES, GB, IN, IT, KR, MX |
 | `motorola-razr-60-ultra-android15` | Snapdragon 8 Elite: 2 Oryon-Phoenix-L and 6 Oryon-Phoenix-M | 6.6 | 64 bits only | BR, AR, ES, GB, IT, MX, RU |
+| `motorola-thinkphone-android16` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | BR, CL, ES, GB, IN, MX, PE, PL |
 | `pixel-6` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | |
 | `pixel-6-android15` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 6.1 | 64 and 32 bits | |
 | `pixel-6-pro-android15` | Tensor: 2 Cortex-X1, 2 Cortex-A76 and 4 Cortex-A55 | 6.1 | 64 and 32 bits | |
@@ -368,6 +371,8 @@ go run ./cmd/sotrace -aparelhos BR
 | `xiaomi-14` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | |
 | `xiaomi-14-ultra` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | |
 | `xiaomi-14-ultra-android15` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | |
+| `xiaomi-14t` | Dimensity 8300 Ultra: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only | BR |
+| `xiaomi-15t-android15` | Dimensity 8400 Ultra: 8 Cortex-A725 | 6.6 | 64 bits only | BR |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits | |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.
@@ -397,7 +402,7 @@ go run ./cmd/sotrace -aparelhos BR
 - Those of Armv9 lack their SVE2 and MTE here, which they do not announce either. Of the phones,
   those with an Exynos, a Tensor or a chip of MediaTek do, and those with a Snapdragon do not.
 - The revision of the cores and the list of what they can do are those that a phone with the same
-  chip says, in 131 of the files; each says which. In the other 35 they are those of its nearest
+  chip says, in 135 of the files; each says which. In the other 36 they are those of its nearest
   relative. The list changes with the kernel, and that is done here for the version of each:
   `ssbs` is no longer said since 5.10.224, 5.15.165, 6.1.105 and 6.6.46, if a core has Arm's
   erratum 3194386, and the kernels of Samsung say `bf16` where those of others hide it.
@@ -410,7 +415,10 @@ go run ./cmd/sotrace -aparelhos BR
 - Not here, for want of something that says them:
   - phones with a Snapdragon 8 Elite Gen 5 (Galaxy S26 Ultra): it announces SVE2 and SME, and
     there are no instructions of those here;
-  - the Razr 60 Ultra with Android 16: the system that was found is of the Chinese edition;
+  - the Razr 60 Ultra with Android 16 and the Edge 50 Neo with 15: the systems that were found
+    are of the Chinese edition;
+  - the Razr 40, the Razr 40 Ultra, the Edge 30 Fusion, the Moto G23, the POCO M4 5G, the POCO X5
+    Pro and the Redmi 12 5G: no list was found of all the sensors that a real one has;
   - those of OnePlus, OPPO and realme, whose init joins the properties of parts of its own, and
     those of Nothing, whose system does not say the memory of Java;
   - the Galaxy A13 5G and the Redmi A3, whose systems run 32-bit applications only.
