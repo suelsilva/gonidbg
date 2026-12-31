@@ -428,6 +428,8 @@ BenchmarkLoadStore-24              189991320         3.21 ns/op      0 B/op     
 | Context save/restore & worker pool | `e.Snapshot()` + `e.Restore(snap)`, or `emulator.NewPool(size, cfg, initFn)` |
 | Call timeout & cancellation | `Config.CallTimeout`, `e.CallFuncContext(ctx, addr, ...)`, `e.RunThreadsContext(ctx)`, `pool.Do(ctx, fn)` |
 
+One phone for each account of a test, always the same one: [CONTAS.md](CONTAS.md) (in Portuguese).
+
 ---
 
 ## Repository Layout

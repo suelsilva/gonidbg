@@ -422,6 +422,8 @@ BenchmarkLoadStore-24              189991320         3.21 ns/op      0 B/op     
 | 上下文保存恢复 + 实例池服务 | `e.Snapshot()` + `e.Restore(snap)`，或直接使用 `emulator.NewPool(size, cfg, initFn)` |
 | 调用超时与取消 | `Config.CallTimeout`、`e.CallFuncContext(ctx, addr, ...)`、`e.RunThreadsContext(ctx)`、`pool.Do(ctx, fn)` |
 
+让测试中的每个账号始终使用同一台设备:见 [CONTAS.md](CONTAS.md)(葡萄牙语)。
+
 ---
 
 ## 目录结构

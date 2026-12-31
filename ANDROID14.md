@@ -417,7 +417,8 @@ go run ./cmd/sotrace -aparelhos BR
 
   When there are more phones to choose from, a unit keeps its own or has one of the new
   ones, never another of the old: from 96 to 106, about 1 in 11 changes. To have the same for
-  ever, choose once, keep `d.Name` with the account, and use `KnownDevice` from then on.
+  ever, choose once, keep `d.Name` with the account, and use `KnownDevice` from then on: see
+  [CONTAS.md](CONTAS.md), in Portuguese.
 - **What the phone has** (`gpu`, `features`, `cameras` and `codecs` of the device): each of the
   phones says which graphics processor draws, which features `PackageManager` lists, which
   cameras there are and what `MediaCodecList` has. It is what a program asks for to know
