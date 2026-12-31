@@ -305,34 +305,43 @@ What is not as in a phone:
 | `poco-x6-pro` | Dimensity 8300 Ultra: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only |
 | `motorola-razr-50` | Dimensity 7300X: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
 | `xiaomi-14-ultra` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only |
+| `galaxy-m35-android16` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits |
+| `motorola-edge-70-android16` | Snapdragon 7 Gen 4: 5 Cortex-A720 and 3 Cortex-A520 | 6.6 | 64 bits only |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.
 - What changes is what describes the machine: properties, kernel, processor, memory, screen
-  and sensors. The libraries are the same Android 14's, not those that each maker built.
+  and sensors. The libraries are those of the version of Android, the same for all of its
+  phones, not those that each maker built.
 - The names of the chips, the memory, the screens, the speeds and the sensors, with their
   names and makers, are those of real phones: Google Play's catalogue of devices, as
   exported by one of its developers, and deviceinfo.app, to which their owners send them.
-- All but the default and the Galaxy S23 and S24 have processors of Armv8.2: an instruction that they do not
-  announce, such as those of SHA-3, is not there, as on the phone.
+- The processors are of three kinds. Those with a Cortex-A510 or newer are of Armv9, here with
+  what they have of Armv8 up to 8.7. Those with a Cortex-A55 and no newer are of Armv8.2: an
+  instruction that they do not announce, such as those of SHA-3, is not there, as on the
+  phone. Those of the Snapdragon 680 and 685 (Galaxy A05s, Redmi 15, Note 12 and Note 13, POCO
+  M7) are of Armv8.0: the atomics of Armv8.1, and all that came after, end in `SIGILL`.
 - An application does not see all of the properties: which ones it cannot read (`Hidden`) was
   worked out from the SELinux policy of each phone, and it is as if they were not there. They
-  differ. `ro.debuggable` and `ro.secure`, for one, are only out of reach in the Galaxy A55 and
-  S24: the policy of Android 14 forbids them, but that of a phone whose vendor's part is of
-  Android 13 still lets them through. What `Config.Properties` has is always seen.
+  differ. `ro.debuggable` and `ro.secure`, for one, are out of reach only where the vendor's
+  part of the phone is of Android 14 or newer, which is in some 60 of them: that of an older
+  one still lets them through. What `Config.Properties` has is always seen.
 - The disk is as large as the phone's, less what Android keeps, and its file systems are those
-  of its table of partitions: `erofs` for the system and `f2fs` for data in all of these.
+  of its table of partitions: `f2fs` for data in all of these, and for the system `erofs`, or
+  `ext4` in some 30 of them.
   `/proc/meminfo` has all the lines of a phone's, most of them estimated.
-- The Galaxy S24 lacks its SVE2 and MTE here, which it does not announce either.
-- The Galaxy A55 and S24 have nothing of 32 bits, and a library of 32 bits is refused with an error.
+- Those of Armv9 lack their SVE2 and MTE here, which they do not announce either.
+- A phone of 64 bits only refuses a library of 32 bits with an error.
 - The Moto G54 has an Android 14 of another edition than that in Brazil: its file says which.
-- The Redmi Note 12 has a processor of Armv8.0: the atomics of Armv8.1, and all that came after,
-  end in `SIGILL`, as on the phone.
-- The Galaxy A54 is the SM-A546B: the Android 14 of the one sold in Brazil, the SM-A546E, was not
-  found.
-- The Moto G04 has no gyroscope and no compass.
-- The Galaxy A15 has no gyroscope. It is the SM-A155F: the system of the one sold in Brazil,
-  the SM-A155M, was not found.
+- The file of each phone begins with `about`: which edition it is, where each thing comes from,
+  what is estimated, and what it does not have, such as a gyroscope or a compass. Of many of
+  the Galaxy the system of the one sold in Brazil was not found, and it is that of another
+  country, with another name, model and build.
+- Not here, for want of something that says them:
+  - phones with a Snapdragon 8 Elite: what their processor announces was not found;
+  - those of OnePlus, OPPO and realme, whose init joins the properties of parts of its own, and
+    those of Nothing, whose system does not say the memory of Java;
+  - the Galaxy A13 5G and the Redmi A3, whose systems run 32-bit applications only.
 - Another phone is a file in the same form, for `ReadDevice` or `-device file.json`.
 
 `cmd/mkdevice` makes the files, from the system that the maker published, unpacked in a
