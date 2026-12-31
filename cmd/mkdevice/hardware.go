@@ -312,11 +312,80 @@ func cpuFiles(cores []Core, timer int) (map[string]string, error) {
 	return files, nil
 }
 
+// lz4Magic begins a kernel in the format of the first lz4, which Linux's own tools make.
+var lz4Magic = []byte{0x02, 0x21, 0x4c, 0x18}
+
+// unLZ4 undoes its blocks, each with its size before it, up to where they are not right.
+func unLZ4(b []byte) []byte {
+	const blockSize = 8 << 20
+	var all []byte
+	for len(b) >= 4 {
+		size := uint64(binary.LittleEndian.Uint32(b))
+		if size == 0 || size > uint64(len(b)-4) {
+			break
+		}
+		block, ok := unLZ4Block(b[4:4+size], blockSize)
+		if all = append(all, block...); !ok || len(all) > 256<<20 {
+			break
+		}
+		b = b[4+size:]
+	}
+	return all
+}
+
+func unLZ4Block(b []byte, most int) (out []byte, ok bool) {
+	at := 0
+	// A length goes on in more bytes while they are 255.
+	length := func(n int) (int, bool) {
+		if n != 15 {
+			return n, true
+		}
+		for at < len(b) {
+			c := b[at]
+			at++
+			if n += int(c); c != 255 {
+				return n, true
+			}
+		}
+		return 0, false
+	}
+	for at < len(b) {
+		token := b[at]
+		at++
+		n, ok := length(int(token >> 4))
+		if !ok || n > len(b)-at || len(out)+n > most {
+			return out, false
+		}
+		out = append(out, b[at:at+n]...)
+		if at += n; at == len(b) { // the last one has nothing to repeat
+			return out, true
+		}
+		if at+2 > len(b) {
+			return out, false
+		}
+		back := int(b[at]) | int(b[at+1])<<8
+		at += 2
+		n, ok = length(int(token & 15))
+		if n += 4; !ok || back == 0 || back > len(out) || len(out)+n > most {
+			return out, false
+		}
+		for range n { // it may repeat what it is writing
+			out = append(out, out[len(out)-back])
+		}
+	}
+	return out, false
+}
+
 var bannerPattern = regexp.MustCompile(`Linux version (\d\S*) [ -~]*?(#\d[ -~]*)`)
 
 // kernelBanner is what /proc/version says, read from the kernel or from the image that has
 // it, with uname's release and version.
 func kernelBanner(b []byte) (banner, release, version string, err error) {
+	if i := bytes.Index(b, lz4Magic); i >= 0 {
+		if m := bannerPattern.FindSubmatch(unLZ4(b[i+len(lz4Magic):])); m != nil {
+			return string(m[0]), string(m[1]), string(m[2]), nil
+		}
+	}
 	for at := 0; ; {
 		if m := bannerPattern.FindSubmatch(b); m != nil {
 			return string(m[0]), string(m[1]), string(m[2]), nil

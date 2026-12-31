@@ -259,7 +259,7 @@ func join(cores, tree []Core, notes *[]string) error {
 	if len(tree) == 0 {
 		return nil
 	}
-	if k := tree[0].Kind; k == "armv8" || strings.HasPrefix(k, "qcom,") { // Qualcomm's say how many, and no more
+	if k := tree[0].Kind; k == "" || k == "armv8" || strings.HasPrefix(k, "qcom,") { // Qualcomm's say how many, and no more
 		count := func(list []Core) (n int) {
 			for _, c := range list {
 				n += c.Count
@@ -269,6 +269,21 @@ func join(cores, tree []Core, notes *[]string) error {
 		if count(cores) != count(tree) {
 			return fmt.Errorf("the recipe has %d cores, and the device tree %d", count(cores), count(tree))
 		}
+		return nil
+	}
+	// Those of a kind may be of several speeds, of which the tree does not tell.
+	byKind := func(list []Core) (all []Core) {
+		for _, c := range list {
+			k := cmp.Or(c.InTree, c.Kind)
+			if n := len(all); n > 0 && all[n-1].Kind == k {
+				all[n-1].Count += c.Count
+				continue
+			}
+			all = append(all, Core{Kind: k, Count: c.Count})
+		}
+		return all
+	}
+	if len(tree) < len(cores) && slices.Equal(byKind(cores), byKind(tree)) {
 		return nil
 	}
 	if len(tree) != len(cores) {

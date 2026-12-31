@@ -308,6 +308,45 @@ func TestCoresThatTheTreeMisnames(t *testing.T) {
 	if cores[1].InTree = "cortex-a75"; join(cores, tree, &notes) == nil {
 		t.Error("the name is another in the tree")
 	}
+	// Some of a kind are faster, and the tree has them together.
+	cores = []Core{{Kind: "cortex-a55", Count: 6}, {Kind: "cortex-a76", Count: 1}, {Kind: "cortex-a76", Count: 1}}
+	if err := join(cores, tree, &notes); err != nil {
+		t.Error(err)
+	}
+	if cores[2].Count = 2; join(cores, tree, &notes) == nil {
+		t.Error("there are more in the recipe")
+	}
+	if err := join(cores, []Core{{Count: 9}}, &notes); err != nil {
+		t.Errorf("a tree that does not name them: %v", err)
+	}
+}
+
+// A kernel compressed with lz4: literals, a long one, and repetitions that overlap.
+func TestKernelInLZ4(t *testing.T) {
+	const text = "Linux version 6.1.99-test (a@b) (clang) #1 SMP PREEMPT Thu"
+	// Seven times "ab" as two letters and 12 that repeat them, and then the text, which is
+	// longer than 15 and ends the block.
+	block := append([]byte{0x28, 'a', 'b', 2, 0, 0xf0, byte(len(text) - 15)}, text...)
+	image := binary.LittleEndian.AppendUint32(append([]byte("MZ.."), lz4Magic...), uint32(len(block)))
+	image = append(append(image, block...), 1, 2, 3)
+	if got := string(unLZ4(image[8:])); got != "ababababababab"+text {
+		t.Errorf("%q", got)
+	}
+	banner, release, version, err := kernelBanner(image)
+	if err != nil || banner != text || release != "6.1.99-test" || version != "#1 SMP PREEMPT Thu" {
+		t.Errorf("%q %q %q (%v)", banner, release, version, err)
+	}
+	for _, bad := range [][]byte{{0xf0}, {0xf0, 255}, {0x20, 'a'}, {0x10, 'a', 1}, {0x10, 'a', 0, 0}, {0x10, 'a', 2, 0}, {0x1f, 'a', 1, 0, 255}, {}} {
+		if out, ok := unLZ4Block(bad, 100); ok {
+			t.Errorf("%x is %q", bad, out)
+		}
+	}
+	if out, ok := unLZ4Block([]byte{0x1f, 'a', 1, 0, 200, 0x10, 'b'}, 100); ok || len(out) > 100 {
+		t.Errorf("%d bytes, of 100 at most", len(out))
+	}
+	if _, _, _, err := kernelBanner(append(append([]byte{}, lz4Magic...), 9, 0, 0, 0, 1)); err == nil {
+		t.Error("a block that is not all there has a version")
+	}
 }
 
 func TestCoresOfQualcomm(t *testing.T) {
