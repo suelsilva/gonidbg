@@ -202,6 +202,8 @@ What is not as in a phone:
 | `galaxy-s24-android15` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
 | `motorola-edge-60-pro-android16` | Dimensity 8350: 4 Cortex-A715 and 4 Cortex-A510 | 6.1 | 64 bits only |
 | `motorola-edge-60-fusion-android15` | Dimensity 7300: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
+| `moto-g85-android16` | Snapdragon 6s Gen 3: 2 Cortex-A78 and 6 Cortex-A55 | 6.1 | 64 bits only |
+| `motorola-edge-50-fusion-android16` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.
