@@ -216,19 +216,28 @@ go run ./cmd/sotrace -aparelhos BR
 | `galaxy-a54` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits | |
 | `galaxy-a55` | Exynos 1480: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only | BR |
 | `galaxy-a72` | Snapdragon 720G: 2 Kryo-4xx-Gold and 6 Kryo-4xx-Silver | 4.14 | 64 and 32 bits | |
+| `galaxy-m14` | Exynos 1330: 2 Cortex-A78 and 6 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-m35-android16` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
+| `galaxy-m54` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
+| `galaxy-s21-ultra` | Exynos 2100: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
 | `galaxy-s23` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A715, 2 Cortex-A710 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
+| `galaxy-s23-fe` | Exynos 2200: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | BR |
+| `galaxy-s23-fe-android15` | Exynos 2200: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | BR |
 | `galaxy-s23-plus` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-s23-ultra` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-s23-ultra-android15` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-s24` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | BR |
 | `galaxy-s24-android15` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | BR |
+| `galaxy-s24-fe` | Exynos 2400e: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | BR |
 | `galaxy-s24-plus` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | BR |
 | `galaxy-s24-ultra` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | BR |
 | `galaxy-s24-ultra-android15` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | BR |
 | `galaxy-z-flip3` | Snapdragon 888: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
 | `galaxy-z-flip5` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
 | `galaxy-z-flip6` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | BR |
+| `galaxy-z-fold3` | Snapdragon 888: 1 Cortex-X1, 3 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR |
+| `galaxy-z-fold5` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A710, 2 Cortex-A715 and 3 Cortex-A510 | 5.15 | 64 and 32 bits | BR |
+| `galaxy-z-fold6` | Snapdragon 8 Gen 3: 1 Cortex-X4, 5 Cortex-A720 and 2 Cortex-A520 | 6.1 | 64 bits only | BR |
 | `moto-g04` | Unisoc T606: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
 | `moto-g15-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only | BR |
 | `moto-g17-android15` | Helio G81: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 bits only | BR |
@@ -239,8 +248,13 @@ go run ./cmd/sotrace -aparelhos BR
 | `moto-g73` | Dimensity 930: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits | BR |
 | `moto-g84` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR, AR, MX |
 | `moto-g84-android15` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR, AR, MX |
+| `moto-g85` | Snapdragon 6s Gen 3: 2 Cortex-A78 and 6 Cortex-A55 | 6.1 | 64 bits only | BR, AR, MX |
+| `moto-g85-android15` | Snapdragon 6s Gen 3: 2 Cortex-A78 and 6 Cortex-A55 | 6.1 | 64 bits only | BR, AR, MX |
 | `moto-g85-android16` | Snapdragon 6s Gen 3: 2 Cortex-A78 and 6 Cortex-A55 | 6.1 | 64 bits only | BR, AR, MX |
+| `motorola-edge-30` | Snapdragon 778G+: 4 Cortex-A78 and 4 Cortex-A55 | 5.4 | 64 and 32 bits | BR, AR, AU, CO, GB, IN, IT, KR, MX, PL, RU |
+| `motorola-edge-30-neo` | Snapdragon 695: 2 Cortex-A78 and 6 Cortex-A55 | 5.4 | 64 and 32 bits | BR, AR, CL, CO, GB, IT, MX, PE, PL |
 | `motorola-edge-30-ultra` | Snapdragon 8+ Gen 1: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | BR, AR, GB, IN, MX, PE, PL |
+| `motorola-edge-50-fusion` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR, AR, MX |
 | `motorola-edge-50-fusion-android15` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR, AR, MX |
 | `motorola-edge-50-fusion-android16` | Snapdragon 6 Gen 1: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits | BR, AR, MX |
 | `motorola-edge-50-ultra` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only | BR, AR, CL, CO, IN, MX, PE |
@@ -273,6 +287,7 @@ go run ./cmd/sotrace -aparelhos BR
 | `pixel-9-pro-xl-android16` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | |
 | `pixel-9a-android15` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | |
 | `pixel-9a-android16` | Tensor G4: 1 Cortex-X4, 3 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only | |
+| `poco-c65` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 4.19 | 64 and 32 bits | BR |
 | `poco-c65-android15` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 and 32 bits | BR |
 | `poco-c71-android15` | T7250: 2 Cortex-A75 and 6 Cortex-A55 | 5.15 | 64 and 32 bits | BR |
 | `poco-f5` | Snapdragon 7+ Gen 2: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits | |

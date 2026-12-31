@@ -53,7 +53,8 @@ var coreKinds = map[string]struct {
 }
 
 // codenames are what some device trees call them.
-var codenames = map[string]string{"ananke": "cortex-a55", "enyo": "cortex-a76", "hercules": "cortex-a78",
+var codenames = map[string]string{"ananke": "cortex-a55", "enyo": "cortex-a76", "hercules": "cortex-a78", "hera": "cortex-x1",
+	"klein": "cortex-a510", "matterhorn": "cortex-a710", "matterhorn-elp": "cortex-x2", "montblanc": "cortex-x2", "makalu": "cortex-a715", "makalu-elp": "cortex-x3",
 	"heyes": "cortex-a520", "hunter-lf": "cortex-a720", "hunter-hf": "cortex-a720", "hunter-elp": "cortex-x4"}
 
 // node is one of a device tree, as dtc writes it.

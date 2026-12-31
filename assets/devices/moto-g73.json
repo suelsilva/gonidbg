@@ -10,7 +10,7 @@
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app), and the same as in the table of the phone's own library (sensors.mediatek.V2.0.so), run in this emulator, which gives their ranges, rates, buffers and power. Estimated: the order. The maker's own kinds are left out.",
     "Screen: the maker's figures, and ro.sf.lcd_density. The height of the bars is estimated.",
     "Memory: MemTotal is what Google Play measures in phones of this model, to within 1 MB. The rest of /proc/meminfo is estimated, for the 8 GB model.",
-    "Storage: what phones of this model have (deviceinfo.app). What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
+    "Storage: that of a version sold in Brazil, by its press. What is left of it for data and what is free are estimated. The types of the file systems are those of its table of partitions, the first that it has for each.",
     "Estimated: the variant and the revision of the cores, and the list of features.",
     "Assumed: a phone as it leaves the shop (locked, verified), Portuguese, the time of Sao Paulo.",
     "Not known: ro.bootloader and gsm.version.baseband. The operator is left to who uses it."
@@ -1072,7 +1072,7 @@
     "wifi.interface",
     "wifi.tethering.interface"
   ],
-  "storage_gb": 256,
+  "storage_gb": 128,
   "file_systems": {
     "/": "erofs",
     "/data": "f2fs",

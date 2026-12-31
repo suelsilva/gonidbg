@@ -156,6 +156,21 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 		{"xiaomi-14-ultra", 0x410fd801, 19200000, "3302400", "0xd82", 1, false, 8},
 		{"galaxy-m35-android16", 0x412fd050, 26000000, "2400000", "0xd41", 4, true, 8},
 		{"motorola-edge-70-android16", 0x410fd801, 19200000, "2803200", "0xd81", 5, false, 8},
+		{"galaxy-s23-fe", 0x411fd461, 25600000, "2803000", "0xd48", 1, true, 8},
+		{"galaxy-s24-fe", 0x410fd801, 25600000, "3110000", "0xd82", 1, false, 10},
+		{"galaxy-z-fold5", 0x411fd461, 19200000, "3360000", "0xd4e", 1, true, 8},
+		{"galaxy-s21-ultra", 0x412fd050, 26000000, "2912000", "0xd44", 1, true, 8},
+		{"galaxy-z-fold6", 0x410fd801, 19200000, "3398400", "0xd82", 1, false, 8},
+		{"galaxy-m14", 0x412fd050, 26000000, "2400000", "0xd41", 2, true, 8},
+		{"galaxy-z-fold3", 0x412fd050, 19200000, "2841600", "0xd44", 1, true, 8},
+		{"galaxy-m54", 0x412fd050, 26000000, "2400000", "0xd41", 4, true, 8},
+		{"motorola-edge-30-neo", 0x412fd050, 19200000, "2208000", "0xd41", 2, true, 8},
+		{"moto-g85", 0x412fd050, 19200000, "2304000", "0xd41", 2, false, 8},
+		{"moto-g85-android15", 0x412fd050, 19200000, "2304000", "0xd41", 2, false, 8},
+		{"motorola-edge-50-fusion", 0x412fd050, 19200000, "2208000", "0xd41", 4, true, 8},
+		{"poco-c65", 0x412fd050, 13000000, "2000000", "0xd0a", 2, true, 8},
+		{"galaxy-s23-fe-android15", 0x411fd461, 25600000, "2803000", "0xd48", 1, true, 8},
+		{"motorola-edge-30", 0x412fd050, 19200000, "2515200", "0xd41", 4, true, 8},
 	} {
 		t.Run(phone.name, func(t *testing.T) {
 			d, err := KnownDevice(phone.name)
@@ -286,7 +301,7 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 // What comes with the emulator is of models: nothing in it is of one phone.
 func TestKnownDevicesAreNobodys(t *testing.T) {
 	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone_?num|barcode`)
-	if len(KnownDevices()) < 128 {
+	if len(KnownDevices()) < 143 {
 		t.Error(KnownDevices())
 	}
 	for _, name := range KnownDevices() {
