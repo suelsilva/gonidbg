@@ -59,6 +59,83 @@ SELECT aparelho FROM contas WHERE id = $1;
 
 O mesmo serve para contas que já existem e ainda não têm aparelho.
 
+## Quem responde: o seu tratador ou a lib
+
+Uma biblioteca nativa pergunta coisas ao Java por JNI: "qual é o Android ID?", "qual é a operadora?". No
+emulador não há Java, então alguém tem de responder. A ordem é sempre esta:
+
+1. **O seu tratador**, se você deu um em `Config.JNI`.
+2. **A lib**, com o que ela sabe da conta e do aparelho, se o tratador não respondeu.
+3. **Ninguém**: a biblioteca recebe `null`, `0` ou `false`, e a chamada aparece em `e.JNIUnanswered()`.
+
+Ou seja: **o tratador é opcional**. Sem ele, tudo o que este documento descreve já responde. Ele serve para o
+que só o seu aplicativo sabe, como as classes dele, e para trocar uma resposta da lib por outra num teste.
+
+```go
+// Tratador responde ao que é seu; o resto fica para a lib.
+type Tratador struct {
+	dvm.AbstractJni // o que não estiver escrito aqui fica sem resposta, e a lib responde
+	Token           string
+}
+
+func (t Tratador) CallStaticObjectMethodV(vm *dvm.VM, class *dvm.Class, sig string, args *dvm.VaList) *dvm.Object {
+	switch sig {
+	case "com/exemplo/Sessao->token()Ljava/lang/String;": // do aplicativo: a lib não tem como saber
+		return vm.Deref(dvm.NewString(vm, t.Token))
+	}
+	return t.AbstractJni.CallStaticObjectMethodV(vm, class, sig, args) // não é comigo
+}
+
+func (t Tratador) CallObjectMethodV(vm *dvm.VM, on *dvm.Object, sig string, args *dvm.VaList) *dvm.Object {
+	switch sig {
+	case "android/telephony/TelephonyManager->getSimOperatorName()Ljava/lang/String;": // no lugar da lib
+		return vm.Deref(dvm.NewString(vm, "Operadora do teste"))
+	}
+	return t.AbstractJni.CallObjectMethodV(vm, on, sig, args)
+}
+```
+
+Liga-se assim. Sem a linha `JNI`, quem responde é só a lib:
+
+```go
+e, err := emulator.New(emulator.Config{SOPath: so, Device: d, Unit: conta.ID,
+	JNI: Tratador{Token: "abc123"},
+})
+```
+
+E chama-se uma função da biblioteca, com o `Context` que ela pede:
+
+```go
+h, err := e.CallNativeStatic("com/exemplo/Lib", "info", "(Landroid/content/Context;)Ljava/lang/String;",
+	emulator.ArgObject(e.VM().Application()))
+if err != nil {
+	return err
+}
+fmt.Println(e.NativeObject(h).Value)
+fmt.Println("sem resposta:", e.JNIUnanswered())
+```
+
+A mesma biblioteca, com a mesma conta, dos dois jeitos:
+
+| O que ela pergunta | Sem tratador | Com o tratador acima |
+|---|---|---|
+| Android ID | `e6134dfa60b87e57`, da lib | `e6134dfa60b87e57`, da lib |
+| Operadora | `TIM`, da lib | `Operadora do teste`, **do tratador** |
+| Bateria | 46%, da lib | 46%, da lib |
+| `Sessao.token()`, do aplicativo | **sem resposta** | `abc123`, **do tratador** |
+
+Alguns detalhes:
+
+- **Há um método por tipo de retorno:** `CallObjectMethodV` para textos e objetos, `CallIntMethodV`,
+  `CallBooleanMethodV` e assim por diante, e os mesmos com `Static`. Os campos têm `GetObjectField`,
+  `GetStaticIntField` e parecidos. Escreva só os que usar.
+- **Devolver `nil`, `0` ou `false` passa a vez para a lib.** Se essa for mesmo a sua resposta, chame
+  `vm.Answered()` antes de devolver.
+- **O tratador é só para o Java (JNI).** O que o código nativo pergunta direto ao sistema se troca em outros
+  lugares: propriedades em `Config.Properties`, arquivos em `e.AddFile` ou `Config.FileResolver`.
+- **Para descobrir o que falta,** rode a biblioteca sem tratador e veja `e.JNIUnanswered()`, ou use o
+  [sotrace](cmd/sotrace/README.md), que lista tudo o que ela pede.
+
 ## Por que salvar o nome
 
 `DeviceFor` dá sempre o mesmo aparelho para o mesmo ID **e a mesma lista**. A ordem da lista não
@@ -434,5 +511,5 @@ sotrace -aparelho moto-g84 -unidade 0b9d1c52-6f0e-4a57-9c3e-000000000001 lib.so
 ```
 
 Mais em [ANDROID14.md](ANDROID14.md#the-phones) (de onde vêm os dados, em inglês) e em
-[PHONES.md](PHONES.md) (o que confirma cada modelo). O exemplo deste documento roda nos testes, em
-`emulator/example_contas_test.go`.
+[PHONES.md](PHONES.md) (o que confirma cada modelo). Os exemplos deste documento rodam nos testes, em
+`emulator/example_contas_test.go` e `emulator/example_tratador_test.go`.
