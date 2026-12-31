@@ -184,6 +184,8 @@ What is not as in a phone:
 | `galaxy-s24` | Exynos 2400: 1 Cortex-X4, 5 Cortex-A720 and 4 Cortex-A520 | 6.1 | 64 bits only |
 | `galaxy-s23` | Snapdragon 8 Gen 2: 1 Cortex-X3, 2 Cortex-A715, 2 Cortex-A710 and 3 Cortex-A510 | 5.15 | 64 and 32 bits |
 | `moto-g54` | Dimensity 7020: 2 Cortex-A78 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
+| `galaxy-a54` | Exynos 1380: 4 Cortex-A78 and 4 Cortex-A55 | 5.15 | 64 and 32 bits |
+| `redmi-note-12` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo 265 Silver (as a Cortex-A53) | 5.15 | 64 and 32 bits |
 | `poco-x6` | Snapdragon 7s Gen 2: 4 Cortex-A78 and 4 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
@@ -198,6 +200,10 @@ What is not as in a phone:
 - The Galaxy S24 lacks its SVE2 and MTE here, which it does not announce either.
 - The Galaxy A55 and S24 have nothing of 32 bits, and a library of 32 bits is refused with an error.
 - The Moto G54 has an Android 14 of another edition than that in Brazil: its file says which.
+- The Redmi Note 12 has a processor of Armv8.0: the atomics of Armv8.1, and all that came after,
+  end in `SIGILL`, as on the phone.
+- The Galaxy A54 is the SM-A546B: the Android 14 of the one sold in Brazil, the SM-A546E, was not
+  found.
 - The Galaxy A15 has no gyroscope. It is the SM-A155F: the system of the one sold in Brazil,
   the SM-A155M, was not found.
 - Another phone is a file in the same form, for `ReadDevice` or `-device file.json`.

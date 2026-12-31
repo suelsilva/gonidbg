@@ -287,9 +287,14 @@ func TestCoresThatThereAreNot(t *testing.T) {
 
 // Qualcomm's trees say only how many cores there are.
 func TestCoresOfQualcomm(t *testing.T) {
+	for _, name := range []string{"qcom,kryo", "arm,armv8"} {
+		coresOfQualcomm(t, name)
+	}
+}
+
+func coresOfQualcomm(t *testing.T, name string) {
 	f, r := system(), recipe()
-	edit(f, "arm,cortex-a55", "qcom,kryo")
-	f["vendor_boot/dts/01_board.dts"] = strings.NewReplacer("arm,ananke", "qcom,kryo", "arm,hercules", "qcom,kryo").Replace(f["vendor_boot/dts/01_board.dts"])
+	f["vendor_boot/dts/01_board.dts"] = strings.NewReplacer("arm,ananke", name, "arm,hercules", name, "arm,cortex-a55", name).Replace(tree)
 	r["cores"] = []Core{{"cortex-a55", 1, 1000, 2000}, {"cortex-a78", 2, 3000, 4000}}
 	if d, said := made(t, f, r); d == nil || strings.Count(d.Files["/proc/cpuinfo"], "0xd41") != 2 || d.Files[cpuDir+"/cpu1/cpufreq/cpuinfo_max_freq"] != "4000\n" {
 		t.Error(said)
@@ -371,6 +376,15 @@ func TestBlobOfATree(t *testing.T) {
 		if root, err := parseBlob(broken); err == nil {
 			processor(root)
 		}
+	}
+}
+
+// Samsung's older trees call the same thing by another name.
+func TestSpeedsByAnotherName(t *testing.T) {
+	f := system()
+	edit(f, "samsung,exynos-cpufreq", "samsung,exynos-acme")
+	if d, said := made(t, f, recipe()); d == nil || d.Files[cpuDir+"/cpu2/cpufreq/cpuinfo_max_freq"] != "2750000\n" {
+		t.Error(said)
 	}
 }
 
@@ -484,7 +498,7 @@ func TestRecipes(t *testing.T) {
 		for _, c := range r.Cores {
 			k := coreKinds[c.Kind]
 			for range c.Count {
-				if want := fmt.Sprintf("CPU variant\t: 0x%x\nCPU part\t: 0x%x\nCPU revision\t: %d", k.variant, k.part, k.revision); !strings.HasSuffix(cores[n], want) {
+				if want := fmt.Sprintf("CPU implementer\t: 0x%x\nCPU architecture: 8\nCPU variant\t: 0x%x\nCPU part\t: 0x%x\nCPU revision\t: %d", k.maker, k.variant, k.part, k.revision); !strings.HasSuffix(cores[n], want) {
 					t.Errorf("%s: core %d is not a %s: %s", r.Name, n, c.Kind, cores[n])
 				}
 				if speed := d.Files[fmt.Sprintf("%s/cpu%d/cpufreq/cpuinfo_max_freq", cpuDir, n)]; c.Max != 0 && speed != fmt.Sprintln(c.Max) {

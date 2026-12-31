@@ -212,7 +212,7 @@ func join(cores, tree []Core, notes *[]string) error {
 	if len(tree) == 0 {
 		return nil
 	}
-	if strings.HasPrefix(tree[0].Kind, "qcom,") { // Qualcomm's say how many, and no more
+	if k := tree[0].Kind; k == "armv8" || strings.HasPrefix(k, "qcom,") { // Qualcomm's say how many, and no more
 		count := func(list []Core) (n int) {
 			for _, c := range list {
 				n += c.Count

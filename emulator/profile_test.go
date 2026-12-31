@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,6 +36,8 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 		{"galaxy-s24", 0x410fd801, 25600000, "3207000", "0xd81", 5, false, 10},
 		{"galaxy-s23", 0x411fd461, 19200000, "3360000", "0xd47", 2, true, 8},
 		{"moto-g54", 0x412fd050, 13000000, "2200000", "0xd41", 2, true, 8},
+		{"galaxy-a54", 0x412fd050, 26000000, "2400000", "0xd41", 4, true, 8},
+		{"redmi-note-12", 0x51af8014, 19200000, "2803200", "0xd09", 4, true, 8},
 		{"poco-x6", 0x412fd050, 19200000, "2400000", "0xd41", 4, true, 8},
 	} {
 		t.Run(phone.name, func(t *testing.T) {
@@ -140,6 +143,15 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 			if _, err := e.CallFunc(code, 0, 0, buf); err != nil {
 				t.Fatal(err)
 			}
+			// An instruction is there if its feature is announced, and only then.
+			for feature, insn := range map[string]uint32{"atomics": 0x88e0fc42 /* casal w0, w2, [x2] */, "asimddp": 0x6e809400 /* udot v0.4s, v0.16b, v0.16b */, "sha3": 0xce000000 /* eor3 v0.16b, v0.16b, v0.16b, v0.16b */} {
+				at := code + 64
+				_ = e.WriteBytes(at, binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(nil, insn), 0xd65f03c0))
+				_, err := e.CallFunc(at, 0, 0, buf+64)
+				if there := slices.Contains(strings.Fields(e.fs.CPUFeatures), feature); there != (err == nil) {
+					t.Errorf("%s announced: %v, and its instruction: %v", feature, there, err)
+				}
+			}
 			midr, _ := e.ReadU64(buf)
 			frequency, _ := e.ReadU64(buf + 8)
 			if midr != wantMIDR || frequency != wantFrequency {
@@ -157,7 +169,7 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 // What comes with the emulator is of models: nothing in it is of one phone.
 func TestKnownDevicesAreNobodys(t *testing.T) {
 	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone|barcode`)
-	if len(KnownDevices()) < 10 {
+	if len(KnownDevices()) < 12 {
 		t.Error(KnownDevices())
 	}
 	for _, name := range KnownDevices() {

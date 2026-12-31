@@ -23,21 +23,25 @@ type Core struct {
 }
 
 const (
+	features80 = "fp asimd evtstrm aes pmull sha1 sha2 crc32 cpuid"
 	features82 = "fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp"
 	features90 = "fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp " +
 		"sha512 asimdfhm dit uscat ilrcpc flagm ssbs sb paca pacg dcpodp flagm2 frint i8mm bf16 bti"
 )
 
-// coreKinds are Arm's cores: what MIDR_EL1 says of them, with the revision that the phones
-// of their time have, and what Linux says that a processor with them can do.
+const arm, qualcomm = 0x41, 0x51
+
+// coreKinds are the cores: what MIDR_EL1 says of them, with the revision that the phones
+// of their time have, and what Linux says that a processor with them can do. Qualcomm's of
+// the Kryo 2xx have Arm's number for the big ones in some chips, and its own in others.
 var coreKinds = map[string]struct {
-	part, variant, revision int
-	features                string
+	maker, part, variant, revision int
+	features                       string
 }{
-	"cortex-a55": {0xd05, 2, 0, features82}, "cortex-a76": {0xd0b, 4, 1, features82}, "cortex-a78": {0xd41, 1, 1, features82},
-	"cortex-a520": {0xd80, 0, 1, features90}, "cortex-a720": {0xd81, 0, 1, features90}, "cortex-x4": {0xd82, 0, 1, features90},
-	"cortex-a710": {0xd47, 2, 0, features90}, "cortex-x3": {0xd4e, 1, 1, features90},
-	"cortex-a510": {0xd46, 1, 1, features90}, "cortex-a715": {0xd4d, 1, 0, features90},
+	"cortex-a73": {arm, 0xd09, 0, 2, features80}, "kryo-2xx-silver": {qualcomm, 0x801, 0xa, 4, features80},
+	"cortex-a55": {arm, 0xd05, 2, 0, features82}, "cortex-a76": {arm, 0xd0b, 4, 1, features82}, "cortex-a78": {arm, 0xd41, 1, 1, features82},
+	"cortex-a510": {arm, 0xd46, 1, 1, features90}, "cortex-a710": {arm, 0xd47, 2, 0, features90}, "cortex-a715": {arm, 0xd4d, 1, 0, features90}, "cortex-x3": {arm, 0xd4e, 1, 1, features90},
+	"cortex-a520": {arm, 0xd80, 0, 1, features90}, "cortex-a720": {arm, 0xd81, 0, 1, features90}, "cortex-x4": {arm, 0xd82, 0, 1, features90},
 }
 
 // codenames are what some device trees call them.
@@ -232,7 +236,7 @@ func processor(root *node) (cores []Core, timer int) {
 		}
 	})
 	root.walk(func(n *node) { // Samsung's
-		if !n.is("samsung,exynos-cpufreq") {
+		if !n.is("samsung,exynos-cpufreq") && !n.is("samsung,exynos-acme") {
 			return
 		}
 		for _, domain := range n.children {
@@ -293,8 +297,8 @@ func cpuFiles(cores []Core, timer int) (map[string]string, error) {
 	for _, c := range cores {
 		k := coreKinds[c.Kind]
 		for range c.Count {
-			fmt.Fprintf(&info, "processor\t: %d\nBogoMIPS\t: %d.%02d\nFeatures\t: %s\nCPU implementer\t: 0x41\nCPU architecture: 8\n"+
-				"CPU variant\t: 0x%x\nCPU part\t: 0x%x\nCPU revision\t: %d\n\n", n, timer/500000, timer/5000%100, features, k.variant, k.part, k.revision)
+			fmt.Fprintf(&info, "processor\t: %d\nBogoMIPS\t: %d.%02d\nFeatures\t: %s\nCPU implementer\t: 0x%x\nCPU architecture: 8\n"+
+				"CPU variant\t: 0x%x\nCPU part\t: 0x%x\nCPU revision\t: %d\n\n", n, timer/500000, timer/5000%100, features, k.maker, k.variant, k.part, k.revision)
 			dir := fmt.Sprintf("%s/cpu%d/cpufreq/cpuinfo_", cpuDir, n)
 			files[dir+"min_freq"], files[dir+"max_freq"] = fmt.Sprintln(c.Min), fmt.Sprintln(c.Max)
 			n++
