@@ -4,6 +4,8 @@ Como fazer cada conta dos seus testes ter sempre o mesmo aparelho, com a vida pr
 bateria que carrega em horas diferentes a cada dia, a temperatura, o disco ocupado e o tempo
 desde que foi ligado.
 
+A lista completa dos identificadores, um a um, está em [IDENTIFICADORES.md](IDENTIFICADORES.md).
+
 ## Em resumo
 
 1. **Ao criar a conta, sorteie o aparelho uma vez** com `DeviceFor`, a partir do ID da conta.

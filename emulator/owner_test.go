@@ -301,3 +301,26 @@ func TestSystemOfAPhone(t *testing.T) {
 		t.Errorf("night mode %v, and %d", night, e.configuration().Night)
 	}
 }
+
+// So are those of IDENTIFICADORES.md.
+func TestIdentifiersOfTheDocument(t *testing.T) {
+	b, err := os.ReadFile("../IDENTIFICADORES.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2027, 1, 4, 18, 0, 0, 0, time.UTC)
+	one, two := ownerOf(t, "moto-g84", "0b9d1c52-6f0e-4a57-9c3e-000000000001", at).Owner(), ownerOf(t, "galaxy-s24", "42", at).Owner()
+	code := func(s ...string) string { return "`" + strings.Join(s, "`, `") + "`" }
+	for name, of := range map[string]func(o *Owner) string{
+		"Android ID": func(o *Owner) string { return code(o.AndroidID) }, "Publicidade": func(o *Owner) string { return code(o.AdvertisingID) },
+		"App Set ID": func(o *Owner) string { return code(o.AppSetID) }, "GSF ID, em decimal": func(o *Owner) string { return code(fmt.Sprint(o.GSFID)) },
+		"DRM": func(o *Owner) string { return code(fmt.Sprintf("%x", o.DRMID)) }, "IMEI": func(o *Owner) string { return code(o.IMEI...) },
+		"IMSI": func(o *Owner) string { return code(o.IMSI) }, "Chip": func(o *Owner) string { return code(o.ICCID) },
+		"Número de série": func(o *Owner) string { return code(o.Serial) }, "E-mail": func(o *Owner) string { return code(o.Email) },
+		"`boot_id`": func(o *Owner) string { return code(o.BootID) },
+	} {
+		if row := "| " + name + " | " + of(one) + " | " + of(two) + " |"; !strings.Contains(string(b), row) {
+			t.Errorf("%s is not there", row)
+		}
+	}
+}
