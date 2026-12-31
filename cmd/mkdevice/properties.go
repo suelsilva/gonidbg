@@ -43,6 +43,15 @@ func (p properties) expand(s string) string {
 	return reference.ReplaceAllStringFunc(s, func(m string) string { return p[m[2:len(m)-1]] })
 }
 
+// inParts are the places where an unpacked system has a file of the phone: in
+// those without a partition for it, /odm is a link to /vendor/odm.
+func inParts(file string) []string {
+	if strings.HasPrefix(file, "odm/") {
+		return []string{file, "vendor/" + file}
+	}
+	return []string{file}
+}
+
 // load reads a file as init does. An import is read where it is.
 func (p properties) load(src *source, name string, notes *[]string) error {
 	b, err := src.read(name)
@@ -55,17 +64,21 @@ func (p properties) load(src *source, name string, notes *[]string) error {
 		if file, ok := strings.CutPrefix(line, "import "); ok {
 			file = strings.TrimPrefix(strings.Fields(file + " ")[0], "/")
 			if m := reference.FindStringSubmatchIndex(file); m != nil && p[file[m[2]:m[3]]] == "" {
-				dir, end := file[:m[0]], file[m[1]:]
 				var kinds []string
-				for _, f := range src.matching(func(f string) bool { return strings.HasPrefix(f, dir) && strings.HasSuffix(f, end) }) {
-					kinds = append(kinds, strings.TrimSuffix(strings.TrimPrefix(f, dir), end))
+				for _, dir := range inParts(file[:m[0]]) {
+					end := file[m[1]:]
+					for _, f := range src.matching(func(f string) bool { return strings.HasPrefix(f, dir) && strings.HasSuffix(f, end) }) {
+						if kind := strings.TrimSuffix(strings.TrimPrefix(f, dir), end); !slices.Contains(kinds, kind) {
+							kinds = append(kinds, kind)
+						}
+					}
 				}
 				if kinds != nil {
 					*notes = append(*notes, fmt.Sprintf(`the system is of several phones: "boot" can say which %s, of %s`, file[m[2]:m[3]], strings.Join(kinds, ", ")))
 				}
 				continue
 			}
-			if file = src.first(p.expand(file)); file != "" { // to init one that is missing is no error
+			if file = src.first(inParts(p.expand(file))...); file != "" { // to init one that is missing is no error
 				if err := p.load(src, file, notes); err != nil {
 					return err
 				}

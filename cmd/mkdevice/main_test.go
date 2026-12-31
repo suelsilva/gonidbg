@@ -256,6 +256,25 @@ func TestWhatIsNotInTheSystem(t *testing.T) {
 	}
 }
 
+// /odm is a link to /vendor/odm in the phones without a partition for it, and what
+// says which phone it is may be there.
+func TestPhoneOfTheLinkedPart(t *testing.T) {
+	f := system()
+	f["vendor/odm/etc/build.prop"] += "ro.product.odm.model=all\nimport /odm/etc/${ro.boot.product.hardware.sku}_build.prop\n"
+	f["vendor/odm/etc/one_build.prop"] = "ro.product.odm.model=M-1-ODM\n"
+	d, said := made(t, f, recipe())
+	if d == nil || d.Properties["ro.product.model"] != "M-1-ODM" {
+		t.Fatal(said)
+	}
+	r := recipe()
+	delete(r, "boot")
+	delete(f, "vendor/build_one.prop")
+	delete(f, "vendor/build_two.prop")
+	if _, said = made(t, f, r); !strings.Contains(said, "ro.boot.product.hardware.sku, of one") {
+		t.Error(said)
+	}
+}
+
 var one55 = []Core{{Kind: "cortex-a55", Count: 1, Min: 1, Max: 2}}
 
 func edit(f map[string]string, old, new string) {
