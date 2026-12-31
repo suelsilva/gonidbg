@@ -224,6 +224,10 @@ What is not as in a phone:
 | `galaxy-a24` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `redmi-note-13-5g-android15` | Dimensity 6080: 2 Cortex-A76 and 6 Cortex-A55 | 6.6 | 64 and 32 bits |
 | `redmi-note-13-android15` | Snapdragon 685: 4 Cortex-A73 and 4 Kryo Silver | 5.15 | 64 and 32 bits |
+| `poco-f6-android16` | Snapdragon 8s Gen 3: 1 Cortex-X4, 4 Cortex-A720 and 3 Cortex-A520 | 6.1 | 64 bits only |
+| `redmi-13c-android15` | Helio G85: 2 Cortex-A75 and 6 Cortex-A55 | 6.6 | 64 and 32 bits |
+| `poco-f7-android16` | Snapdragon 8s Gen 4: 1 Cortex-X4 and 7 Cortex-A720 | 6.6 | 64 bits only |
+| `poco-f5-android15` | Snapdragon 7+ Gen 2: 1 Cortex-X2, 3 Cortex-A710 and 4 Cortex-A510 | 5.10 | 64 and 32 bits |
 | `generic` | AOSP's own build, which is nobody's phone | | 64 and 32 bits |
 
 - They are models, not phones: there is no serial number, IMEI or `android_id` in them.
