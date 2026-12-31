@@ -2,6 +2,7 @@ package emulator
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -42,6 +43,11 @@ func TestOwner(t *testing.T) {
 			"^" + TestMark + "[0-9a-f]{12}$": o.AndroidID,
 			"^" + TestMark + TestMark + "-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$": o.AdvertisingID,
 			"^" + TestMark:                     fmt.Sprintf("%x", o.DRMID),
+			"^" + testIMEI + "[0-9]{7}$":       o.IMEI[0],
+			"^" + testIMEI + "[0-9]{7} $":      o.IMEI[1] + " ", // of the other slot
+			"^00101[0-9]{10}$":                 o.IMSI,
+			"^8900101[0-9]{12}$":               o.ICCID,
+			"^7E57[0-9A-F]{8}$":                o.Serial,
 			`^test-[0-9a-f]{10}@example\.com$`: o.Email,
 		} {
 			if !regexp.MustCompile(form).MatchString(id) {
@@ -51,6 +57,9 @@ func TestOwner(t *testing.T) {
 				t.Errorf("%s and %s have %s", other, unit, id)
 			}
 			seen[id] = unit
+		}
+		if again.IMEI[0] != o.IMEI[0] || again.IMSI != o.IMSI || again.ICCID != o.ICCID || again.Serial != o.Serial || o.IMEI[0] == o.IMEI[1] {
+			t.Errorf("%s: %+v %+v", unit, o, again)
 		}
 		seen[o.Carrier.Name] = "a carrier"
 	}
@@ -110,6 +119,14 @@ func TestOwnerAgrees(t *testing.T) {
 	}
 }
 
+func TestLuhn(t *testing.T) {
+	for _, s := range []string{"490154203237518", "79927398713"} { // examples of the standard
+		if got := luhn(s[:len(s)-1]); got != s {
+			t.Errorf("%s, want %s", got, s)
+		}
+	}
+}
+
 // boot_id lasts as long as the phone is on.
 func TestBootID(t *testing.T) {
 	at := time.Date(2027, 1, 5, 12, 0, 0, 0, time.UTC)
@@ -140,7 +157,43 @@ func TestBootID(t *testing.T) {
 	if up := m.at.Sub(m.upSince()); e.kctx.SinceBoot() != up {
 		t.Errorf("up for %s, and not %s", e.kctx.SinceBoot(), up)
 	}
+	if o := e.Owner(); o.BootID != id("account 1", at) || o.Started.Sub(m.upSince()).Abs() > time.Second {
+		t.Errorf("%s, on since %s", o.BootID, o.Started)
+	}
 	if id("account 1", at) == id("account 2", at) {
 		t.Error("two phones have one")
+	}
+}
+
+// The tables of CONTAS.md are what comes out.
+func TestAccountsOfTheDocument(t *testing.T) {
+	b, err := os.ReadFile("../CONTAS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(day int) time.Time { return time.Date(2027, 1, day, 18, 0, 0, 0, time.UTC) }
+	has := func(unit string, texts ...string) {
+		t.Helper()
+		for _, s := range texts {
+			if !strings.Contains(string(b), s) {
+				t.Errorf("%s: %s is not there", unit, s)
+			}
+		}
+	}
+	const moto = "0b9d1c52-6f0e-4a57-9c3e-000000000001"
+	for unit, device := range map[string]string{moto: "moto-g84", "42": "galaxy-s24"} {
+		o := ownerOf(t, device, unit, at(4)).Owner()
+		drm := fmt.Sprintf("%x", o.DRMID)
+		has(unit, o.AndroidID, o.AdvertisingID, drm[:8]+"…"+drm[58:], o.Email, o.IMSI, o.ICCID, o.Serial, o.Carrier.Name+", "+o.Carrier.Code, "`"+o.Interface+"`, "+o.Address.String())
+		has(unit, o.IMEI...)
+	}
+	for days, on := range map[string][]int{"| 4 a 9 de janeiro | ": {4, 9}, "| 10 a 14 de janeiro | ": {10, 14}, "| 15 de janeiro | ": {15}} {
+		for _, day := range on {
+			o := ownerOf(t, "moto-g84", moto, at(day)).Owner()
+			has(moto, days+o.Started.Format("02/01, 15:04")+" | `"+o.BootID+"` |")
+		}
+	}
+	for _, name := range []string{"android", "com.android.vending", "com.google.android.gms", "com.google.android.providers.media.module", "com.google.android.webview"} {
+		has("any", "| `"+name+"` |")
 	}
 }

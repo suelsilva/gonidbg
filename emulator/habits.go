@@ -269,7 +269,7 @@ func (m moment) now() (stretch, float64) {
 // upSince is when the phone was last started: once a week, or a little more.
 func (m moment) upSince() time.Time {
 	of := func(start time.Time) time.Time {
-		return start.Add(time.Duration((5 + 150*m.draw("started", start.Unix()/3600)) * float64(time.Hour)))
+		return start.Add(time.Duration((5 + 150*m.draw("started", start.Unix()/3600)) * float64(time.Hour))).Truncate(time.Second)
 	}
 	start := weekOf(m.at)
 	if at := of(start); !at.After(m.at) {

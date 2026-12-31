@@ -52,6 +52,10 @@ type Host struct {
 	Codecs   func() []Codec
 	// Owner is who has it; nil, or giving nil: that is left to the handler.
 	Owner func() *Owner
+	// PhoneState is whether the application may read what identifies the phone and its SIM;
+	// and Packages are applications that it sees besides those that all do.
+	PhoneState bool
+	Packages   []string
 	// DRM are its schemes of DRM; nil: ClearKey.
 	DRM map[[16]byte]DRM
 }

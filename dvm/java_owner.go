@@ -4,8 +4,10 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // What is of the owner of the phone: see Owner in the package emulator, which makes it.
@@ -26,11 +28,21 @@ type Owner struct {
 	DRMID         []byte // deviceUniqueId of Widevine, 32 bytes
 	Email         string // of example.com; no application is told
 
+	// What Android keeps for the system and for who has a permission: see Host.PhoneState.
+	IMEI   []string // of each slot, 15 digits
+	IMSI   string   // of the SIM, 15 digits: the operator is that of tests, 001 01
+	ICCID  string   // of the SIM, 19 digits
+	Serial string   // of the phone
+
 	Carrier *Carrier // nil: it is not known
 
 	Wifi      bool   // or the mobile network
 	Interface string // such as "wlan0"
 	Address   netip.Addr
+
+	// Started is when the phone was turned on, and BootID what boot_id says since then.
+	Started time.Time
+	BootID  string
 
 	// Settings are those of android.provider.Settings, as "global/adb_enabled".
 	Settings map[string]string
@@ -69,7 +81,31 @@ func (p otherPackage) javaField(vm *VM, name, _ string) (any, bool) {
 
 // seenByAll are the packages that any application sees since Android 11, besides itself:
 // those without which it does not work. A phone may have more of them.
-var seenByAll = []string{"android", "com.android.providers.media", "com.android.vending", "com.google.android.gms", "com.google.android.webview"}
+var seenByAll = []string{"android", "com.android.vending", "com.google.android.gms", "com.google.android.providers.media.module", "com.google.android.webview"}
+
+// seen are those that this one does: it asks for the others in <queries> of its manifest.
+func (vm *VM) seen() []string {
+	out := slices.Clone(seenByAll)
+	for _, name := range vm.host.Packages {
+		if !slices.Contains(out, name) && name != vm.app.PackageName {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// another answers about an application that is not this one. ok is false if it is not
+// known what there is.
+func (c *call) another(name, class string) (any, bool) {
+	if c.vm.owner() == nil || c.vm.host.API < 30 || name == "" {
+		return nil, false
+	}
+	if slices.Contains(c.vm.seen(), name) {
+		return c.vm.object(class, otherPackage(name)), true
+	}
+	c.vm.Throw("android/content/pm/PackageManager$NameNotFoundException", name)
+	return nil, true
+}
 
 const (
 	playStore  = "com.android.vending"
@@ -99,8 +135,14 @@ func init() {
 	})
 	// Those that are only for the system since Android 10: an application for an older one
 	// gets null, and any other an exception.
-	refused := func(name string) javaFunc {
+	refused := func(name string, get func(c *call, o *Owner) string) javaFunc {
 		return func(c *call) any {
+			if o := c.vm.owner(); o != nil && c.vm.host.PhoneState {
+				if v := get(c, o); v != "" {
+					return c.vm.str(v)
+				}
+				return nil
+			}
 			if c.vm.host.API < 29 {
 				c.unknown = true
 				return nil
@@ -111,13 +153,23 @@ func init() {
 			return nil
 		}
 	}
-	for name, sig := range map[string]string{"getDeviceId": "()", "getImei": "()", "getMeid": "()", "getSubscriberId": "()", "getSimSerialNumber": "()"} {
-		methods[tm+"."+name+sig+S] = refused(name)
+	imei := func(_ *call, o *Owner) string { return o.IMEI[0] }
+	imeiOf := func(c *call, o *Owner) string {
+		if i := c.int(0); i >= 0 && i < len(o.IMEI) {
+			return o.IMEI[i]
+		}
+		return ""
 	}
-	for _, name := range []string{"getDeviceId", "getImei", "getMeid"} {
-		methods[tm+"."+name+"(I)"+S] = refused(name)
+	meid := func(*call, *Owner) string { return "" } // no such network is left
+	for sig, get := range map[string]func(*call, *Owner) string{
+		"getDeviceId()": imei, "getImei()": imei, "getMeid()": meid, "getDeviceId(I)": imeiOf, "getImei(I)": imeiOf, "getMeid(I)": meid,
+		"getSubscriberId()":    func(_ *call, o *Owner) string { return o.IMSI },
+		"getSimSerialNumber()": func(_ *call, o *Owner) string { return o.ICCID },
+	} {
+		name, _, _ := strings.Cut(sig, "(")
+		methods[tm+"."+sig+S] = refused(name, get)
 	}
-	statics["android/os/Build->getSerial()"+S] = refused("getSerial")
+	statics["android/os/Build->getSerial()"+S] = refused("getSerial", func(_ *call, o *Owner) string { return o.Serial })
 
 	// Settings. One that is not among them is left to the handler.
 	for _, table := range []string{"Secure", "Global", "System"} {
@@ -312,7 +364,7 @@ func init() {
 			} else {
 				out = append(out, c.vm.object("android/content/pm/"+kind, applicationInfo{}))
 			}
-			for _, name := range seenByAll {
+			for _, name := range c.vm.seen() {
 				out = append(out, c.vm.object("android/content/pm/"+kind, otherPackage(name)))
 			}
 			return c.vm.object("java/util/ArrayList", &List{items: out})

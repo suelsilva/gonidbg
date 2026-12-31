@@ -101,8 +101,7 @@ em qualquer ordem.
 
 ## Para não perder a consistência
 
-- **O ID tem de ser idêntico, letra por letra.** `ABC` e `abc` são contas diferentes. Escolha uma
-  forma, como o UUID em minúsculas, e use sempre a mesma.
+- **O ID tem de ser idêntico, letra por letra.** `ABC` e `abc` são contas diferentes.
 - **Não troque o ID nem o aparelho.** O modelo também entra na conta: com outro, a rotina é outra.
 - **Deixe `RandSeed` em zero.** Ele fixa os números aleatórios do sistema, que num aparelho real
   nunca se repetem, e também muda a rotina.
@@ -115,6 +114,18 @@ em qualquer ordem.
 - **Uma versão nova do gonidbg pode corrigir dados de um modelo.** O aparelho da conta continua o
   mesmo, mas um valor que estava errado passa a sair certo.
 
+## O ID da conta
+
+`Config.Unit` é um texto (`string`): serve um UUID, um número, um e-mail, qualquer coisa que
+identifique a conta. Um número só precisa virar texto antes:
+
+```go
+unit := strconv.FormatInt(conta.ID, 10) // 42 vira "42"
+```
+
+`"42"`, `"042"` e `" 42"` são contas diferentes. Escolha uma forma e use sempre a mesma, em
+`DeviceFor` e em `Config.Unit`.
+
 ## Os dados do dono
 
 Com `Config.Unit`, o aparelho também tem um dono: operadora, rede, ajustes e identificadores, todos
@@ -122,42 +133,164 @@ saídos do ID da conta e coerentes entre si. O Java, as propriedades do sistema 
 dizem a mesma coisa. Sem `Unit`, nada disto existe e a pergunta vai para o seu tratador de JNI. Ele,
 aliás, é sempre ouvido primeiro: o que você já responde continua valendo.
 
-| Grupo | O que o programa recebe |
-|---|---|
-| Identificadores | Android ID, ID de publicidade e `deviceUniqueId` do Widevine, **com a marca de teste** |
-| IMEI, IMSI, chip, número de série | Recusados com `SecurityException`, como o Android faz desde a versão 10 |
-| Operadora | Vivo, Claro ou TIM: nome, código, país, estado do chip; também em `gsm.*` |
-| Rede | Wi-Fi em casa, rede móvel no caminho; interface e endereço iguais no Java e no nativo |
-| Aplicativos | O próprio, instalado pela Play Store, e os poucos que qualquer um vê desde o Android 11 |
-| Ajustes | Depuração desligada, brilho, tempo de tela, teclado do fabricante, bloqueio de tela |
-| Pessoais | Localização e Bluetooth recusados, contas vazias: é um app sem essas permissões |
-| `boot_id` | O mesmo enquanto o aparelho está ligado; outro quando ele reinicia, cerca de uma vez por semana |
-
-Em Go, os mesmos valores para conferir no teste:
+`Emulator.Owner` dá os mesmos valores em Go, para conferir no teste o que a biblioteca recebeu:
 
 ```go
+e, err := emulator.New(emulator.Config{SOPath: so, Device: d, Unit: conta.ID})
+if err != nil {
+	return err
+}
+defer e.Close()
+
 o := e.Owner()
-fmt.Println(o.AndroidID, o.AdvertisingID, o.Email, o.Carrier.Name, o.Wifi)
-// 7e57e7d9d1de854c 7e577e57-5822-47a1-8653-015c22f316db test-e45cccc4c5@example.com TIM true
+fmt.Println(o.AndroidID, o.AdvertisingID, o.Email)
+fmt.Println(o.IMEI, o.IMSI, o.ICCID, o.Serial)
+fmt.Println(o.Carrier.Name, o.Carrier.Code, o.Wifi, o.Interface, o.Address)
+fmt.Println(o.Started.Format("02/01 15:04"), o.BootID)
 ```
 
-### A marca de teste
+Duas contas, em 4 de janeiro de 2027 às 15h:
 
-Os identificadores têm o formato e o tamanho dos verdadeiros, são únicos por conta e não mudam. Mas
-todos começam por `7e57` ("test", em hexadecimal), e o e-mail é de `example.com`, domínio reservado
-para exemplos. É de propósito: servem para exercitar a sua biblioteca, que lê, confere e calcula com
-eles como faria com outros, e não para passar por aparelhos de clientes num serviço de terceiros.
-Quem os vir num registro sabe que vieram de um teste.
+| | Conta `0b9d1c52-…-000000000001`, Moto G84 | Conta `42`, Galaxy S24 |
+|---|---|---|
+| Android ID | `7e57e6134dfa60b8` | `7e57afc02f32513c` |
+| Publicidade | `7e577e57-1b1a-4724-9d55-510e23b018c4` | `7e577e57-6197-4b6d-996d-144b2fb5cecc` |
+| DRM (Widevine) | `7e57cbc9…7bbb96` (32 bytes) | `7e576f69…4de146` (32 bytes) |
+| E-mail | `test-24a60e4a5c@example.com` | `test-66e9ee302e@example.com` |
+| IMEI | `007357006861832`, `007357001691416` | `007357003370100` |
+| IMSI | `001010908702627` | `001013196242045` |
+| Chip (ICCID) | `8900101406220601025` | `8900101044968930676` |
+| Número de série | `7E573BD403F2` | `7E5746E10584` |
+| Operadora | TIM, 72403 | VIVO, 72411 |
+| Rede | Wi-Fi, `wlan0`, 192.168.15.88 | móvel, `rmnet1`, 10.117.236.188 |
 
-O Android ID depende também de quem assinou o APK, como no Android 8 em diante: duas bibliotecas de
-apps de donos diferentes veem valores diferentes na mesma conta.
+### Por onde a biblioteca pergunta
 
-### O que é estimado
+| Grupo | Chamadas respondidas |
+|---|---|
+| Android ID | `Settings.Secure.getString(…, "android_id")` |
+| Publicidade | `AdvertisingIdClient.getAdvertisingIdInfo`, `getId`, `isLimitAdTrackingEnabled` |
+| DRM | `MediaDrm` e `AMediaDrm` do Widevine, propriedade `deviceUniqueId` |
+| Telefone | `getImei`, `getDeviceId`, `getSubscriberId`, `getSimSerialNumber`, `Build.getSerial` |
+| Operadora | `getSimOperator`, `getNetworkOperator`, os nomes, o país, `getSimState`, `getPhoneCount`; e `gsm.*` |
+| Rede | `ConnectivityManager`, `NetworkCapabilities`, `NetworkInfo`, `WifiManager`; e `getifaddrs`, `ioctl` |
+| Aplicativos | `getInstalledPackages`, `getInstalledApplications`, `getPackageInfo`, `getInstallerPackageName`, `getInstallSourceInfo` |
+| Ajustes | `Settings.Secure`, `Global` e `System`: `getInt`, `getLong`, `getFloat`, `getString` |
+| Pessoais | `getLastKnownLocation` recusada; `BluetoothAdapter.getName` recusado do Android 12 em diante; `AccountManager.getAccounts` vazia |
+| Reinício | `/proc/sys/kernel/random/boot_id` |
 
-A fatia de cada operadora, os horários de Wi-Fi, o nome exato da interface móvel, os ajustes e a
-lista de aplicativos visíveis são plausíveis, e não medidos num aparelho. A rede é a do momento em que
-o emulador é criado e não muda enquanto ele roda. Play Integrity e atestado de chaves não existem
-aqui: dependem de segredos que só o chip de cada aparelho tem.
+O e-mail não chega a nenhum aplicativo: está em `Owner` para o seu próprio teste.
+
+### IMEI, IMSI, chip e número de série
+
+Do Android 10 em diante, um aplicativo comum que os pede recebe `SecurityException`, e é o que acontece
+aqui. Se o seu for um aplicativo do sistema, ou se você quiser testar o caminho em que eles chegam,
+diga que ele tem a permissão:
+
+```go
+e, err := emulator.New(emulator.Config{SOPath: so, Device: d, Unit: conta.ID, PhoneState: true})
+```
+
+Vale testar os dois: com a recusa é que a biblioteca vai rodar na maioria dos aparelhos. No Android 6, o
+número de série está em `Build.SERIAL` e em `ro.serialno`, sem permissão, como era.
+
+### Aplicativos instalados
+
+Desde o Android 11, um aplicativo não vê todos os outros. Estes aparecem para qualquer um:
+
+| Pacote | O que é |
+|---|---|
+| o do próprio aplicativo | Instalado pela Play Store |
+| `android` | O sistema |
+| `com.android.vending` | Play Store |
+| `com.google.android.gms` | Serviços do Google Play |
+| `com.google.android.providers.media.module` | Fotos, vídeos e músicas |
+| `com.google.android.webview` | Navegador embutido |
+
+Os que o seu manifesto pede em `<queries>`, se estiverem instalados, vão em `Config.Packages`:
+
+```go
+e, err := emulator.New(emulator.Config{SOPath: so, Device: d, Unit: conta.ID,
+	Packages: []string{"com.whatsapp", "com.android.chrome"}})
+```
+
+Perguntar por qualquer outro dá `NameNotFoundException`, que é o que um aplicativo recebe tanto de um
+que não existe como de um que ele não pode ver. Dos outros só se sabe o nome do pacote: a versão deles
+fica para o seu tratador. Antes do Android 11 a lista toda fica para ele.
+
+### Ajustes
+
+| Tabela | Nomes |
+|---|---|
+| `Global` | `adb_enabled`, `development_settings_enabled`, `airplane_mode_on`, `auto_time`, `auto_time_zone`, `device_provisioned`, `mobile_data`, `stay_on_while_plugged_in`, `wifi_on`, `bluetooth_on` |
+| `System` | `screen_brightness`, `screen_brightness_mode`, `screen_off_timeout`, `accelerometer_rotation`, `font_scale` |
+| `Secure` | `android_id`, `default_input_method`, `accessibility_enabled`, `location_mode` |
+
+Os outros vão para o seu tratador. A depuração vem sempre desligada, e o bloqueio de tela, ativado.
+
+## Ligar, desligar e reiniciar
+
+**Não há nada a chamar.** Criar um emulador não liga o telefone: é como abrir o aplicativo num telefone
+que já estava ligado. E fechá-lo (`e.Close`) é fechar o aplicativo, não o telefone.
+
+O telefone reinicia sozinho, conforme a data, mais ou menos uma vez por semana, em dia e hora diferentes
+para cada conta. A conta do Moto G84 acima, sempre às 15h:
+
+| Dia | Ligado desde | `boot_id` |
+|---|---|---|
+| 4 a 9 de janeiro | 28/12, 14:58 | `0539c356-e63b-4803-92a0-6810812dc583` |
+| 10 a 14 de janeiro | 10/01, 12:33 | `4855d1bd-5a13-4dda-ad0e-7c499ede02f3` |
+| 15 de janeiro | 14/01, 20:53 | `2c3195c8-e374-4398-b2fc-9a6c9ed4dd0d` |
+
+Rodar a biblioteca dez vezes no dia 5 dá dez vezes o mesmo `boot_id`, com o tempo ligado crescendo entre
+uma e outra. No uso normal basta não mexer em `Epoch`: vale a hora de agora.
+
+Para testar o que a biblioteca faz depois de um reinício, sem esperar, escolha duas datas:
+
+```go
+func ligado(d *emulator.Device, conta, so string, quando time.Time) (string, error) {
+	e, err := emulator.New(emulator.Config{SOPath: so, Device: d, Unit: conta, Epoch: quando.Unix()})
+	if err != nil {
+		return "", err
+	}
+	defer e.Close()
+	// ... chame aqui a função da biblioteca ...
+	return e.Owner().BootID, nil
+}
+```
+
+Duas semanas de diferença bastam para haver um reinício no meio. `Config.Uptime` também muda há quanto
+tempo ele está ligado; com ele e sem `Epoch`, cada execução é um reinício novo.
+
+O que a biblioteca grava em arquivos some com o emulador. Se ela compara o `boot_id` com um que guardou
+antes, leve os arquivos de uma execução para a outra.
+
+## A marca de teste
+
+Os identificadores têm o formato e o tamanho dos verdadeiros, são únicos por conta e não mudam, e o
+dígito de controle do IMEI e do chip confere. Mas todos se reconhecem:
+
+- Android ID, publicidade, DRM e número de série começam por `7e57` ("test", em hexadecimal);
+- o IMEI começa por `00`, reservado para aparelhos de teste, e o IMSI e o chip são da rede `001 01`, a de
+  testes. Por isso o IMSI não começa pelo código da operadora;
+- o e-mail é de `example.com`, domínio reservado para exemplos.
+
+É de propósito: servem para exercitar a sua biblioteca, que lê, confere e calcula com eles como faria com
+outros, e não para passar por aparelhos de clientes num serviço de terceiros. Quem os vir num registro
+sabe que vieram de um teste.
+
+O Android ID depende também de quem assinou o APK, como no Android 8 em diante: aplicativos de donos
+diferentes veem valores diferentes na mesma conta.
+
+## O que é estimado e o que não existe
+
+- **Estimados:** a fatia de cada operadora, os horários de Wi-Fi, o nome exato da interface móvel, os
+  ajustes e a lista de aplicativos que todos veem. São plausíveis, e não medidos num aparelho.
+- **A rede** é a do momento em que o emulador é criado e não muda enquanto ele roda.
+- **O tipo da rede móvel** (4G, 5G) só aparece em `NetworkInfo`, sempre como LTE. Sinal, antenas e número
+  de telefone ficam para o seu tratador.
+- **Play Integrity e atestado de chaves** não existem aqui: dependem de segredos que só o chip de cada
+  aparelho tem.
 
 ## Escolher entre menos aparelhos
 

@@ -151,6 +151,36 @@ func (e *Emulator) mobileInterface() string {
 	return "rmnet_data1"
 }
 
+// An IMEI that begins with 00 is of a phone for tests, and the network 01 of the country 001
+// is that of tests: no phone nor SIM that is sold has them.
+const (
+	testIMEI    = "00735700"
+	testNetwork = "00101"
+)
+
+// digits makes a digit of each byte.
+func digits(b []byte) string {
+	for i := range b {
+		b[i] = '0' + b[i]%10
+	}
+	return string(b)
+}
+
+// luhn adds the digit that checks the others.
+func luhn(s string) string {
+	sum := 0
+	for i := range len(s) {
+		n := int(s[len(s)-1-i] - '0')
+		if i%2 == 0 {
+			if n *= 2; n > 9 {
+				n -= 9
+			}
+		}
+		sum += n
+	}
+	return s + string(rune('0'+(10-sum%10)%10))
+}
+
 // newOwner works out who has the phone, as it is when it is started: the network does not
 // change while the emulator runs.
 func (e *Emulator) newOwner() *Owner {
@@ -176,6 +206,17 @@ func (e *Emulator) newOwner() *Owner {
 	o.AdvertisingID = uuidOf(b)
 	o.DRMID = e.identity("drm", 32)
 	copy(o.DRMID, []byte{0x7e, 0x57})
+	o.Started, o.BootID = e.started().In(e.timeZone()), e.bootID()
+	slots := 1
+	if e.baseProps["persist.radio.multisim.config"] == "dsds" {
+		slots = 2
+	}
+	for i := range slots {
+		o.IMEI = append(o.IMEI, luhn(testIMEI+digits(e.identity(fmt.Sprint("imei ", i), 6))))
+	}
+	o.IMSI = testNetwork + digits(e.identity("imsi", 10))
+	o.ICCID = luhn("89" + testNetwork + digits(e.identity("iccid", 11)))
+	o.Serial = strings.ToUpper(TestMark + hex.EncodeToString(e.identity("serial", 4)))
 	o.Email = "test-" + hex.EncodeToString(e.identity("email", 5)) + "@example.com"
 	return o
 }
@@ -204,10 +245,14 @@ func (e *Emulator) settings(m moment) map[string]string {
 	}
 }
 
+// started is when the phone was turned on.
+func (e *Emulator) started() time.Time {
+	return e.kctx.Now().Add(-e.kctx.SinceBoot()).Round(time.Second)
+}
+
 // bootID tells one start of the phone from another: it is the same while it is on.
 func (e *Emulator) bootID() string {
-	started := e.kctx.Now().Add(-e.kctx.SinceBoot())
-	b := sha256.Sum256(fmt.Appendf(nil, "%x\x00boot\x00%d", e.seed(), started.Round(time.Second).Unix()))
+	b := sha256.Sum256(fmt.Appendf(nil, "%x\x00boot\x00%d", e.seed(), e.started().Unix()))
 	return uuidOf(b[:16])
 }
 

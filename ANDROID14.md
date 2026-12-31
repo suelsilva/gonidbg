@@ -409,7 +409,8 @@ go run ./cmd/sotrace -aparelhos BR
 - **Who has it** (`Emulator.Owner`, `emulator/owner.go`): with a `Config.Unit` there is an
   operator, a network, settings, `boot_id` and identifiers, which agree in Java, in the
   properties and in native code. The identifiers have the form of real ones and all begin
-  with `7e57`, so that they can be told apart: they are for tests. IMEI, IMSI and serial number are refused.
+  with `7e57`, so that they can be told apart: they are for tests. IMEI, IMSI,
+  ICCID and serial number are refused, unless `Config.PhoneState` says that the application may.
 - **Which phone a unit is**: `DeviceFor(unit, KnownDevicesOf("BR"))` chooses one of a list
   for a text such as the id of an account, always the same one, with nothing kept. With the
   same text in `Config.Unit` it has its own days too:

@@ -386,8 +386,13 @@ func init() {
 		}
 		return c.vm.str(c.vm.loaderText())
 	}
-	own := func(c *call, result func() any) any { // about this app, or not known
+	own := func(c *call, class string, result func() any) any { // about this app, or not known
 		name := c.str(0)
+		if name != c.vm.app.PackageName {
+			if other, ok := c.another(name, class); ok {
+				return other
+			}
+		}
 		if c.vm.app.PackageName == "" || name != c.vm.app.PackageName {
 			c.unknown = true
 			return nil
@@ -396,10 +401,10 @@ func init() {
 	}
 	define("PackageManager", map[string]javaFunc{
 		"getPackageInfo(" + S + "I)Landroid/content/pm/PackageInfo;": func(c *call) any {
-			return own(c, func() any { return c.vm.object("android/content/pm/PackageInfo", packageInfo{c.int(1)}) })
+			return own(c, "android/content/pm/PackageInfo", func() any { return c.vm.object("android/content/pm/PackageInfo", packageInfo{c.int(1)}) })
 		},
 		"getApplicationInfo(" + S + "I)Landroid/content/pm/ApplicationInfo;": func(c *call) any {
-			return own(c, func() any { return appInfo(c) })
+			return own(c, "android/content/pm/ApplicationInfo", func() any { return appInfo(c) })
 		},
 	})
 	signers := func(c *call) any { return c.vm.signatures() }

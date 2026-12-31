@@ -16,8 +16,9 @@ func TestOwner(t *testing.T) {
 	)
 	j := java{t, NewVM()}
 	o := &Owner{AndroidID: "7e57000000000001", AdvertisingID: "7e577e57-0000-4000-8000-000000000001", DRMID: make([]byte, 32), Carrier: &Carrier{"Claro BR", "72405", "br"},
+		IMEI: []string{"007357001234563", "007357007654320"}, IMSI: "001017357000001", ICCID: "8900101735700000014", Serial: "7E5700000001",
 		Wifi: true, Interface: "wlan0", Address: netip.MustParseAddr("192.168.0.7"), Settings: map[string]string{"global/adb_enabled": "0", "system/font_scale": "1.0", "secure/default_input_method": "a/b"}}
-	host := Host{API: 34, Owner: func() *Owner { return o }, Property: func(n string) (string, bool) { return "dsds", n == "persist.radio.multisim.config" }}
+	host := Host{API: 34, Owner: func() *Owner { return o }, Packages: []string{"com.example.other"}, Property: func(n string) (string, bool) { return "dsds", n == "persist.radio.multisim.config" }}
 	j.vm.SetHost(host)
 	j.vm.App().PackageName = "com.example.app"
 	ctx := j.vm.Application()
@@ -76,7 +77,18 @@ func TestOwner(t *testing.T) {
 	pm := j.call(ctx, CX+"getPackageManager()Landroid/content/pm/PackageManager;").(*Object)
 	is(pm, PM+"getInstallerPackageName("+tS+")"+tS, playStore, "com.example.app")
 	list := j.call(pm, PM+"getInstalledPackages(I)Ljava/util/List;", 0).(*Object)
-	is(list, "java/util/List->size()I", "6")
+	is(list, "java/util/List->size()I", "7")
+	const get = PM + "getPackageInfo(" + tS + "I)Landroid/content/pm/PackageInfo;"
+	for _, name := range []string{"com.example.app", "com.google.android.gms", "com.example.other"} {
+		p, _ := j.call(pm, get, name, 0).(*Object)
+		if v, _ := j.vm.JavaField(p, "android/content/pm/PackageInfo->packageName:"+tS); j.show(v) != name {
+			t.Errorf("%s is %v", name, v)
+		}
+	}
+	missing := NewVaList(j.vm, []uint64{uint64(uint32(NewString(j.vm, "com.example.missing"))), 0})
+	if _, ok := j.vm.CallJava(pm, get, missing); !ok || j.vm.TakeThrown().Class.Name != "android/content/pm/PackageManager$NameNotFoundException" {
+		t.Error("what is not there is found")
+	}
 	for i, want := range []string{"com.example.app", "android"} {
 		p := j.call(list, "java/util/List->get(I)Ljava/lang/Object;", i).(*Object)
 		if v, _ := j.vm.JavaField(p, "android/content/pm/PackageInfo->packageName:"+tS); j.show(v) != want {
@@ -104,6 +116,21 @@ func TestOwner(t *testing.T) {
 	j.vm.App().TargetSDK = 28 // it is told nothing, and is not stopped
 	if v, ok, threw := raw(phone, TM+"getDeviceId()"+tS); v != nil || !ok || threw != "" {
 		t.Errorf("%v %v %q", v, ok, threw)
+	}
+
+	// One that may read them.
+	host.PhoneState = true
+	j.vm.SetHost(host)
+	is(phone, TM+"getImei()"+tS, o.IMEI[0])
+	is(phone, TM+"getDeviceId()"+tS, o.IMEI[0])
+	is(phone, TM+"getImei(I)"+tS, o.IMEI[1], 1)
+	is(phone, TM+"getSubscriberId()"+tS, o.IMSI)
+	is(phone, TM+"getSimSerialNumber()"+tS, o.ICCID)
+	is(nil, "android/os/Build->getSerial()"+tS, o.Serial)
+	for _, sig := range []string{"getMeid()" + tS, "getImei(I)" + tS} {
+		if v, ok, threw := raw(phone, TM+sig, 2); v != nil || !ok || threw != "" {
+			t.Errorf("%s: %v %v %q", sig, v, ok, threw)
+		}
 	}
 
 	host.Owner = nil

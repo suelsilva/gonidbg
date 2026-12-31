@@ -92,6 +92,13 @@ type Config struct {
 	// does not see the text, nor does it change what getrandom gives. DeviceFor chooses the
 	// device too from such a text.
 	Unit string
+	// PhoneState says that the application may read the IMEI, the IMSI, the number of the
+	// SIM and the serial number of the owner's phone (see Unit). Since Android 10 only those
+	// of the system may: without it they are refused, as to any other.
+	PhoneState bool
+	// Packages are the applications in the phone that this one sees with a Unit, by their
+	// names, besides itself and those that all see: what it has in <queries>, if it is there.
+	Packages []string
 	// Battery, if not nil, is the battery at a time of the guest's clock. Without it, it
 	// has the days of any phone, none of them like another: see Unit.
 	Battery func(at time.Time) Battery
@@ -689,6 +696,8 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Configuration: e.configuration,
 		DRM:           cfg.DRM,
 		Owner:         e.Owner,
+		PhoneState:    cfg.PhoneState,
+		Packages:      cfg.Packages,
 	})
 	e.kctx = &kernel.Context{
 		B:        be,
@@ -715,6 +724,9 @@ func New(cfg Config) (_ *Emulator, err error) {
 	bootID := e.bootID()
 	e.fs.SetGen("/proc/sys/kernel/random/boot_id", func() []byte { return []byte(bootID + "\n") })
 	if e.owner = e.newOwner(); e.owner != nil {
+		if e.android.api < 26 { // any application reads it there
+			e.baseProps["ro.serialno"], e.baseProps["ro.boot.serialno"] = e.owner.Serial, e.owner.Serial
+		}
 		e.kctx.Link = &kernel.Link{Name: e.owner.Interface, Address: e.owner.Address, Mobile: !e.owner.Wifi}
 	}
 	e.kctx.Net, e.kctx.Exec, e.kctx.Enter = cfg.Network, cfg.Exec, e.enterOf
