@@ -3,6 +3,7 @@
   "about": [
     "Motorola Moto G84 5G (XT2347-1, bangkk), as sold in Brazil, with its Android 14 of September 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "Properties: from the build.prop files of the system image U1TC34.22-64-19-4 (dumps.tadiphone.dev/dumps/motorola/bangkk), merged as Android's init does. ro.build.id, ro.build.version.incremental, ro.build.fingerprint and ro.build.description are put together as Motorola's own init does. Of what its start-up scripts set by the size of the memory, only what is of Java is here.",
+    "Properties that an application cannot read: by the SELinux policy of the same system.",
     "Kernel: read from the boot image of the same system.",
     "ro.soc.model is what the phone's own script gives (vendor/bin/init.qti.early_init.sh) and Google Play knows.",
     "Processor: the clusters are those of its start-up scripts, the frequency of the timer that of the device tree, the parts those of the Snapdragon 695, and the highest speeds those that Qualcomm gives. The lowest are those that the scripts set.",

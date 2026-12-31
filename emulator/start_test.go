@@ -2,6 +2,7 @@ package emulator
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -329,9 +330,15 @@ func mustRead(t *testing.T, e *Emulator, addr, n uint64) []byte {
 // Applications for Android 11 and later get addresses with 0xb4 in the top byte from
 // malloc, in 64 bits. What compares addresses takes them with it and without.
 func TestMarkedAddresses(t *testing.T) {
+	for _, api := range []int{34, 35, 36} {
+		t.Run(strconv.Itoa(api), func(t *testing.T) { markedAddresses(t, newer(api, arm64ABI)) })
+	}
+}
+
+func markedAddresses(t *testing.T, of Config) {
 	const mark = uint64(0xb4) << 56
 	for _, target := range []int{0, 34, 29} {
-		cfg := android14(arm64ABI)
+		cfg := of
 		cfg.TargetSDK = target
 		e := orderEmulator(t, "", cfg)
 		call := func(name string, args ...uint64) uint64 {

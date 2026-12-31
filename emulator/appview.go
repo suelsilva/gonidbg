@@ -227,8 +227,12 @@ func (e *Emulator) environment() map[string]string {
 			"EXTERNAL_STORAGE": "/sdcard",
 		}
 	}
+	virt := ""
+	if e.android.api >= 36 {
+		virt = "/apex/com.android.virt/bin:"
+	}
 	return map[string]string{
-		"PATH":             "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin",
+		"PATH":             "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:" + virt + "/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin",
 		"ANDROID_BOOTLOGO": "1", "ANDROID_ROOT": "/system", "ANDROID_ASSETS": "/system/app", "ANDROID_DATA": "/data", "ANDROID_STORAGE": "/storage",
 		"ANDROID_ART_ROOT": "/apex/com.android.art", "ANDROID_I18N_ROOT": "/apex/com.android.i18n", "ANDROID_TZDATA_ROOT": "/apex/com.android.tzdata",
 		"EXTERNAL_STORAGE": "/sdcard", "ASEC_MOUNTPOINT": "/mnt/asec", "DOWNLOAD_CACHE": "/data/cache",

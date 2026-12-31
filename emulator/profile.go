@@ -34,6 +34,9 @@ type Device struct {
 	// Properties are all the system properties: with a Device, no other is there but
 	// those of Config.Properties and SetProperty.
 	Properties map[string]string `json:"properties"`
+	// Hidden are those of Properties that the phone does not let an application read: it
+	// sees them as not there. One that Config.Properties has is seen.
+	Hidden []string `json:"hidden,omitempty"`
 	// Files are those of /proc and /sys that describe the machine, such as /proc/cpuinfo.
 	Files map[string]string `json:"files"`
 }
@@ -42,10 +45,6 @@ type Device struct {
 var deviceFiles = []string{"/proc/cpuinfo", "/proc/meminfo", "/proc/version", cpuDir + "/possible", cpuDir + "/present", cpuDir + "/online", cpuDir + "/kernel_max"}
 
 const cpuDir = "/sys/devices/system/cpu"
-
-// The device that each version is, unless Config.Device says another: Android 6, a Nexus
-// 5X, whose property area unidbg brings (and which has no Device); Android 14, this one.
-const defaultDevice14 = "motorola-edge-50-pro"
 
 // genericDevice is AOSP's own product, which is nobody's phone and says so.
 const genericDevice = "generic"
@@ -72,8 +71,16 @@ func KnownDevice(name string) (*Device, error) {
 	return parseDevice(b)
 }
 
-// usualDevice is Android 14's, read once: nobody changes it.
-var usualDevice = sync.OnceValues(func() (*Device, error) { return KnownDevice(defaultDevice14) })
+// usualDevice is the version's own, read once: nobody changes it. Android 6 has none.
+func (a *android) usualDevice() (*Device, error) {
+	if a.device == "" {
+		return nil, nil
+	}
+	read, _ := usualDevices.LoadOrStore(a.device, sync.OnceValues(func() (*Device, error) { return KnownDevice(a.device) }))
+	return read.(func() (*Device, error))()
+}
+
+var usualDevices sync.Map
 
 func parseDevice(b []byte) (*Device, error) {
 	d := &Device{}
@@ -163,7 +170,7 @@ func (d *Device) NearestAPI() int {
 	if d.SDK() < 29 { // where bionic moved to its own package, and dlopen's rules settled
 		return 23
 	}
-	return 34
+	return min(max(d.SDK(), 34), 36)
 }
 
 // runs fails if the device says which libraries it runs and those of kind are not among

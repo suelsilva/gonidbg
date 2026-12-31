@@ -36,7 +36,7 @@ goal is the same behaviour, in Go only: no JVM, no cgo, no other module. The
 | gdb and IDA servers | done | `Emulator.ServeGDB`, `-gdb` in the command: the remote protocol of gdb, which lldb and IDA ("Remote GDB debugger") speak too. Breakpoints, steps, watchpoints, threads, registers, memory, faults, the list of libraries and their files, and functions called from the debugger. Tried with LLDB 20 in both ABIs; not with gdb or IDA themselves. IDA's own `android_server` is not here |
 | Stack unwinder | done | `Emulator.Backtrace`, and `bt` in the debugger: by `.eh_frame` and `.ARM.exidx`, through signal handlers, and by what a function saves where it has no table. Compared with the calls that really happen, one by one: 34000 stacks in both ABIs |
 | 32-bit libraries (`armeabi-v7a`) | done | `interp` engine, ARMv7 to ARMv8.6. See [ARM32.md](ARM32.md) |
-| Other Android versions | part | 14 (API level 34) runs everything that 6 does: see [ANDROID14.md](ANDROID14.md). unidbg bundles 19, 23 and 36 |
+| Other Android versions | part | 14, 15 and 16 (API levels 34, 35 and 36) run everything that 6 does: see [ANDROID14.md](ANDROID14.md). unidbg bundles 19, 23 and 36 |
 | Leaks of memory | done | `Emulator.TraceLeaks`: of `mmap`, and of `malloc` too |
 | Agents (MCP), KernelTrace files | done | `Emulator.ServeMCP`, `Emulator.TraceKTR` |
 | iOS | no | |
@@ -125,7 +125,7 @@ later comes in here.
 
 ### Platforms
 
-18. Android 4.4 (API 19) and 16 (API 36): not for now.
+18. Android 4.4 (API 19): not for now.
 19. The Java code of an application run by Android's own runtime (`unidbg-art`), which takes
     a system image that Google does not let others distribute.
 20. iOS. For what this and 19 would take, see [PLATFORMS.md](PLATFORMS.md).

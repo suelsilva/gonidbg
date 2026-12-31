@@ -171,6 +171,7 @@ type List struct {
 
 	cmp   *Comparator // of a PriorityQueue
 	names string      // the class whose name its exceptions and toString have
+	array string      // of Arrays.asList: the class of the array that it is made of
 }
 
 func (l *List) cloneWith(c cloner) any {
@@ -1010,7 +1011,13 @@ func init() {
 			}
 			return nil
 		},
-		"toArray()[" + O:           func(c *call) any { return c.vm.object("["+O, slices.Clone(all(c))) },
+		"toArray()[" + O: func(c *call) any {
+			class := "[" + O
+			if l, ok := c.recv.Value.(*List); ok && l.array != "" && !c.vm.since15() { // a clone of the array
+				class = l.array
+			}
+			return c.vm.object(class, slices.Clone(all(c)))
+		},
 		"toArray([" + O + ")[" + O: array,
 	})
 

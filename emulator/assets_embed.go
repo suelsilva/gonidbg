@@ -39,11 +39,21 @@ func embeddedAssetRoot(version *android) (string, error) {
 	return root.dir, root.err
 }
 
+// has reports whether an embedded file is one of the version's.
+func (a *android) has(p string) bool {
+	for _, r := range a.roots("") {
+		if strings.HasPrefix(p, filepath.ToSlash(r)+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // walkEmbedded calls fn for the files that a version needs: its own, and the emulator's
 // own libraries, which are with the first one's.
 func walkEmbedded(version *android, fn func(p string, data []byte) error) error {
 	return fs.WalkDir(assets.FS, "android", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasPrefix(p, "android/"+version.dir+"/") && path.Base(p) != compatLib && !ownNDK[path.Base(p)] {
+		if err != nil || d.IsDir() || !version.has(p) && path.Base(p) != compatLib && !ownNDK[path.Base(p)] {
 			return err
 		}
 		data, err := assets.FS.ReadFile(p)
@@ -70,7 +80,7 @@ func unpackAssets(base string, version *android) (string, error) {
 		return "", err
 	}
 	final := filepath.Join(base, "assets-"+hex.EncodeToString(sum.Sum(nil))[:16])
-	if version.in(final, arm64ABI) {
+	if version.lacks(final, arm64ABI) == "" {
 		return final, nil
 	}
 	if err := os.MkdirAll(base, 0o755); err != nil {
@@ -93,7 +103,7 @@ func unpackAssets(base string, version *android) (string, error) {
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		// Another process unpacked the same contents first; use its copy.
-		if version.in(final, arm64ABI) {
+		if version.lacks(final, arm64ABI) == "" {
 			return final, nil
 		}
 		return "", err

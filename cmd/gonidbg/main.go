@@ -67,9 +67,9 @@ func main() { os.Exit(run()) }
 func run() int {
 	engine := flag.String("engine", "", "CPU engine: interp | unicorn | dynarmic (default: auto / $GONIDBG_ENGINE)")
 	assets := flag.String("assets", "", "directory with android/sdk23 or android/sdk34 in it (auto-located if empty)")
-	api := flag.Int("api", 0, "API level of the Android libraries to run: 23 (Android 6, the default) or 34 (Android 14)")
+	api := flag.Int("api", 0, "API level of the Android libraries to run: 23 (Android 6, the default), 34 (Android 14), 35 (15) or 36 (16)")
 	target := flag.Int("target", 0, "API level the application is built for (default: the APK's, or the newest)")
-	deviceName := flag.String("device", "", "phone to be: "+strings.Join(emulator.KnownDevices(), ", ")+", or a file of ReadDevice (default: Android 6, a Nexus 5X; Android 14, a Motorola Edge 50 Pro)")
+	deviceName := flag.String("device", "", "phone to be: "+strings.Join(emulator.KnownDevices(), ", ")+", or a file of ReadDevice (default: Android 6, a Nexus 5X; the others, a Motorola Edge 50 Pro)")
 	dexPath := flag.String("dex", "", "optional classes.dex or .apk/.zip for JNI metadata resolution")
 	procName := flag.String("proc", "", "emulated Android package/process name")
 	verbose := flag.Bool("v", false, "verbose syscall / JNI / linker logging")

@@ -810,10 +810,12 @@ func init() {
 	})
 
 	// ---- Signature ----
-	instance("java/security/Signature", func(_ *call, name string) any {
+	instance("java/security/Signature", func(c *call, name string) any {
 		if s := newSigner(name); s != nil {
 			return s
 		}
+		// For keys of the AndroidKeyStore, which are not here.
+		c.unknown = c.vm.host.API >= 34 && strings.EqualFold(name, "Ed25519")
 		return nil
 	})
 	signer := func(c *call) *Signer { return c.recv.Value.(*Signer) }

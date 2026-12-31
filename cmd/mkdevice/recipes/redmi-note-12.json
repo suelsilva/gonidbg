@@ -4,6 +4,7 @@
     "Redmi Note 12 (23028RA60L, tapas), the 4G one, as sold in Brazil, with its Android 14 (HyperOS 1.0) of July 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "Properties: from the build.prop files of the system image V816.0.9.0.UMTMIXM (github.com/Hopireika/redmi_tapas_dump), with those of its variant m7l and of Brazil, merged as Android's init does.",
     "ro.soc.model is what the phone's own script gives (vendor/bin/init.qti.early_init.sh) and Google Play knows.",
+    "Properties that an application cannot read: by the SELinux policy of the same system.",
     "Kernel: read from the same system.",
     "Processor: the clusters and the lowest speeds are those of its start-up scripts, the frequency of the timer that of the device tree, and the highest speeds those that phones of this model reach. The cores (Kryo 265) and what they can do are what a phone with the same ones says, a Redmi Note 11: it has nothing after Armv8.0, not even its atomics.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Their ranges are of the parts' data sheets. Estimated: power, buffers, rates and the order. The maker's own kinds are left out.",

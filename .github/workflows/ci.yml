@@ -25,6 +25,10 @@ jobs:
         run: CGO_ENABLED=0 go test ./...
       - name: Test on Android 14 (the default is Android 6)
         run: CGO_ENABLED=0 GONIDBG_TEST_API=34 SOTRACE_ANDROID=14 go test -count=1 ./emulator ./internal/sotrace ./cmd/sotrace
+      - name: Test on Android 15
+        run: CGO_ENABLED=0 GONIDBG_TEST_API=35 SOTRACE_ANDROID=15 go test -count=1 ./emulator ./internal/sotrace ./cmd/sotrace
+      - name: Test on Android 16
+        run: CGO_ENABLED=0 GONIDBG_TEST_API=36 SOTRACE_ANDROID=16 go test -count=1 ./emulator ./internal/sotrace ./cmd/sotrace
       # Pool, the call watchdog and cancellation are the concurrent parts.
       - name: Race detector
         run: CGO_ENABLED=1 go test -race ./dvm ./emulator ./internal/kernel ./internal/vfs

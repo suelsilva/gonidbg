@@ -46,6 +46,13 @@ func (c *Context) WaitFor(num uint64, a [6]uint64) (w Wait, ok bool) {
 		if w.Timeout == 0 {
 			return w, false
 		}
+		if at := c.waitMask(num, a); at != 0 {
+			b, err := c.B.MemRead(at, 8)
+			if err != nil {
+				return w, false
+			}
+			c.waitWith(binary.LittleEndian.Uint64(b))
+		}
 		ready = func() bool { _, again := c.Poll(num, a); return !again }
 		files = func() []*openFile { return c.polledFiles(num, a) }
 	case SYS_wait4, SYS_waitid:
@@ -136,10 +143,7 @@ func (c *Context) WaitFor(num uint64, a [6]uint64) (w Wait, ok bool) {
 			}
 			mask = binary.LittleEndian.Uint64(b)
 		}
-		if _, repeated := c.sig.suspended[c.tid()]; !repeated {
-			set(&c.sig.suspended, c.tid(), c.SigMask())
-			c.SetSigMask(mask)
-		}
+		c.waitWith(mask)
 		ready = func() bool { return false }
 	default:
 		return w, false

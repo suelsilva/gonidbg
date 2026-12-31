@@ -54,6 +54,12 @@ func (vm *VM) modernBuildField(name string) (any, bool) {
 		n, err := strconv.Atoi(vm.property("ro.build.version.sdk", ""))
 		return int32(n), err == nil
 	}
+	if name == "VERSION.SDK_INT_FULL" && vm.host.API >= 36 {
+		major, minor, _ := strings.Cut(vm.property("ro.build.version.sdk_full", vm.property("ro.build.version.sdk", "")), ".")
+		x, err := strconv.Atoi(major)
+		y, _ := strconv.Atoi(minor)
+		return int32(x*100000 + y), err == nil
+	}
 	if ints := modernBuildInts[name]; ints != "" {
 		n, _ := strconv.Atoi(vm.property(ints, "0"))
 		return int32(n), true
@@ -83,6 +89,10 @@ var modernProperties = map[string]string{"android.openssl.version": "OpenSSL 1.1
 	"java.vendor.url": "http://www.android.com/", "java.version": "0", "java.vm.specification.name": "Dalvik Virtual Machine Specification",
 	"java.vm.specification.vendor": "The Android Project", "java.vm.specification.version": "0.9", "java.vm.vendor": "The Android Project",
 	"java.vm.vendor.url": "http://www.android.com/", "java.vm.version": "2.1.0", "user.dir": "/", "user.home": "", "user.name": "root"}
+
+// versionProperties14 are those that tell the versions of libraries: of Android 14, 15 and 16.
+var versionProperties14 = map[string][3]string{"android.icu.library.version": {"72.1", "75.1", "76.1"}, "android.icu.unicode.version": {"15.0", "15.1", "16.0"},
+	"android.icu.cldr.version": {"42.0", "45.0", "46.0"}, "android.zlib.version": {"1.2.13", "1.3.0.1-motley", "1.3.0.1-motley"}}
 
 // systemProperty is System.getProperty. known is false for one that is of the device, or
 // that is not known.
@@ -114,8 +124,24 @@ func (vm *VM) systemProperty(name string) (value string, known bool) {
 	case "http.agent":
 		return vm.userAgent(), true
 	}
+	if of := versionProperties14[name]; of[0] != "" && vm.host.API >= 34 {
+		return of[min(vm.host.API-34, 2)], true
+	}
 	value, known = modernProperties[name]
 	return value, known
+}
+
+func init() {
+	defineStatic("android/os/Build", map[string]javaFunc{
+		"getMajorSdkVersion(I)I": func(c *call) any {
+			c.unknown = c.vm.host.API < 36
+			return int32(c.int(0) / 100000)
+		},
+		"getMinorSdkVersion(I)I": func(c *call) any {
+			c.unknown = c.vm.host.API < 36
+			return int32(c.int(0) % 100000)
+		},
+	})
 }
 
 // userAgent is what HTTP requests of an application say of it by default.

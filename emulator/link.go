@@ -175,7 +175,7 @@ func (e *Emulator) needed(g *linkGroup, m *Module, name string) (*Module, error)
 // isAndroidLib reports whether Android has a library of that name.
 func (e *Emulator) isAndroidLib(name string) bool {
 	for _, n := range []string{filepath.Base(name), sysLibAlias(name)} {
-		if st, err := os.Stat(filepath.Join(e.sysLibDir(), n)); n != "" && err == nil && !st.IsDir() {
+		if n != "" && isFile(e.sysLib(n)) {
 			return true
 		}
 	}
@@ -383,6 +383,30 @@ func (e *Emulator) symOf(m *Module, name string) (uint64, bool) {
 			return stub, true
 		}
 	}
+	if !ok && m.sysLib && m.Name == addedTo(name) && e.android.adds[name] {
+		return e.compatSym(name)
+	}
+	return a, ok
+}
+
+// addedTo is the library that a function of android.adds is of.
+func addedTo(name string) string {
+	if strings.HasPrefix(name, "__android_log_") {
+		return "liblog.so"
+	}
+	return "libc.so"
+}
+
+// compatSym is what compatLib has by that name. The library is loaded for the first one
+// that needs it.
+func (e *Emulator) compatSym(name string) (uint64, bool) {
+	if !e.compatTried && !e.cfg.DisableAutoNeeded {
+		e.compatTried = true
+		if m, err := e.loadModuleInternal(e.ownLibrary(compatLib), compatLib, true); err == nil {
+			m.init.done = true
+		}
+	}
+	a, ok := e.syms[name]
 	return a, ok
 }
 
@@ -442,14 +466,8 @@ func (e *Emulator) resolveAnywhere(name string, ref loader.Ref) (uint64, bool) {
 		// take the fallback branch instead of hitting a no-op stub.
 		return 0, false
 	}
-	if !e.compatTried && !e.cfg.DisableAutoNeeded {
-		e.compatTried = true
-		if m, err := e.loadModuleInternal(e.ownLibrary(compatLib), compatLib, true); err == nil {
-			m.init.done = true
-		}
-		if a, ok := e.syms[name]; ok {
-			return a, true
-		}
+	if a, ok := e.compatSym(name); ok {
+		return a, true
 	}
 	return e.makeStub(name), true
 }
@@ -457,7 +475,7 @@ func (e *Emulator) resolveAnywhere(name string, ref loader.Ref) (uint64, bool) {
 // ownLibrary is where a library that was written for the emulator is, compatLib or
 // one of ownNDK: with the first version's, whichever runs.
 func (e *Emulator) ownLibrary(name string) string {
-	in := func(assets string) string { return filepath.Join(androids[0].root(assets), e.abi.lib, name) }
+	in := func(assets string) string { return androids[0].library(assets, e.abi, name) }
 	path := in(e.cfg.AssetRoot)
 	if _, err := os.Stat(path); err != nil {
 		if assets, err := embeddedAssetRoot(e.android); err == nil {

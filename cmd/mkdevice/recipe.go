@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -77,6 +78,9 @@ func (r *Recipe) device(src *source) (d *emulator.Device, notes []string, err er
 	}
 	if d.Properties, err = r.properties(src, &notes); err != nil {
 		return nil, notes, err
+	}
+	if d.Hidden, err = hiddenProperties(src, slices.Sorted(maps.Keys(d.Properties))); err != nil {
+		notes = append(notes, fmt.Sprintf("which properties an application cannot read: %v", err))
 	}
 	if d.Files, err = r.processor(src, &notes); err != nil {
 		return nil, notes, err

@@ -1048,6 +1048,7 @@ func (e *Emulator) handleWait(b emu.Backend, num uint64, a [6]uint64) bool {
 			// Nobody is left to make it ready: on a device it would hang. As
 			// futexWait does, get past it a few times.
 			if e.stuckWaits++; e.stuckWaits < maxStuckWaits {
+				e.kctx.EndWait()
 				_ = b.RegWrite(emu.RegX0, retEINTR)
 				return true
 			}

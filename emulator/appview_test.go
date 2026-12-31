@@ -12,11 +12,11 @@ import (
 // write, but not where there is nothing.
 func TestOwnMemory(t *testing.T) {
 	for _, kind := range []*abi{arm64ABI, arm32ABI} {
-		for _, api := range []int{23, 34} {
+		for _, api := range []int{23, 34, 35, 36} {
 			t.Run(fmt.Sprintf("%s/%d", kind.name, api), func(t *testing.T) {
 				cfg := Config{API: 23, AssetRoot: "../assets", ABI: kind.name}
-				if api == 34 {
-					cfg = android14(kind)
+				if api != 23 {
+					cfg = newer(api, kind)
 				}
 				e := orderEmulator(t, "", cfg)
 				read := func(at uint64) string { s, _ := e.ReadCString(at); return s }

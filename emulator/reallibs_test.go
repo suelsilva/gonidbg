@@ -27,7 +27,6 @@ import (
 	"math/big"
 	mrand "math/rand"
 	"net"
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -49,7 +48,7 @@ func bootReal(t *testing.T, a *abi, cfg Config) guestLib {
 		}
 	})
 	for _, name := range []string{"libz.so", "libm.so", "libcrypto.so", "libssl.so"} {
-		if _, err := e.LoadLibrary(filepath.Join(e.sysLibDir(), name)); err != nil {
+		if _, err := e.LoadLibrary(e.sysLib(name)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -474,7 +473,7 @@ func TestRealTLS(t *testing.T) {
 		}
 		step("SSL_do_handshake")
 		version, _ := g.ReadCStr(g.call("SSL_get_version", ssl))
-		if want := map[int]string{23: "TLSv1.2", 34: "TLSv1.3"}[g.android.api]; version != want {
+		if want := map[bool]string{false: "TLSv1.2", true: "TLSv1.3"}[g.android.modern()]; version != want {
 			t.Errorf("speaks %s", version)
 		}
 		step("SSL_write", []byte("world"), 5)

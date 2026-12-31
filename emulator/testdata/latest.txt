@@ -1,0 +1,156 @@
+there android_crash_detail_register 1
+there epoll_pwait2 1
+there epoll_pwait2_64 1
+there _Fork 1
+there localtime_rz 1
+there mktime_z 1
+there strerrorname_np 1
+there tcgetwinsize 1
+there timespec_getres 1
+there tzalloc 1
+there tzfree 1
+there wcsrtombs_l 1
+there mbsrtowcs_l 1
+there close_range 1
+there memset_explicit 1
+there lchmod 1
+there mseal 1
+there pthread_getaffinity_np 1
+there pthread_setaffinity_np 1
+there qsort_r 1
+there sig2str 1
+there str2sig 1
+there sched_getattr 1
+libc 1 1
+gmtime UTC
+TZ '' UTC UTC
+TZ 'Nope/Nope' UTC UTC
+TZ 'GMT' GMT GMT
+TZ 'UTC' UTC UTC
+TZ 'Africa/Abidjan' GMT GMT
+SIGRTMIN 42
+zone 'America/Sao_Paulo' 1 | 1969-12-31 21:00:00 -0300 -03 0 1 | 2023-11-14 19:13:20 -0300 -03 0 1 | 2018-06-26 05:00:00 -0300 -03 0 1 | 1966-10-31 11:13:20 -0300 -03 0 1
+zone 'UTC' 1 | 1970-01-01 00:00:00 +0000 UTC 0 1 | 2023-11-14 22:13:20 +0000 UTC 0 1 | 2018-06-26 08:00:00 +0000 UTC 0 1 | 1966-10-31 14:13:20 +0000 UTC 0 1
+zone 'GMT' 1 | 1970-01-01 00:00:00 +0000 GMT 0 1 | 2023-11-14 22:13:20 +0000 GMT 0 1 | 2018-06-26 08:00:00 +0000 GMT 0 1 | 1966-10-31 14:13:20 +0000 GMT 0 1
+zone '' 1 | 1970-01-01 00:00:00 +0000 UTC 0 1 | 2023-11-14 22:13:20 +0000 UTC 0 1 | 2018-06-26 08:00:00 +0000 UTC 0 1 | 1966-10-31 14:13:20 +0000 UTC 0 1
+zone 'Etc/UTC' 1 | 1970-01-01 00:00:00 +0000 UTC 0 1 | 2023-11-14 22:13:20 +0000 UTC 0 1 | 2018-06-26 08:00:00 +0000 UTC 0 1 | 1966-10-31 14:13:20 +0000 UTC 0 1
+zone 'Europe/Lisbon' 1 | 1970-01-01 01:00:00 +0100 CET 0 1 | 2023-11-14 22:13:20 +0000 WET 0 1 | 2018-06-26 09:00:00 +0100 WEST 1 1 | 1966-10-31 15:13:20 +0100 CET 0 1
+zone 'EST5EDT' 1 | 1969-12-31 19:00:00 -0500 EST 0 1 | 2023-11-14 17:13:20 -0500 EST 0 1 | 2018-06-26 04:00:00 -0400 EDT 1 1 | 1966-10-31 09:13:20 -0500 EST 0 1
+zone 'XYZ3' 1 | 1969-12-31 21:00:00 -0300 XYZ 0 1 | 2023-11-14 19:13:20 -0300 XYZ 0 1 | 2018-06-26 05:00:00 -0300 XYZ 0 1 | 1966-10-31 11:13:20 -0300 XYZ 0 1
+zone '<-03>3' 1 | 1969-12-31 21:00:00 -0300 -03 0 1 | 2023-11-14 19:13:20 -0300 -03 0 1 | 2018-06-26 05:00:00 -0300 -03 0 1 | 1966-10-31 11:13:20 -0300 -03 0 1
+zone 'Nope/Nope' 0 2
+zone 'nope' 0 2
+zone 'Asia/Kolkata' 1 | 1970-01-01 05:30:00 +0530 IST 0 1 | 2023-11-15 03:43:20 +0530 IST 0 1 | 2018-06-26 13:30:00 +0530 IST 0 1 | 1966-10-31 19:43:20 +0530 IST 0 1
+zone 'UTC0' 1 | 1970-01-01 00:00:00 +0000 UTC 0 1 | 2023-11-14 22:13:20 +0000 UTC 0 1 | 2018-06-26 08:00:00 +0000 UTC 0 1 | 1966-10-31 14:13:20 +0000 UTC 0 1
+zone 'Africa/Abidjan' 1 | 1970-01-01 00:00:00 +0000 GMT 0 1 | 2023-11-14 22:13:20 +0000 GMT 0 1 | 2018-06-26 08:00:00 +0000 GMT 0 1 | 1966-10-31 14:13:20 +0000 GMT 0 1
+zone 'Atlantic/Reykjavik' 1 | 1970-01-01 00:00:00 +0000 GMT 0 1 | 2023-11-14 22:13:20 +0000 GMT 0 1 | 2018-06-26 08:00:00 +0000 GMT 0 1 | 1966-10-31 14:13:20 +0000 GMT 0 1
+zone 'Etc/GMT' 1 | 1970-01-01 00:00:00 +0000 GMT 0 1 | 2023-11-14 22:13:20 +0000 GMT 0 1 | 2018-06-26 08:00:00 +0000 GMT 0 1 | 1966-10-31 14:13:20 +0000 GMT 0 1
+zone 'GMT0' 1 | 1970-01-01 00:00:00 +0000 GMT 0 1 | 2023-11-14 22:13:20 +0000 GMT 0 1 | 2018-06-26 08:00:00 +0000 GMT 0 1 | 1966-10-31 14:13:20 +0000 GMT 0 1
+zone 'Etc/Nope' 0 2
+zone 'Europe/London' 1 | 1970-01-01 01:00:00 +0100 BST 0 1 | 2023-11-14 22:13:20 +0000 GMT 0 1 | 2018-06-26 09:00:00 +0100 BST 1 1 | 1966-10-31 14:13:20 +0000 GMT 0 1
+odd 1523355090 118-3-10 7:11:30 -03
+others 9 JST
+none 1
+sort
+sort 2
+sort 2 7
+sort 0 1 2 3 4 5 7
+sort 0 0 0 0 0 1 1 1 1 1 2 2 2 2 2 3 3 3 3 3 4 4 4 4 4 5 5 5 5 6 6 6 7 7 7 7 8 8 8 8
+sort in a sort 9 7 4 2
+signal -1 -1 - -1 -7
+signal 0 -1 - -1 -7
+signal 1 0 HUP 0 1
+signal 2 0 INT 0 2
+signal 3 0 QUIT 0 3
+signal 4 0 ILL 0 4
+signal 5 0 TRAP 0 5
+signal 6 0 ABRT 0 6
+signal 7 0 BUS 0 7
+signal 8 0 FPE 0 8
+signal 9 0 KILL 0 9
+signal 10 0 USR1 0 10
+signal 11 0 SEGV 0 11
+signal 12 0 USR2 0 12
+signal 13 0 PIPE 0 13
+signal 14 0 ALRM 0 14
+signal 15 0 TERM 0 15
+signal 16 0 STKFLT 0 16
+signal 17 0 CHLD 0 17
+signal 18 0 CONT 0 18
+signal 19 0 STOP 0 19
+signal 20 0 TSTP 0 20
+signal 21 0 TTIN 0 21
+signal 22 0 TTOU 0 22
+signal 23 0 URG 0 23
+signal 24 0 XCPU 0 24
+signal 25 0 XFSZ 0 25
+signal 26 0 VTALRM 0 26
+signal 27 0 PROF 0 27
+signal 28 0 WINCH 0 28
+signal 29 0 IO 0 29
+signal 30 0 PWR 0 30
+signal 31 0 SYS 0 31
+signal 32 -1 - -1 -7
+signal 33 -1 - -1 -7
+signal 34 -1 - -1 -7
+signal 35 -1 - -1 -7
+signal 36 -1 - -1 -7
+signal 37 -1 - -1 -7
+signal 38 -1 - -1 -7
+signal 39 -1 - -1 -7
+signal 40 -1 - -1 -7
+signal 41 -1 - -1 -7
+signal 42 0 RTMIN 0 42
+signal 43 0 RTMIN+1 0 43
+signal 44 0 RTMIN+2 0 44
+signal 45 0 RTMIN+3 0 45
+signal 46 0 RTMIN+4 0 46
+signal 47 0 RTMIN+5 0 47
+signal 48 0 RTMIN+6 0 48
+signal 49 0 RTMIN+7 0 49
+signal 50 0 RTMIN+8 0 50
+signal 51 0 RTMIN+9 0 51
+signal 52 0 RTMIN+10 0 52
+signal 53 0 RTMIN+11 0 53
+signal 54 0 RTMAX-10 0 54
+signal 55 0 RTMAX-9 0 55
+signal 56 0 RTMAX-8 0 56
+signal 57 0 RTMAX-7 0 57
+signal 58 0 RTMAX-6 0 58
+signal 59 0 RTMAX-5 0 59
+signal 60 0 RTMAX-4 0 60
+signal 61 0 RTMAX-3 0 61
+signal 62 0 RTMAX-2 0 62
+signal 63 0 RTMAX-1 0 63
+signal 64 0 RTMAX 0 64
+signal 65 -1 - -1 -7
+signal 66 -1 - -1 -7
+name 'SIGHUP' -1 -7
+name 'hup' -1 -7
+name '' -1 -7
+name '9' 0 9
+name '09' 0 9
+name ' 9' 0 9
+name '31' 0 31
+name '32' -1 -7
+name '33' -1 -7
+name '64' 0 64
+name '65' -1 -7
+name '666' -1 -7
+name '0' -1 -7
+name '-1' -1 -7
+name 'RTMIN+0' 0 42
+name 'RTMIN+31' -1 -7
+name 'RTMIN+30' -1 -7
+name 'RTMAX-0' 0 64
+name 'RTMAX-99' -1 -7
+name 'RTMIN-1' -1 -7
+name 'RTMAX+1' -1 -7
+name 'RTMIN+' -1 -7
+name '9x' -1 -7
+name '99999999999999999999' -1 -7
+affinity 0 1 0 0 1
+affinity of none 22, small 22, errno 5
+lchmod 0 600 link -1 95 600 none -1 2
+epoll 0 -1 22 -1 9
+

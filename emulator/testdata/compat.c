@@ -66,7 +66,7 @@ T int strings() {
 T int system_calls() {
     char a[16] = "", b[16] = "", n[32] = "";
     CHECK(1, getrandom(a, 16, 0) == 16 && getentropy(b, 16) == 0 && memcmp(a, b, 16));
-    CHECK(2, (android_get_device_api_level() == 23 || android_get_device_api_level() == 34));
+    CHECK(2, (android_get_device_api_level() == 23 || android_get_device_api_level() >= 34 && android_get_device_api_level() <= 36));
     int f = memfd_create("m", 0);
     struct iovec v[2] = {{(void*)"ab", 2}, {(void*)"cde", 3}};
     CHECK(3, pwritev(f, v, 2, 1) == 5);

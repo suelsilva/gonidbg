@@ -57,7 +57,7 @@ var arm32Names = map[uint64]string{
 	369: "prlimit64", 373: "syncfs", 374: "sendmmsg", 382: "renameat2", 383: "seccomp", 384: "getrandom", 385: "memfd_create", 389: "membarrier",
 	397: "statx", 436: "close_range",
 	21: "mount", 51: "acct", 52: "umount2", 61: "chroot", 74: "sethostname", 87: "swapon", 103: "syslog", 115: "swapoff", 121: "setdomainname", 124: "adjtimex",
-	128: "init_module", 129: "delete_module", 131: "quotactl", 138: "setfsuid", 139: "setfsgid", 161: "sched_rr_get_interval", 184: "capget", 185: "capset",
+	128: "init_module", 129: "delete_module", 131: "quotactl", 138: "setfsuid", 139: "setfsgid", 215: "setfsuid", 216: "setfsgid", 161: "sched_rr_get_interval", 184: "capget", 185: "capset",
 	226: "setxattr", 227: "lsetxattr", 228: "fsetxattr", 229: "getxattr", 230: "lgetxattr", 231: "fgetxattr", 232: "listxattr", 233: "llistxattr", 234: "flistxattr",
 	235: "removexattr", 236: "lremovexattr", 237: "fremovexattr", 337: "unshare", 340: "splice", 342: "tee", 343: "vmsplice", 372: "clock_adjtime", 375: "setns",
 	376: "process_vm_readv", 377: "process_vm_writev", 386: "bpf", 390: "mlock2", 391: "copy_file_range", 392: "preadv2", 393: "pwritev2", 424: "pidfd_send_signal", 434: "pidfd_open",

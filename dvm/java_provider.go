@@ -24,6 +24,8 @@ func (p provider) version(vm *VM) float64 {
 	switch {
 	case p != "BC":
 		return 1
+	case vm.host.API >= 36:
+		return 1.77
 	case vm.modern():
 		return 1.68
 	}

@@ -1,4 +1,7 @@
-# Plan: a newer Android (14, API level 34)
+# Newer versions of Android: 14, 15 and 16
+
+This is the plan of Android 14 (API level 34), as it was done. What is of Android 15 and 16
+is in [a section of its own](#android-15-and-16).
 
 Status: **the 8 stages are done, and the libraries are in the repository.** Same rules as
 the rest of the fork: Go only, `interp` engine, no cgo, no JVM, no other module. Both
@@ -21,7 +24,7 @@ is the behaviour: another allocator, other thread structures, another
 
 | Question | Answer |
 |---|---|
-| Why 14? | It is the last version whose libraries are all published, built, in AOSP: bionic in `prebuilts/runtime`, the others in `prebuilts/vndk/v34`, which ended there. For 15 and 16 only bionic is, and it is the same file for both |
+| Why 14? | It is the last version whose libraries are all published, built, in AOSP: bionic in `prebuilts/runtime`, the others in `prebuilts/vndk/v34`, which ended there. For 15 and 16 only bionic is, and it is the same file for both: they came later, with the rest from 14 |
 | Which files? | From branch `android14-release`: `com.android.runtime-arm64.apex` (11.2 MB) and `-arm.apex` (5.2 MB), of which only libc, libm, libdl and `ld-android` are kept. From `vndk/v34`: libc++, libz, libcrypto and libssl for both, 4.5 MB |
 | Under which licence? | All of them allow redistribution: bionic Apache 2.0 and BSD, libc++ MIT or NCSA, zlib its own, BoringSSL those of OpenSSL and ISC. In `NOTICE` and `assets/licenses`, and in every binary (`gonidbg -licenses`) |
 | And liblog? | Published only as a stub to link with. Either built from its source with the NDK, or Android 6's, whose output is done in Go anyway |
@@ -171,12 +174,13 @@ What is not as in a phone:
 
 ## The phones
 
-`KnownDevice` has these, all with the Android 14 that their makers published. Each file in
+`KnownDevice` has these, with the Android 14 that their makers published, but for the two that say another. Each file in
 `assets/devices` says where every part of it comes from, and what in it is estimated.
 
 | Name | Processor | Kernel | Libraries |
 | --- | --- | --- | --- |
 | `motorola-edge-50-pro` (the default) | Snapdragon 7 Gen 3: 4 Cortex-A715 and 4 Cortex-A510 | 5.15 | 64 and 32 bits |
+| `motorola-edge-50-pro-android15`, `-android16` (the defaults of 15 and 16) | the same phone, updated | 5.15 | 64 and 32 bits |
 | `galaxy-a55` | Exynos 1480: 4 Cortex-A78 and 4 Cortex-A55 | 6.1 | 64 bits only |
 | `redmi-note-13-5g` | Dimensity 6080: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
 | `galaxy-a15` | Helio G99: 2 Cortex-A76 and 6 Cortex-A55 | 5.10 | 64 and 32 bits |
@@ -199,6 +203,11 @@ What is not as in a phone:
   exported by one of its developers, and deviceinfo.app, to which their owners send them.
 - All but the default and the Galaxy S23 and S24 have processors of Armv8.2: an instruction that they do not
   announce, such as those of SHA-3, is not there, as on the phone.
+- An application does not see all of the properties: which ones it cannot read (`Hidden`) was
+  worked out from the SELinux policy of each phone, and it is as if they were not there. They
+  differ. `ro.debuggable` and `ro.secure`, for one, are only out of reach in the Galaxy A55 and
+  S24: the policy of Android 14 forbids them, but that of a phone whose vendor's part is of
+  Android 13 still lets them through. What `Config.Properties` has is always seen.
 - The Galaxy S24 lacks its SVE2 and MTE here, which it does not announce either.
 - The Galaxy A55 and S24 have nothing of 32 bits, and a library of 32 bits is refused with an error.
 - The Moto G54 has an Android 14 of another edition than that in Brazil: its file says which.
@@ -225,6 +234,33 @@ go run ./cmd/mkdevice -check cmd/mkdevice/recipes/galaxy-a55.json   # says how t
   maker's own `init` does, the screen, the memory, the sensors, and what to say of it all.
 - What it does not find it asks for, or says that somebody has to look at. A property that
   tells one phone from another is left out.
+
+## Android 15 and 16
+
+`Config.API: 35` and `36`, `-api` in the command, `-android 15` and `16` in `sotrace`. All the
+tests run on both, and the phone is the same Motorola, with each version.
+
+- **Libraries:** AOSP publishes one bionic for the two, older than either. It starts as Android
+  14's does, with one offset changed. The 19 functions of Android 15 that it lacks and the 9 of
+  Android 16 are in `libcompat.so`, and `dlsym` and weak references find those of the version
+  that runs, and no other. `gmtime` says `UTC` and not `GMT`, and in Android 16 `SIGRTMIN` is
+  42, as theirs do. libc++, libz, libcrypto and libssl are Android 14's.
+- **Reference:** an application and a program on Android 16's emulator image, for native code
+  (`latest.cc`, `newer.cc`, `threads.cc`, `system.cc`) and for Java (`RefNewer.java`,
+  `RefAndroid.java`, `RefAndroidExtra.java`), and AOSP's sources of 14, 15 and 16. There is no
+  image of Android 15 here: what is said of it is by its source.
+- **Java:** of the 3,860 cases of Android 14, one is other. What Android 15 changed counts for
+  applications that are for it (`Config.TargetSDK`): the codes of Hebrew, Yiddish and
+  Indonesian, the class of `Arrays.asList(...).toArray()`, indexes 0 in `String.format`. New
+  constants of `Build`, versions of the libraries.
+- **What it found that was wrong in all versions:** `renameat2` did not look at its flags; a file
+  with a slash after its name was taken for a directory; a signal that ends `ppoll`, `pselect`
+  or `epoll_pwait` was handled later than it should; `sched_getaffinity` took any size; in
+  Android 14, `new Locale("he")` was not `iw`.
+- **Not as in a phone:** `mbrlen` of no bytes is 0 and not -2; upper and lower case of letters
+  that are not ASCII do not change in `towupper` and `towlower`, which ask ICU (in every
+  version); `Random.ints` and TLS of the Java library are left to the handler; pages are of
+  4 KB, as in the phones that are here. Nothing was compared with a phone.
 
 ## Open questions
 

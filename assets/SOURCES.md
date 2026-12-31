@@ -38,3 +38,27 @@ prints them.
 | `lib/libm.so` | `lib/bionic/libm.so` of `com.android.runtime-arm.apex` | `f99349432320e707ab374b4ad7e6f012094a93cf0e930c2cf3ded0fc4686db79` |
 | `lib/libssl.so` | `arm64/arch-arm-armv8-a/shared/vndk-core/libssl.so` | `bf2a83a95d3ed4a4c44dcde1ebf8ffa3367f880d9451de047bfd8b4fa378010d` |
 | `lib/libz.so` | `arm64/arch-arm-armv8-a/shared/vndk-sp/libz.so` | `46e580b79eb001205f364215896944ef3d275d4641b2dd7a8eaa21cf88c1cf69` |
+
+# And those of Android 15 and 16
+
+`android/sdk35` has libc, libm and libdl, for both versions: the Android Open Source
+Project publishes the same package in the branches of the two,
+[`prebuilts/runtime`](https://android.googlesource.com/platform/prebuilts/runtime/+/224a13857d4487d49ebd0456f990bd18735f3dae/mainline/runtime/apex/)
+(commit `8aeb37cca394` of `android15-release` and `224a13857d44` of `android16-release`).
+They are as they are there. It is older than either version: what each added to libc is in
+`libcompat.so`, and what else is known to be other in them, `emulator/start.go` puts right.
+The rest it takes from `android/sdk34`: Android 14 is the last whose `prebuilts/vndk` there is.
+
+| Package | SHA-256 |
+|---|---|
+| `com.android.runtime-arm64.apex` | `83bf0dce249728dae48149b80d28b48115c54adad95a352120d58a6ac669d1fc` |
+| `com.android.runtime-arm.apex` | `241c75aad360db80b64ac820bd309ec501d916d9299f44c16b3dfff936b9d359` |
+
+| File | Origin | SHA-256 |
+|---|---|---|
+| `sdk35/lib64/libc.so` | `lib64/bionic/libc.so` of `com.android.runtime-arm64.apex` | `9f1f93bbd186af5c40a93f6ca4425bfdce82b7f3b9c730e59bb5c7fa598593cf` |
+| `sdk35/lib64/libdl.so` | `lib64/bionic/libdl.so` of `com.android.runtime-arm64.apex` | `7e215e0e68372d779492438d1a8e0e53e63154812d506af830e6c3dbcaeb0607` |
+| `sdk35/lib64/libm.so` | `lib64/bionic/libm.so` of `com.android.runtime-arm64.apex` | `74ec94e6aecf17ab8d56d2da151dd0756e21e8f53e567815cbf43c5266224c5b` |
+| `sdk35/lib/libc.so` | `lib/bionic/libc.so` of `com.android.runtime-arm.apex` | `d01ef6f412ea4a3601d71c9549b101e386b5194a1ea3e4af26cafcf77abbc04e` |
+| `sdk35/lib/libdl.so` | `lib/bionic/libdl.so` of `com.android.runtime-arm.apex` | `963ba50ae56c783ed48aa94f10715c9645f77a25931b43154c4964376a332dec` |
+| `sdk35/lib/libm.so` | `lib/bionic/libm.so` of `com.android.runtime-arm.apex` | `f8925de773def62a9678d344bbcaf610d318622f3cc47827151bf2758903fc3f` |

@@ -251,8 +251,20 @@ func hostDlsym(e *Emulator, b emu.Backend) {
 	_ = b.RegWrite(emu.RegX0, 0)
 }
 
-// dlsym searches where handle says and then, unlike a device, everywhere else.
+// dlsym searches where handle says and then, unlike a device, everywhere else. What only
+// libcompat.so has is not there, unless the version's libc should have it: it is for
+// libraries that cannot do without.
 func (e *Emulator) dlsym(handle uint64, name string) (uint64, bool) {
+	a, ok := e.dlsymAnywhere(handle, name)
+	if ok && !e.android.adds[name] {
+		if m := e.ModuleAt(e.abi.plain(a)); m != nil && m.Name == compatLib {
+			return 0, false
+		}
+	}
+	return a, ok
+}
+
+func (e *Emulator) dlsymAnywhere(handle uint64, name string) (uint64, bool) {
 	switch handle {
 	case 0, dlGlobalHandle:
 	case ^uint64(0), ^uint64(1): // RTLD_NEXT (-1 on Android LP64, -2 on some libc headers)

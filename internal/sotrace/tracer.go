@@ -26,9 +26,9 @@ type Config struct {
 	Follow      bool      // sem resposta para um objeto comum, devolve um vazio para a .so seguir em frente
 	Timeline    io.Writer // cada pedido, na ordem em que aconteceu
 	// Device é o aparelho que o emulador diz ser: um nome de emulator.KnownDevices ou um arquivo .json no mesmo formato.
-	// Vazio, é um Nexus 5X no Android 6 e um Motorola Edge 50 Pro no 14.
+	// Vazio, é um Nexus 5X no Android 6 e um Motorola Edge 50 Pro no 14, no 15 e no 16.
 	Device string
-	// Android é a versão cujas bibliotecas rodam: 6 ou 14. 0 é a mais próxima da do aparelho ou, sem ele, 6.
+	// Android é a versão cujas bibliotecas rodam: 6, 14, 15 ou 16. 0 é a mais próxima da do aparelho ou, sem ele, 6.
 	Android     int
 	CallTimeout time.Duration
 	Epoch       int64
@@ -95,11 +95,11 @@ type Tracer struct {
 	answered  map[string]*ObjectArg // os montados por uma resposta
 }
 
-// defaultAndroid é a versão de quem não escolhe. Os testes rodam também com a outra.
+// defaultAndroid é a versão de quem não escolhe. Os testes rodam também com as outras.
 var defaultAndroid = 6
 
 // apiLevels dá o número que o Android usa para cada versão que o gonidbg tem.
-var apiLevels = map[int]int{6: 23, 14: 34}
+var apiLevels = map[int]int{6: 23, 14: 34, 15: 35, 16: 36}
 
 // readDevice lê um aparelho pelo nome ou, se há um ponto nele, de um arquivo.
 func readDevice(name string) (*emulator.Device, error) {
@@ -122,15 +122,17 @@ func New(cfg Config) (*Tracer, error) {
 		if device, err = readDevice(cfg.Device); err != nil {
 			return nil, err
 		}
-		if cfg.Android == 0 && device.NearestAPI() == apiLevels[14] {
-			cfg.Android = 14
+		for version, api := range apiLevels {
+			if cfg.Android == 0 && device.NearestAPI() == api {
+				cfg.Android = version
+			}
 		}
 	}
 	if cfg.Android == 0 {
 		cfg.Android = defaultAndroid
 	}
 	if apiLevels[cfg.Android] == 0 {
-		return nil, fmt.Errorf("não há Android %d: escolha 6 ou 14", cfg.Android)
+		return nil, fmt.Errorf("não há Android %d: escolha 6, 14, 15 ou 16", cfg.Android)
 	}
 	t := &Tracer{
 		cfg: cfg, log: newEventLog(cfg.Timeline),

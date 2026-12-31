@@ -4,6 +4,7 @@
     "Motorola Moto G73 5G (XT2237-1, devonf), as sold in Brazil, with its Android 14 of April 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "Properties: from the build.prop files of the system image U1TNS34.82-12-7-2 (dumps.tadiphone.dev/dumps/motorola/devonf), merged as Android's init does. ro.build.id, ro.build.version.incremental, ro.build.fingerprint and ro.build.description are put together as Motorola's own init does: later systems of the same phone show the same form. Of what its start-up scripts set by the size of the memory, only what is of Java is here.",
     "ro.soc.* are not in the system, which reads them from the chip: they are those that Google Play knows.",
+    "Properties that an application cannot read: by the SELinux policy of the same system.",
     "Kernel: read from the boot image of the same system.",
     "Processor: the cores and the frequency of the timer are those of the device tree in the same system, and the highest speeds those of the Dimensity 930, which phones of this model reach. The lowest are estimated.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app), and the same as in the table of the phone's own library (sensors.mediatek.V2.0.so), run in this emulator, which gives their ranges, rates, buffers and power. Estimated: the order. The maker's own kinds are left out.",

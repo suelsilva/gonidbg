@@ -4,6 +4,7 @@
     "Redmi Note 13 5G (2312DRAABG, iron), the global one, with its Android 14 (HyperOS 1.0) of November 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "Properties: from the build.prop files of the system image V816.0.13.0.UNQMIXM (github.com/ukriu/redmi_gold_dump), with those of its variant iron_gl and of Brazil, merged as Android's init does.",
     "ro.soc.* are not in the system, which reads them from the chip: they are those that Google Play knows.",
+    "Properties that an application cannot read: by the SELinux policy of the same system.",
     "Kernel: read from the boot image of the same system.",
     "Processor: the cores and the frequency of the timer are those of the device tree in the same system, and the speeds those of its driver (CPU_DVFS.ko), for the Dimensity 6080.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Their ranges, rates, buffers and power are from the table in the phone's own library (sensors.mt6833.so), run in this emulator. Estimated: the order. The maker's own kinds are left out.",

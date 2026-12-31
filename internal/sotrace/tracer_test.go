@@ -16,7 +16,7 @@ import (
 	"github.com/sisi0318/gonidbg/emulator"
 )
 
-// TestMain roda tudo no Android 14 com SOTRACE_ANDROID=14.
+// TestMain roda tudo no Android 14 na versão que SOTRACE_ANDROID diz: 14, 15 ou 16.
 func TestMain(m *testing.M) {
 	if v, err := strconv.Atoi(os.Getenv("SOTRACE_ANDROID")); err == nil {
 		defaultAndroid = v
@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 
 // no14 escolhe o que esperar em cada versão do Android.
 func no14(six, fourteen string) string {
-	if defaultAndroid == 14 {
+	if defaultAndroid >= 14 {
 		return fourteen
 	}
 	return six
@@ -639,7 +639,7 @@ func testAndroid14(t *testing.T) {
 }
 
 func TestUnknownAndroid(t *testing.T) {
-	if _, err := New(Config{SOPath: "testdata/probe.so", Android: 9}); err == nil || !strings.Contains(err.Error(), "escolha 6 ou 14") {
+	if _, err := New(Config{SOPath: "testdata/probe.so", Android: 9}); err == nil || !strings.Contains(err.Error(), "escolha 6, 14, 15 ou 16") {
 		t.Errorf("aceitou o Android 9: %v", err)
 	}
 }

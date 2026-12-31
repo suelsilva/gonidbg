@@ -4,6 +4,7 @@
     "Samsung Galaxy S23 (SM-S911B, dm1q), as sold in Brazil, with its Android 14 of May 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "Properties: from the build.prop files of the system image S911BXXS5CXDE (dumps.tadiphone.dev/dumps/samsung/dm1q), merged as Android's init does.",
     "ro.soc.model is what the phone's own script gives (vendor/bin/init.qti.qcv.sh) and Google Play knows.",
+    "Properties that an application cannot read: by the SELinux policy of the same system.",
     "Kernel: read from the same system.",
     "Processor: the clusters and the lowest speeds are those of its start-up scripts, the frequency of the timer that of the device tree, the parts those of the Snapdragon 8 Gen 2 in the order that Linux gives, and the highest speeds those that phones of this model reach.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Their ranges are of the parts' data sheets. Estimated: power, buffers, rates and the order. The maker's own kinds are left out.",

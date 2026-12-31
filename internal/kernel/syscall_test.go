@@ -343,7 +343,7 @@ func TestPipe2ReadWriteEOFAndEPIPE(t *testing.T) {
 
 func TestFileBackedMmapGetdentsAndProcFdReadlink(t *testing.T) {
 	be := newMemBE()
-	fs := vfs.New("../../assets/android/sdk23", 1234, "com.test.app")
+	fs := vfs.New([]string{"../../assets/android/sdk23"}, 1234, "com.test.app")
 	fs.PutFile("/data/local/tmp/blob.bin", []byte("MMAP-FILE-BACKED-CONTENT"))
 	c := &Context{
 		B:       be,
@@ -406,5 +406,33 @@ func TestFileBackedMmapGetdentsAndProcFdReadlink(t *testing.T) {
 	commBytes, _ := be.MemRead(0x30000500, uint64(rn))
 	if !strings.Contains(string(commBytes), "com.test.app") {
 		t.Fatalf("comm = %q, want substring com.test.app", string(commBytes))
+	}
+}
+
+// ppoll, pselect6 and epoll_pwait wait with a mask of their own, and when what ends the
+// wait is not a signal the one from before is there again.
+func TestMaskOfAWait(t *testing.T) {
+	const at, pair = 0x30000000, 0x30000100
+	for num, args := range map[uint64][6]uint64{
+		SYS_ppoll:       {0, 0, 0, at, 8},
+		SYS_pselect6:    {0, 0, 0, 0, 0, pair},
+		SYS_epoll_pwait: {3, 0x30000200, 1, ^uint64(0), at, 8},
+	} {
+		be := newMemBE()
+		c := newCtx(be)
+		_ = be.MemWrite(at, binary.LittleEndian.AppendUint64(nil, 1<<4))
+		_ = be.MemWrite(pair, binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(nil, at), 8))
+		if fd := table[SYS_epoll_create1](c, [6]uint64{}); fd != 3 {
+			t.Fatal("epoll_create1", fd)
+		}
+		c.SetSigMask(1 << 11)
+		for range 2 { // it is looked at again while it waits
+			if _, waits := c.WaitFor(num, args); !waits || c.SigMask() != 1<<4 || c.ReturnMask() != 1<<11 {
+				t.Errorf("%s waits (%v) with %#x, to go back to %#x", Name(num), waits, c.SigMask(), c.ReturnMask())
+			}
+		}
+		if table[num](c, args); c.SigMask() != 1<<11 {
+			t.Errorf("%s leaves %#x", Name(num), c.SigMask())
+		}
 	}
 }

@@ -47,8 +47,9 @@ func (l *Locale) decimalMarks() (point, group string) {
 }
 
 type formatSpec struct {
-	text  string // as written
+	text  string // as its toString
 	index int    // 0: the next one, -1: the last one
+	wrong string // what is wrong with the index, for those that care
 	flags string
 	width int // -1: none
 	prec  int // -1: none
@@ -70,9 +71,15 @@ func parseSpec(f string) (s formatSpec, n int) {
 		v, err := strconv.ParseInt(f[from:i], 10, 32)
 		return int(v), err == nil
 	}
-	if v, ok := number(); ok && i < len(f) && f[i] == '$' && f[0] != '0' {
-		s.index = v
-		i++
+	if v, ok := number(); i > 0 && i < len(f) && f[i] == '$' {
+		switch i++; {
+		case !ok:
+			s.wrong, s.index = "Format argument index: (not representable as int)", math.MaxInt32 // there are not as many
+		case v == 0:
+			s.wrong = "Illegal format argument index = 0"
+		default:
+			s.index = v
+		}
 	} else if i = 0; strings.HasPrefix(f, "<") {
 		s.index = -1
 		i++
@@ -107,8 +114,34 @@ func parseSpec(f string) (s formatSpec, n int) {
 	} else {
 		return s, 0
 	}
-	s.text = "%" + f[:i+1]
+	s.text = s.toString()
 	return s, i + 1
+}
+
+func (s formatSpec) toString() string {
+	var b strings.Builder
+	b.WriteByte('%')
+	for _, f := range []byte("-#+ 0,(") {
+		if s.has(f) {
+			b.WriteByte(f)
+		}
+	}
+	if s.index < 0 {
+		b.WriteByte('<')
+	} else if s.index > 0 && s.wrong == "" {
+		b.WriteString(strconv.Itoa(s.index) + "$")
+	}
+	if s.width >= 0 {
+		b.WriteString(strconv.Itoa(s.width))
+	}
+	if s.prec >= 0 {
+		b.WriteString("." + strconv.Itoa(s.prec))
+	}
+	b.WriteByte(s.conv)
+	if s.date != 0 {
+		b.WriteByte(s.date)
+	}
+	return b.String()
 }
 
 const utilPkg = "java/util/"
@@ -126,14 +159,23 @@ func (vm *VM) format(l *Locale, f string, args []*Object) (string, *failure) {
 		f = f[i+1:]
 		s, n := parseSpec(f)
 		if n == 0 {
-			bad := "%"
-			if j := strings.TrimLeft(f, "-#+ 0,(<123456789.$"); j != "" && f != "" {
+			bad, start := "%", f
+			skip := "-#+ 0,(<123456789."
+			if index, rest, ok := strings.Cut(f, "$"); !vm.modern() {
+				skip += "$"
+			} else if ok && strings.Trim(index, "0123456789") == "" {
+				start = rest
+			}
+			if j := strings.TrimLeft(start, skip); j != "" && f != "" {
 				r, _ := nextRune(j)
 				bad = string(r)
 			}
 			return "", fail(utilPkg+"UnknownFormatConversionException", "Conversion = '%s'", bad)
 		}
 		f = f[n:]
+		if s.wrong != "" && vm.since15() {
+			return "", fail(utilPkg+"IllegalFormatArgumentIndexException", "%s", s.wrong)
+		}
 		if strings.IndexByte("bBhHsScCdoxXeEfgGaAtT%n", s.conv) < 0 {
 			return "", fail(utilPkg+"UnknownFormatConversionException", "Conversion = '%c'", s.conv)
 		}

@@ -269,7 +269,7 @@ inf inf 691.1221014885 0.7853981633974 nan nan inf 0.7854
 == files
 5 2 6 3 616263636465 -9 -22 -22 0
 pwritev2 5 -95 2 preadv2 6 3
-rename 0 -2 -2 -2
+rename -17 0 -22 -2
 memfd 1 -22 -22 statx 0 10 -2
 sync 0 -9 0 -9
 close_range 0 -9 -22 0
@@ -310,7 +310,7 @@ glob d/{a1 80: -3 0 0 80
 glob d/{x,y} 90: 0 1 0 90 /d/{x,y} end 1
 glob d/{a1,a*} 80: 0 3 3 180 /d/a1 /d/a1 /d/a2 end 1
 glob d/ 8: 0 1 1 8 /d/ end 1
-glob d/*/ 0: 0 5 5 100 /d/a1/ /d/a2/ /d/b1/ /d/c/ /d/sub/ end 1
+glob d/*/ 0: 0 1 1 100 /d/sub/ end 1
 glob d/[[:alpha:]]1 0: -3 0 0 100
 glob d/a[1-2] 0: 0 2 2 100 /d/a1 /d/a2 end 1
 glob d/b\1 0: 0 1 1 0 /d/b1 end 1
@@ -340,7 +340,7 @@ hold 0 0 1 0 2 bad -22 -22 -22 -22
 ignore 0 0 1 pause -4 2 1 
 sigset 1 1 1 0 1 1 22
 wait -11 50 50 queue 0 22 12 77 -1 0 12
-ppoll -4 0 pselect -4 0 epoll -4 0 epoll2 -4 0 suspend -4 2
+ppoll -4 2 pselect -4 22 epoll -4 222 epoll2 -4 2222 suspend -4 22222
 == waits
 clock 0 cond 110 110 22 sem -110 -110 -22 0 mutex 110 22 rd 110 22 wr 110 free 0 0
 clock 1 cond 110 110 22 sem -110 -110 -22 0 mutex 110 22 rd 110 22 wr 110 free 0 0

@@ -451,6 +451,7 @@ gonidbg/
 │   └── douyin/            生产级复杂混淆 .so 签名复现参考架构（第三方 .so 需自备，不随库分发）
 └── assets/android/sdk23/  内置 AOSP Android 6.0 (API 23) bionic sysroot（libc/libm/libdl/libz/libc++/libcrypto 等），默认使用
     assets/android/sdk34/  内置 AOSP Android 14 (API 34) 运行库，用 `Config.API: 34` 或 `-api 34` 选择（见 [ANDROID14.md](ANDROID14.md)）
+    assets/android/sdk35/  Android 15 与 16 自有的运行库，用 35 或 36 选择
 ```
 
 ---

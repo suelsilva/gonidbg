@@ -3,6 +3,7 @@
   "about": [
     "Samsung Galaxy A54 5G (SM-A546B, a54x), as sold in Europe, with its Android 14 of June 2024. In Brazil it is the SM-A546E, whose Android 14 was not found: its name, model and build are others. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "Properties: from the build.prop files of the system image A546BXXS8CXF1 (dumps.tadiphone.dev/dumps/samsung/a54x), merged as Android's init does.",
+    "Properties that an application cannot read: by the SELinux policy of the same system.",
     "Kernel: read from the boot image of the same system.",
     "Processor: the cores, their lowest speeds and the frequency of the timer are those of the device tree in the same system. The highest speeds are those that phones of this model reach.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Their kinds are what the phone's own library (sensors.sensorhub.so) makes of them, run in this emulator. Ranges and resolutions are of the parts' data sheets. Estimated: power, buffers, rates and the order. The maker's own kinds are left out.",

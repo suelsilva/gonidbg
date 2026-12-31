@@ -618,11 +618,11 @@ var table = map[uint64]Handler{
 	SYS_kill:            sysKill,
 	SYS_tkill:           sysTkill,
 	SYS_tgkill:          sysTgkill,
-	SYS_ppoll:           sysPpoll,
-	SYS_pselect6:        sysPselect6,
+	SYS_ppoll:           unmasked(sysPpoll),
+	SYS_pselect6:        unmasked(sysPselect6),
 	SYS_epoll_create1:   sysEpollCreate,
 	SYS_epoll_ctl:       sysEpollCtl,
-	SYS_epoll_pwait:     sysEpollPwait,
+	SYS_epoll_pwait:     unmasked(sysEpollPwait),
 
 	// Without Context.Net: deny socket creation with -EACCES (like an Android app
 	// without android.permission.INTERNET) rather than -ENOSYS, which anti-tamper
@@ -754,7 +754,7 @@ var table = map[uint64]Handler{
 	SYS_ftruncate:         sysFtruncate,
 	SYS_unlinkat:          sysUnlinkat,
 	SYS_renameat:          sysRenameat,
-	SYS_renameat2:         sysRenameat,
+	SYS_renameat2:         sysRenameat2,
 	SYS_readlinkat:        sysReadlinkat,
 	SYS_newfstatat:        sysNewfstatat,
 	SYS_fstat:             sysFstat,
@@ -2263,6 +2263,41 @@ func sysRenameat(c *Context, a [6]uint64) int64 {
 	return r
 }
 
+// sysRenameat2 is renameat with what to do if the new name is taken.
+func sysRenameat2(c *Context, a [6]uint64) int64 {
+	const noReplace, exchange, whiteout = 1, 2, 4
+	oldP, newP := c.resolveAt(a[0], a[1]), c.resolveAt(a[2], a[3])
+	_, _, _, there := c.pathExists(newP)
+	switch flags := a[4] & 0xffffffff; {
+	case flags&^(noReplace|exchange|whiteout) != 0, flags&exchange != 0 && flags != exchange:
+		return -EINVAL
+	case flags&whiteout != 0:
+		return -EPERM // it makes a device
+	case flags == noReplace && there:
+		return -EEXIST
+	case flags == exchange:
+		if _, _, _, ok := c.pathExists(oldP); !ok || !there {
+			return -ENOENT
+		}
+		if oldP == newP {
+			return 0
+		}
+		between := [6]uint64{a[0], a[1], a[2], a[3]}
+		aside := newP + ".exchanged"
+		if err := min(c.refusesChange(oldP), c.refusesChange(newP)); err != 0 {
+			return err
+		}
+		if err := c.rename(newP, aside); err != 0 {
+			return err
+		}
+		if err := sysRenameat(c, between); err != 0 {
+			return err
+		}
+		return c.rename(aside, oldP)
+	}
+	return sysRenameat(c, a)
+}
+
 func (c *Context) rename(oldP, newP string) int64 {
 	if oldP == newP {
 		// Renaming a file onto itself does nothing. (It used to store the data
@@ -3240,7 +3275,7 @@ func sysSchedGetaffinity(c *Context, a [6]uint64) int64 {
 		return err
 	}
 	n := min(a[1], 8)
-	if n*8 < uint64(cmp.Or(c.Cores, 8)) {
+	if n*8 < uint64(cmp.Or(c.Cores, 8)) || a[1]%4 != 0 {
 		return -EINVAL // it does not fit
 	}
 	mask := binary.LittleEndian.AppendUint64(nil, uint64(c.Affinity(tid)))

@@ -134,7 +134,7 @@ func (e *Emulator) everywhere(caller *Module) []*Module {
 			all = append(all, m)
 		case target != 0 && target < 23 && !m.sysLib:
 			all = append(all, m.scope...) // in the order in which Android loads
-		case m.Name == compatLib, m.sysLib && bionicLibs[m.Name]: // libcompat has what is libc's too
+		case m.sysLib && bionicLibs[m.Name]:
 			rest = append(rest, m)
 		}
 	}

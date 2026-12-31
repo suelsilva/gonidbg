@@ -561,7 +561,7 @@ func init() {
 				return nil
 			}
 			items := c.items(0) // the list writes to the array
-			return c.vm.object("java/util/List", &List{items: items, kind: fixedSize})
+			return c.vm.object("java/util/List", &List{items: items, kind: fixedSize, array: o.Class.Name})
 		},
 		"deepHashCode([" + O + ")I":         func(c *call) any { return c.vm.deepHash(c.obj(0)) },
 		"deepEquals([" + O + "[" + O + ")Z": func(c *call) any { return deepEquals(c.vm, c.obj(0), c.obj(1)) },

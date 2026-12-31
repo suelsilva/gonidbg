@@ -14,7 +14,7 @@ import (
 
 // no14 escolhe o que esperar em cada versão do Android.
 func no14(six, fourteen string) string {
-	if os.Getenv("SOTRACE_ANDROID") == "14" {
+	if os.Getenv("SOTRACE_ANDROID") != "" {
 		return fourteen
 	}
 	return six
@@ -555,7 +555,7 @@ func testShowsWhatTheLibraryAnswered(t *testing.T) {
 		out := reals(t, "library", sig, append(slices.Clone(follow), "--", ctx)...)
 		missing, rest, _ := strings.Cut(out, "== VEIO DO EMULADOR, E NÃO DO SEU APARELHO (ele diz ser um "+no14("google Nexus 5X", "motorola edge 50 pro")+"): 1 ==")
 		wantInOrder(t, missing, "FALTA RESPONDER: 2", "getPackageName", "App->nobody")
-		wantInOrder(t, rest, "SDK_INT:I  -> "+no14("23", "34"), "== JAVA (JNI)", "HashMap-><init>()V  -> <java/util/HashMap> {}", `("k", "v1")  -> nulo`, `("k", "v2")  -> "v1"`,
+		wantInOrder(t, rest, "SDK_INT:I  -> "+map[string]string{"": "23", "14": "34", "15": "35", "16": "36"}[os.Getenv("SOTRACE_ANDROID")], "== JAVA (JNI)", "HashMap-><init>()V  -> <java/util/HashMap> {}", `("k", "v1")  -> nulo`, `("k", "v2")  -> "v1"`,
 			"isEmpty()Z  -> false", `("x")  -> exceção java/lang/NumberFormatException: "`+no14("Invalid int: ", "For input string: ")+`\"x\""`, "RESULTADO DA CHAMADA: <java/util/HashMap> {k=v2}")
 	}
 	// O modelo de respostas pede também o que veio do emulador.
@@ -604,6 +604,10 @@ func kernelOf(t *testing.T, so, class, method, sig string) string {
 func TestKernelRequests(t *testing.T) { onBothABIs(t, testKernelRequests) }
 
 func testKernelRequests(t *testing.T) {
+	renamed := "renameat"
+	if v := os.Getenv("SOTRACE_ANDROID"); v == "15" || v == "16" { // the only call that newer kernels have
+		renamed = "renameat2"
+	}
 	wantInOrder(t, kernel(t, "files"),
 		`openat | "/data/a.txt" | abriu`, `dup | "/data/a.txt" | 4`, `read | "/data/a.txt" | "0123"`,
 		`lseek | "/data/a.txt", 0 a partir do começo | 0`, `pread64 | "/data/a.txt", a partir de 2 | "234"`, `pread64 | "/data/a.txt", a partir de 5000000000 | vazio`, `readv | "/data/a.txt" | "01" + "234"`,
@@ -611,7 +615,7 @@ func testKernelRequests(t *testing.T) {
 		`newfstatat | "/data/a.txt" | modo 100644, dono 10000, 10 bytes`, `statfs | "/data" | tipo 0xef53`, `faccessat | "/nao/existe" | ENOENT`,
 		`openat | "/data/local/tmp/novo.txt", para escrever, criando | abriu`, `write | "/data/local/tmp/novo.txt" | escreveu "gravado"`,
 		`writev | "/data/local/tmp/novo.txt" | "um" + "dois"`, `ftruncate | "/data/local/tmp/novo.txt", 3 bytes | 0`,
-		`renameat | "/data/local/tmp/novo.txt" para "/data/local/tmp/outro.txt" | 0`, `unlinkat | "/data/local/tmp/outro.txt" | 0`,
+		renamed+` | "/data/local/tmp/novo.txt" para "/data/local/tmp/outro.txt" | 0`, `unlinkat | "/data/local/tmp/outro.txt" | 0`,
 		`getdents64 | "/proc/self" | . .. `+no14("auxv", "attr auxv"), `getdents64 | "/proc/self" | vazio`, `getcwd |  | "/"`)
 	wantInOrder(t, kernel(t, "net"), "connect | fd 7, [2001:db8::1]:443 | EBADF", `connect | fd 7, unix "/dev/socket/x" | EBADF`,
 		`bind | fd 7, unix "\x00abs" | EBADF`, `sendto | fd 7, 192.0.2.1:53, "dado" | EBADF`, "connect | fd 7, sem endereço | EBADF")
@@ -758,7 +762,7 @@ func TestChoosesTheAndroid(t *testing.T) {
 			t.Errorf("aceitou o aparelho %s: %v", name, err)
 		}
 	}
-	if _, err := sotraceCmd(t, "-android", "9", so("probe")); err == nil || !strings.Contains(err.Error(), "escolha 6 ou 14") {
+	if _, err := sotraceCmd(t, "-android", "9", so("probe")); err == nil || !strings.Contains(err.Error(), "escolha 6, 14, 15 ou 16") {
 		t.Errorf("aceitou o Android 9: %v", err)
 	}
 }

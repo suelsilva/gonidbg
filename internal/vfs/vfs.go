@@ -44,7 +44,7 @@ type VFS struct {
 	// StackStart is where the main thread's stack began, for /proc/self/stat.
 	StackStart uint64
 
-	root     string                            // host dir with the files of a version of Android
+	roots    []string                          // host dirs with the files of a version of Android; the first goes before
 	synth    map[string]func() ([]byte, error) // guest path -> generator
 	custom   map[string][]byte                 // host-injected static files (AddFile)
 	shared   bool                              // custom is also held by a Files value; copy before writing
@@ -103,15 +103,15 @@ func (v *VFS) Files() Files {
 // SetFiles rewinds the injected files to f.
 func (v *VFS) SetFiles(f Files) { v.custom, v.shared = f.m, true }
 
-// New roots the VFS at the directory with the files of one version of Android
-// (assets/android/sdk23). ARM64 => lib64. procName is the emulated
+// New roots the VFS at the directories with the files of one version of Android
+// (assets/android/sdk23): a file is that of the first one that has it. ARM64 => lib64. procName is the emulated
 // process name reported via /proc/self/*; empty falls back to a default.
-func New(root string, pid int, procName string) *VFS {
+func New(roots []string, pid int, procName string) *VFS {
 	if procName == "" {
 		procName = "com.gonidbg.app"
 	}
 	v := &VFS{
-		root:     root,
+		roots:    roots,
 		pid:      pid,
 		parent:   1,
 		procName: procName,
@@ -246,8 +246,19 @@ func assetBase(guest string) string {
 
 // guest path -> host asset path. Returns "" if no static mapping.
 func (v *VFS) hostPath(guest string) string {
-	guest = path.Clean(guest)
-	sdk := v.root
+	p := ""
+	for _, r := range v.roots {
+		if p = hostPathIn(r, path.Clean(guest)); p == "" {
+			break
+		}
+		if _, err := os.Stat(p); err == nil {
+			break
+		}
+	}
+	return p
+}
+
+func hostPathIn(sdk, guest string) string {
 	switch {
 	case strings.HasPrefix(guest, "/system/lib64/"),
 		strings.HasPrefix(guest, "/vendor/lib64/"),
@@ -427,10 +438,11 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 			add(f, false)
 		}
 	case "/system/lib", "/system/lib64":
-		sdkLib := filepath.Join(v.root, path.Base(norm))
-		if ents, err := os.ReadDir(sdkLib); err == nil {
-			for _, e := range ents {
-				add(e.Name(), e.IsDir())
+		for _, r := range v.roots {
+			if ents, err := os.ReadDir(filepath.Join(r, path.Base(norm))); err == nil {
+				for _, e := range ents {
+					add(e.Name(), e.IsDir())
+				}
 			}
 		}
 	}

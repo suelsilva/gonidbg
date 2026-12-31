@@ -106,6 +106,9 @@ func genericProperties() map[string]string {
 func (e *Emulator) loadProperties() {
 	if d := e.cfg.Device; d != nil {
 		e.baseProps = maps.Clone(d.Properties)
+		for _, name := range d.Hidden {
+			delete(e.baseProps, name)
+		}
 	} else {
 		area, _ := e.fs.Read("/dev/__properties__")
 		e.baseProps = parsePropertyArea(area)

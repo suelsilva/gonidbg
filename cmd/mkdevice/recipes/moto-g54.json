@@ -4,6 +4,7 @@
     "Motorola Moto G54 5G (XT2343-1, cancunf), the phone sold in Brazil, with an Android 14 of February 2024 that is of another edition of its system: cancunf_ap, where the phones in Brazil have cancunf_g, which was not found with Android 14. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "Properties: from the build.prop files of the system image U1TDJ34.100 (dumps.tadiphone.dev/dumps/motorola/cancunf), merged as Android's init does. ro.product.name, ro.build.id, ro.build.version.incremental, ro.build.fingerprint and ro.build.description are put together as Motorola's own init does: phones of this model show the same form. Of what its start-up scripts set by the size of the memory, only what is of Java is here.",
     "ro.soc.* are not in the system, which reads them from the chip: they are what phones of this model say (deviceinfo.app and devcheck.app).",
+    "Properties that an application cannot read: by the SELinux policy of the same system.",
     "Kernel: read from the same system.",
     "Processor: the cores and the frequency of the timer are those of the device tree in the same system, and the highest speeds those of the Dimensity 7020, which phones of this model reach. The lowest are estimated.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Their ranges, rates, buffers and power are from the table in the phone's own library (sensors.mediatek.V2.0.so), run in this emulator. Estimated: the order. The maker's own kinds are left out.",

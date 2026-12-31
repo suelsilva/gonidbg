@@ -1,6 +1,8 @@
 package emulator
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -40,10 +42,34 @@ func registerStartFns(e *Emulator) {
 		_ = b.RegWrite(emu.RegX0, (tp+module+offset)&e.abi.allOnes())
 	}
 
+	if e.android.api >= 36 { // which keeps one more signal for itself
+		e.hostByName["__libc_current_sigrtmin"] = func(e *Emulator, b emu.Backend) { _ = b.RegWrite(emu.RegX0, 42) }
+	}
+
 	// Checks of calls through pointers, by a table that the linker makes. Nothing is
 	// found wrong.
 	e.hostByName["__cfi_slowpath"] = hostRet0
 	e.hostByName["__cfi_slowpath_diag"] = hostRet0
+}
+
+// finishLibc makes the libc that is published for Android 15 and 16, which is older than
+// both, answer as theirs in what it is known not to. (The functions that it lacks are in
+// android.adds.)
+func (e *Emulator) finishLibc(libc *Module) error {
+	if e.android.api < 35 {
+		return nil
+	}
+	// The time without a zone is called UTC since Android 15: what gmtime says.
+	zone := []byte("GMT\x00-00\x00")
+	b, err := e.be.MemRead(libc.Base, libc.End()-libc.Base)
+	if err != nil {
+		return err
+	}
+	i := bytes.Index(b, zone)
+	if i < 0 || bytes.Contains(b[i+1:], zone) {
+		return errors.New("libc.so: where is the name of UTC?")
+	}
+	return e.be.MemWrite(libc.Base+uint64(i), []byte("UTC"))
 }
 
 // startLibc fills in libc_shared_globals and runs the constructors of the libraries

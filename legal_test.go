@@ -13,7 +13,7 @@ import (
 	"github.com/sisi0318/gonidbg/assets"
 )
 
-// Each library of Android 14 is the one that SOURCES.md says it is, and each has its
+// Each library of Android 14, 15 and 16 is the one that SOURCES.md says it is, and each has its
 // notice, in the repository and in the binary.
 func TestBundledLibraries(t *testing.T) {
 	table, err := os.ReadFile("assets/SOURCES.md")
@@ -21,19 +21,18 @@ func TestBundledLibraries(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{}
-	for _, m := range regexp.MustCompile("(?m)^\\| `(lib(?:64)?/[^`]+)` \\|.*`([0-9a-f]{64})` \\|$").FindAllStringSubmatch(string(table), -1) {
+	for _, m := range regexp.MustCompile("(?m)^\\| `((?:sdk35/)?lib(?:64)?/[^`]+)` \\|.*`([0-9a-f]{64})` \\|$").FindAllStringSubmatch(string(table), -1) {
 		want[m[1]] = m[2]
 	}
-	const root = "android/sdk34"
 	seen := 0
-	err = fs.WalkDir(assets.FS, root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+	err = fs.WalkDir(assets.FS, "android", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || strings.HasPrefix(p, "android/sdk23/") {
 			return err
 		}
 		b, err := assets.FS.ReadFile(p)
 		sum := sha256.Sum256(b)
-		name, _ := filepath.Rel(root, p)
-		if name = filepath.ToSlash(name); hex.EncodeToString(sum[:]) != want[name] {
+		name := strings.TrimPrefix(strings.TrimPrefix(p, "android/"), "sdk34/")
+		if hex.EncodeToString(sum[:]) != want[name] {
 			t.Errorf("%s is not the one of the table", name)
 		}
 		if !strings.Contains(notice, filepath.Base(p)) {
@@ -42,7 +41,7 @@ func TestBundledLibraries(t *testing.T) {
 		seen++
 		return err
 	})
-	if err != nil || seen != len(want) || seen != 16 {
+	if err != nil || seen != len(want) || seen != 22 {
 		t.Errorf("%d files and %d in the table: %v", seen, len(want), err)
 	}
 

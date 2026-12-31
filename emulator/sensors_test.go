@@ -143,7 +143,7 @@ func TestSensorsOfKnownDevices(t *testing.T) {
 
 // What a sensor measures can be said: for one in the device, or for all as time goes by.
 func TestSensorReadings(t *testing.T) {
-	d, err := KnownDevice(defaultDevice14)
+	d, err := KnownDevice("motorola-edge-50-pro")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestReadingsMove(t *testing.T) {
 func TestConfigurationOfTheDevice(t *testing.T) {
 	want := either(
 		dvm.Configuration{Density: 420, SDK: 23, WidthDp: 411, HeightDp: 659, SmallestDp: 411, Width: 1080, Height: 1920, Orientation: 1, Touchscreen: 3, Keyboard: 1, Navigation: 1, KeysHidden: 3, ScreenSize: 2, Long: 1, Round: 1, Type: 1, Night: 1},
-		dvm.Configuration{Density: 450, SDK: 34, WidthDp: 433, HeightDp: 892, SmallestDp: 433, Width: 1220, Height: 2712, Orientation: 1, Touchscreen: 3, Keyboard: 1, Navigation: 1, KeysHidden: 3, ScreenSize: 2, Long: 2, Round: 1, Type: 1, Night: 1})
+		dvm.Configuration{Density: 450, SDK: int32(defaultAPI), WidthDp: 433, HeightDp: 892, SmallestDp: 433, Width: 1220, Height: 2712, Orientation: 1, Touchscreen: 3, Keyboard: 1, Navigation: 1, KeysHidden: 3, ScreenSize: 2, Long: 2, Round: 1, Type: 1, Night: 1})
 	e := bootNDK(t, "ndk.so", nil)
 	if c := e.configuration(); c != want {
 		t.Errorf("%+v\nwant %+v", c, want)

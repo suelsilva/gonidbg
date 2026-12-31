@@ -4,6 +4,7 @@
     "Samsung Galaxy A55 5G (SM-A556E, a55x), the model sold in Brazil among other countries, with its Android 14 of October 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "It runs 64-bit applications only: it has no libraries nor zygote for 32 bits.",
     "Properties: from the build.prop files of the system image A556EXXS5AXI4 (dumps.tadiphone.dev/dumps/samsung/a55x), merged as Android's init does.",
+    "Properties that an application cannot read: by the SELinux policy of the same system.",
     "Kernel: read from the boot image of the same system.",
     "Processor: the cores, their speeds and the frequency of the timer are those of the device tree in the same system.",
     "Sensors: which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Their kinds are what the phone's own library (sensors.sensorhub.so) makes of them, run in this emulator. Ranges and resolutions are of the parts' data sheets. Estimated: power, buffers, rates and the order. The maker's own kinds are left out.",

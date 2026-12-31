@@ -12,6 +12,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -713,7 +715,7 @@ func TestThreadHandlesAndStackRelease(t *testing.T) {
 // emulator used to fail on them with "load libc.so: ... no such file".)
 func TestEmbeddedAssets(t *testing.T) {
 	for _, version := range androids {
-		t.Run(version.dir, func(t *testing.T) { testEmbeddedAssets(t, version) })
+		t.Run(strconv.Itoa(version.api), func(t *testing.T) { testEmbeddedAssets(t, version) })
 	}
 }
 
@@ -723,12 +725,12 @@ func testEmbeddedAssets(t *testing.T, version *android) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !version.in(dir, arm64ABI) || !version.in(dir, arm32ABI) {
+	if version.lacks(dir, arm64ABI) != "" || version.lacks(dir, arm32ABI) != "" {
 		t.Fatalf("%s does not hold the sysroot", dir)
 	}
 	// Every file of the version is identical to the one in the repository.
 	n := 0
-	err = filepath.WalkDir("../assets/android/"+version.dir, func(p string, d os.DirEntry, err error) error {
+	compare := func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -740,13 +742,18 @@ func testEmbeddedAssets(t *testing.T, version *android) {
 		}
 		n++
 		return nil
-	})
-	if err != nil || n == 0 {
-		t.Fatalf("walked %d asset files: %v", n, err)
+	}
+	for _, root := range version.roots("../assets") {
+		if err := filepath.WalkDir(root, compare); err != nil {
+			t.Error(err)
+		}
+	}
+	if n < 16 {
+		t.Fatalf("walked %d asset files", n)
 	}
 	// Of the others there is only what serves all.
 	for _, other := range androids {
-		if libs, _ := filepath.Glob(filepath.Join(other.root(dir), "lib*", "*")); other != version && len(libs) != map[string]int{"sdk23": 6}[other.dir] {
+		if libs, _ := filepath.Glob(filepath.Join(dir, "android", other.dir, "lib*", "*")); !slices.Contains(version.roots(dir), other.roots(dir)[0]) && len(libs) != map[string]int{"sdk23": 6}[other.dir] {
 			t.Errorf("of %s too: %v", other.dir, libs)
 		}
 	}

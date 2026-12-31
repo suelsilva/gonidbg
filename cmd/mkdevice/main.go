@@ -109,7 +109,7 @@ func differences(old, d *emulator.Device) []string {
 		name string
 		a, b any
 	}{{"name", old.Name, d.Name}, {"about", old.About, d.About}, {"kernel_release", old.KernelRelease, d.KernelRelease},
-		{"kernel_version", old.KernelVersion, d.KernelVersion}, {"screen", old.Screen, d.Screen}, {"sensors", old.Sensors, d.Sensors}} {
+		{"kernel_version", old.KernelVersion, d.KernelVersion}, {"screen", old.Screen, d.Screen}, {"sensors", old.Sensors, d.Sensors}, {"hidden", old.Hidden, d.Hidden}} {
 		x, _ := json.Marshal(f.a)
 		y, _ := json.Marshal(f.b)
 		if !bytes.Equal(x, y) {

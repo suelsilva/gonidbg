@@ -14,6 +14,12 @@ import (
 // modern reports whether the VM is of one of those.
 func (vm *VM) modern() bool { return vm.host.API >= 31 }
 
+// since15 reports whether the application gets what changed in Android 15 for those that
+// are for it: codes of languages, String.format's indexes, what Arrays.asList gives back.
+func (vm *VM) since15() bool {
+	return vm.host.API >= 35 && (vm.app.TargetSDK == 0 || vm.app.TargetSDK >= 35)
+}
+
 // failure is an exception: its class and its message.
 type failure struct {
 	class string

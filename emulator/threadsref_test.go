@@ -36,15 +36,18 @@ func TestThreadsAgainstAndroid(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, api := range []int{23, 34} {
+		for _, api := range []int{23, 34, 35, 36} {
 			t.Run(fmt.Sprintf("%s/%d", kind.name, api), func(t *testing.T) {
 				cfg := Config{API: 23, AssetRoot: "../assets"}
 				reference := string(raw)
 				switch {
-				case api == 34:
-					cfg = android14(kind)
-					// The reference of 32 bits has a newer libc.
+				case api != 23:
+					cfg = newer(api, kind)
+					// The reference of 32 bits has a newer libc, and that of 64 an older one.
 					reference = strings.NewReplacer("rt 42 64", "rt 41 64", "39 40 41 not", "39 40 not").Replace(reference)
+					if api == 36 { // what it keeps blocked is still as in Android 15
+						reference = strings.Replace(reference, "rt 41 64", "rt 42 64", 1)
+					}
 				default:
 					reference = olderLibc.Replace(reference)
 				}

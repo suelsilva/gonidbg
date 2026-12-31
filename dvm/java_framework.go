@@ -134,6 +134,21 @@ func (vm *VM) JavaField(obj *Object, sig string) (any, bool) {
 			}
 			return vm.str(list[0]), true
 		}
+	case "android/os/Build$VERSION_CODES", "android/os/Build$VERSION_CODES_FULL":
+		full := strings.HasSuffix(class, "_FULL")
+		api, isNew := map[string]int{"VANILLA_ICE_CREAM": 35, "BAKLAVA": 36}[name]
+		switch {
+		case full && vm.host.API < 36 || isNew && vm.host.API < api:
+			return nil, false
+		case full && !isNew:
+			v, ok := vm.JavaField(nil, "android/os/Build$VERSION_CODES->"+name+":I")
+			n, _ := v.(int32)
+			return n * 100000, ok
+		case full:
+			return int32(api * 100000), true
+		case isNew:
+			return int32(api), true
+		}
 	case "android/os/Build$VERSION":
 		if v, ok := vm.modernBuildField("VERSION." + name); vm.modern() && ok {
 			return v, true

@@ -550,8 +550,8 @@ func New(cfg Config) (_ *Emulator, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Device == nil && version.modern() {
-		if cfg.Device, err = usualDevice(); err != nil {
+	if cfg.Device == nil {
+		if cfg.Device, err = version.usualDevice(); err != nil {
 			return nil, err
 		}
 	}
@@ -560,7 +560,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 	}
 	if cfg.AssetRoot == "" {
 		cfg.AssetRoot = Locate("assets")
-		if !version.in(cfg.AssetRoot, kind) {
+		if version.lacks(cfg.AssetRoot, kind) != "" {
 			// Nothing usable on disk: fall back to the copy inside the binary.
 			dir, err := embeddedAssetRoot(version)
 			if err != nil {
@@ -569,8 +569,8 @@ func New(cfg Config) (_ *Emulator, err error) {
 			cfg.AssetRoot = dir
 		}
 	}
-	if !version.in(cfg.AssetRoot, kind) {
-		return nil, fmt.Errorf("no %s libraries of API level %d: there is no %s", kind.name, version.api, filepath.Join(version.root(cfg.AssetRoot), kind.lib, "libc.so"))
+	if p := version.lacks(cfg.AssetRoot, kind); p != "" {
+		return nil, fmt.Errorf("no %s libraries of API level %d: there is no %s", kind.name, version.api, p)
 	}
 	engine, be, err := kind.newBackend(cfg.Engine)
 	if err != nil {
@@ -594,7 +594,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		be:           be,
 		mem:          memory.NewSpace(),
 		vm:           dvm.NewVM(),
-		fs:           vfs.New(version.root(cfg.AssetRoot), pid, cfg.ProcessName),
+		fs:           vfs.New(version.roots(cfg.AssetRoot), pid, cfg.ProcessName),
 		syms:         map[string]uint64{},
 		nextBase:     moduleBase,
 		nextStub:     stubBase,
@@ -768,15 +768,15 @@ func New(cfg Config) (_ *Emulator, err error) {
 
 // compatLib has what later versions of Android added to libc (assets/compat). It
 // is loaded for the first library that imports something from it. One that only
-// looks with dlsym, or through a weak reference, is told what Android 6 would say.
+// looks with dlsym, or through a weak reference, is told what the version would say
+// (android.adds).
 const compatLib = "libcompat.so"
 
 // boot maps core bionic libraries, binds canonical host overrides into the
 // global symbol table, and (if configured) loads + initializes Config.SOPath.
 func (e *Emulator) boot() error {
-	lib := e.sysLibDir()
 	for _, l := range []string{"libc.so", "libm.so", "libdl.so"} {
-		m, err := e.loadModuleInternal(filepath.Join(lib, l), l, true)
+		m, err := e.loadModuleInternal(e.sysLib(l), l, true)
 		if err != nil {
 			return fmt.Errorf("load %s: %w", l, err)
 		}
@@ -798,6 +798,9 @@ func (e *Emulator) boot() error {
 	e.programImage()
 	e.registerMainThread(e.modules[0])
 	if e.android.startsItself() {
+		if err := e.finishLibc(e.modules[0]); err != nil {
+			return err
+		}
 		if err := e.startLibc(progname, environ); err != nil {
 			return err
 		}
@@ -815,9 +818,9 @@ func (e *Emulator) boot() error {
 	return nil
 }
 
-// sysLibDir is where the system libraries of this kind are, on the host.
-func (e *Emulator) sysLibDir() string {
-	return filepath.Join(e.android.root(e.cfg.AssetRoot), e.abi.lib)
+// sysLib is where a system library of this kind is, on the host.
+func (e *Emulator) sysLib(name string) string {
+	return e.android.library(e.cfg.AssetRoot, e.abi, name)
 }
 
 // linkTouched records a change to the state linkSnapshot captures.
@@ -918,13 +921,11 @@ func (e *Emulator) locateNeeded(needed, parentPath string) (hostPath string, sys
 			return cand, false
 		}
 	}
-	sysDir := e.sysLibDir()
 	for _, fname := range []string{base, sysLibAlias(base)} {
 		if fname == "" {
 			continue
 		}
-		cand := filepath.Join(sysDir, fname)
-		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+		if cand := e.sysLib(fname); isFile(cand) {
 			return cand, true
 		}
 	}

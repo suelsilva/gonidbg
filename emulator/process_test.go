@@ -106,7 +106,7 @@ func TestExec(t *testing.T) {
 		if got := callText(t, e, "spawn", "/system/bin/sh", "/data/local/tmp/out"); got != "0 exit 0 name,one,two words; 0 exit 127 0 exit 127 0 exit 127" {
 			t.Errorf("%s: posix_spawn: %s", lib, got)
 		}
-		if len(asked) < 4 || asked[3].Dir != either("/system", "/") { // 14 has no posix_spawn_file_actions_addchdir_np
+		if len(asked) < 4 || asked[3].Dir != map[bool]string{true: "/", false: "/system"}[defaultAPI == 34] { // the libc of 14 has no posix_spawn_file_actions_addchdir_np
 			t.Errorf("%s: posix_spawn: %+v", lib, asked[3:])
 		}
 

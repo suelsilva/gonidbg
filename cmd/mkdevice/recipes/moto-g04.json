@@ -4,6 +4,7 @@
     "Motorola Moto G04 (XT2421-1, lion), as sold in Brazil, with its Android 14 of August 2024. It is a model, not one phone: there is no serial number, IMEI or other identifier in it.",
     "Properties: from the build.prop files of the system image ULAS34.89-146-1-1 (dumps.tadiphone.dev/dumps/motorola/lion), merged as Android's init does. The system calls the phone lion: ro.product.model is what phones of this model say (deviceinfo.app). Of what its start-up scripts set by the size of the memory, only what is of Java is here.",
     "ro.soc.model is what phones of this model say. The system, which is made for several chips of one platform (ums9230), says T616.",
+    "Properties that an application cannot read: by the SELinux policy of the same system.",
     "Kernel: read from the boot image of the same system.",
     "Processor: the cores and their lowest speeds are those of the device tree in the same system, and the highest speeds those that phones of this model reach. The timer has the frequency of Unisoc's oscillator, 26 MHz.",
     "Sensors: it has no gyroscope and no compass. Which there are, with their names and makers, is what phones of this model say (deviceinfo.app). Ranges and resolutions are of the parts' data sheets. Estimated: power, rates and the order. The maker's own kinds are left out.",

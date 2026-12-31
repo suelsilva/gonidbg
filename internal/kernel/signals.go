@@ -78,7 +78,8 @@ type signalState struct {
 	masks   map[int]uint64 // by tid
 	stacks  map[int]AltStack
 	pending []pendingSignal
-	// suspended is, for a thread in sigsuspend, the mask to go back to.
+	// suspended is, for a thread in a call that waits with a mask of its own, as
+	// sigsuspend does, the one to go back to.
 	suspended map[int]uint64
 }
 
@@ -239,6 +240,55 @@ func (c *Context) ReturnMask() uint64 {
 		return m
 	}
 	return c.SigMask()
+}
+
+// waitWith puts the mask that a call waits with, if it is not there already.
+func (c *Context) waitWith(mask uint64) {
+	if _, repeated := c.sig.suspended[c.tid()]; !repeated {
+		set(&c.sig.suspended, c.tid(), c.SigMask())
+		c.SetSigMask(mask)
+	}
+}
+
+// EndWait puts back the mask from before a call that waited with another and that no
+// signal ended.
+func (c *Context) EndWait() {
+	if mask, ok := c.sig.suspended[c.tid()]; ok {
+		delete(c.sig.suspended, c.tid())
+		c.SetSigMask(mask)
+	}
+}
+
+// waitMask is where the mask is that ppoll, pselect6 or epoll_pwait waits with, or 0.
+func (c *Context) waitMask(num uint64, a [6]uint64) uint64 {
+	switch num {
+	case SYS_ppoll:
+		return a[3]
+	case SYS_epoll_pwait:
+		return a[4]
+	}
+	if a[5] == 0 { // pselect6 has it in a pair, with its size
+		return 0
+	}
+	b, err := c.B.MemRead(a[5], c.word())
+	if err != nil {
+		return 0
+	}
+	if len(b) == 4 {
+		return uint64(binary.LittleEndian.Uint32(b))
+	}
+	return binary.LittleEndian.Uint64(b)
+}
+
+// unmasked is a call that waits with a mask, which ends with it.
+func unmasked(call func(*Context, [6]uint64) int64) func(*Context, [6]uint64) int64 {
+	return func(c *Context, a [6]uint64) int64 {
+		r := call(c, a)
+		if !c.peeking {
+			c.EndWait()
+		}
+		return r
+	}
 }
 
 // EnterHandler blocks what act says while its handler runs, and returns the mask

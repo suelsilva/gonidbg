@@ -3,22 +3,23 @@ package emulator
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// TestMain runs the tests on Android 14 if GONIDBG_TEST_API is 34, all but those that
-// name another version.
+// TestMain runs the tests on the version that GONIDBG_TEST_API says (34, 35 or 36), all
+// but those that name another one.
 func TestMain(m *testing.M) {
-	if os.Getenv("GONIDBG_TEST_API") == "34" {
-		defaultAPI = 34
+	if api, err := strconv.Atoi(os.Getenv("GONIDBG_TEST_API")); err == nil {
+		defaultAPI = api
 	}
 	os.Exit(m.Run())
 }
 
 // either is what to expect of the version that the tests run on.
 func either[T any](six, fourteen T) T {
-	if defaultAPI == 34 {
+	if defaultAPI >= 34 {
 		return fourteen
 	}
 	return six
@@ -38,7 +39,7 @@ func TestChoosingTheVersion(t *testing.T) {
 		}
 		e.Close()
 	}
-	if _, err := New(Config{API: 29}); err == nil || !strings.Contains(err.Error(), "29") || !strings.Contains(err.Error(), "[23 34]") {
+	if _, err := New(Config{API: 29}); err == nil || !strings.Contains(err.Error(), "29") || !strings.Contains(err.Error(), "[23 34 35 36]") {
 		t.Errorf("API 29: %v", err)
 	}
 
@@ -89,6 +90,11 @@ func TestChoosingTheVersion(t *testing.T) {
 // android14 is the configuration to run the libraries of Android 14.
 func android14(kind *abi) Config {
 	return Config{API: 34, AssetRoot: "../assets", ABI: kind.name}
+}
+
+// newer is the configuration to run the libraries of a version since Android 14.
+func newer(api int, kind *abi) Config {
+	return Config{API: api, AssetRoot: "../assets", ABI: kind.name}
 }
 
 // Its string functions are IFUNCs, in 64 bits nine and in 32 bits eleven of them.

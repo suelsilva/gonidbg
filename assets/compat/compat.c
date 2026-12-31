@@ -1068,7 +1068,171 @@ ssize_t preadv2(int fd, const struct iovec* v, int n, off_t at, int flags) { ret
 ssize_t pwritev2(int fd, const struct iovec* v, int n, off_t at, int flags) { return pwritev64v2(fd, v, n, at, flags); }
 
 int epoll_pwait2(int fd, struct epoll_event* ev, int n, const struct timespec* t, const sigset_t* mask) {
+    if (t && (t->tv_sec < 0 || t->tv_nsec < 0 || t->tv_nsec >= 1000000000)) {
+        errno = EINVAL;
+        return -1;
+    }
     // Rounded up: it must not end before the time.
     long long ms = t ? t->tv_sec * 1000LL + (t->tv_nsec + 999999) / 1000000 : -1;
     return epoll_pwait(fd, ev, n, ms > INT_MAX ? INT_MAX : (int)ms, mask);
+}
+int epoll_pwait2_64(int, struct epoll_event*, int, const struct timespec*, const sigset64_t*) __attribute__((alias("epoll_pwait2")));
+
+// ---- Android 15: time zones by name
+
+// The libc's own rules read the zone: TZ is changed while it does, by one thread at a
+// time, and what it answers with is copied.
+struct zone { char* tz; };
+static pthread_mutex_t zones = PTHREAD_MUTEX_INITIALIZER;
+static char names[64][8];  // struct tm points to them for good
+static const char* keep(const char* name) {
+    if (!name) return 0;
+    for (int i = 0; i < 64; i++) {
+        if (!names[i][0]) strlcpy(names[i], name, sizeof names[i]);
+        if (!strncmp(names[i], name, sizeof names[i] - 1)) return names[i];
+    }
+    return "";
+}
+static char* enter(const char* tz) {
+    pthread_mutex_lock(&zones);
+    const char* had = getenv("TZ");
+    char* was = had ? strdup(had) : 0;
+    setenv("TZ", tz, 1);
+    tzset();
+    return was;
+}
+static void leave(char* was) {
+    int e = errno;
+    was ? setenv("TZ", was, 1) : unsetenv("TZ");
+    tzset();
+    free(was);
+    pthread_mutex_unlock(&zones);
+    errno = e;
+}
+// Whether the index of the zones has a name: records of 52 bytes that begin with it.
+static int in_index(const char* name) {
+    static const char* const files[] = {"/apex/com.android.tzdata/etc/tz/tzdata", "/system/usr/share/zoneinfo/tzdata"};
+    unsigned char h[24];
+    char record[52];
+    int found = 0, fd = -1;
+    for (int i = 0; i < 2 && fd < 0; i++) fd = open(files[i], O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    if (read(fd, h, sizeof h) == sizeof h) {
+        unsigned from = h[12] << 24 | h[13] << 16 | h[14] << 8 | h[15], to = h[16] << 24 | h[17] << 16 | h[18] << 8 | h[19];
+        for (; !found && from + sizeof record <= to && pread(fd, record, sizeof record, from) == sizeof record; from += sizeof record)
+            found = !strncmp(record, name, 40);
+    }
+    close(fd);
+    return found;
+}
+// Whether it is a rule of POSIX's: a name of three letters or more, or anything in
+// brackets, and how far from UTC.
+static int is_rule(const char* p) {
+    const char* from = p;
+    if (*p == '<') {
+        if (!(p = strchr(p, '>'))) return 0;
+        p++;
+    } else {
+        while (isalpha((unsigned char)*p)) p++;
+        if (p - from < 3) return 0;
+    }
+    if (*p == '+' || *p == '-') p++;
+    return isdigit((unsigned char)*p) != 0;
+}
+E struct zone* tzalloc(const char* name) {
+    if (name && *name && !in_index(name + (*name == ':')) && !is_rule(name)) {
+        errno = ENOENT;
+        return 0;
+    }
+    struct zone* z = malloc(sizeof *z);
+    if (z) z->tz = strdup(name && *name ? name : "UTC");
+    return z;
+}
+E void tzfree(struct zone* z) {
+    if (z) free(z->tz), free(z);
+}
+E struct tm* localtime_rz(const struct zone* z, const time_t* t, struct tm* r) {
+    char* was = enter(z ? z->tz : "UTC");
+    struct tm* got = localtime_r(t, r);
+    if (got) got->tm_zone = keep(got->tm_zone);
+    leave(was);
+    return got;
+}
+E time_t mktime_z(const struct zone* z, struct tm* t) {
+    char* was = enter(z ? z->tz : "UTC");
+    time_t got = mktime(t);
+    t->tm_zone = keep(t->tm_zone);
+    leave(was);
+    return got;
+}
+
+// ---- Android 16
+
+E int lchmod(const char* path, mode_t mode) {
+    // There is no mode of a link to change.
+    struct stat st;
+    if (lstat(path, &st)) return -1;
+    if (S_ISLNK(st.st_mode)) {
+        errno = ENOTSUP;
+        return -1;
+    }
+    return chmod(path, mode);
+}
+// The NDK gives these to Android 17 only; Android 16's libc has them.
+CALL(int, sched_getattr, (pid_t pid, struct sched_attr* a, unsigned n, unsigned flags), __NR_sched_getattr, pid, a, n, flags)
+CALL(int, sched_setattr, (pid_t pid, struct sched_attr* a, unsigned flags), __NR_sched_setattr, pid, a, flags)
+CALL(int, mseal, (void* p, size_t n, unsigned long flags), 462, p, n, flags)
+static int of_thread(pthread_t t, size_t n, cpu_set_t* set, int change) {
+    int was = errno, tid = pthread_gettid_np(t), r = 0;
+    if (tid == -1) r = ESRCH;
+    else if (change ? sched_setaffinity(tid, n, set) : sched_getaffinity(tid, n, set)) r = errno;
+    errno = was;
+    return r;
+}
+E int pthread_getaffinity_np(pthread_t t, size_t n, cpu_set_t* set) { return of_thread(t, n, set, 0); }
+E int pthread_setaffinity_np(pthread_t t, size_t n, const cpu_set_t* set) { return of_thread(t, n, (cpu_set_t*)set, 1); }
+
+// In the order that qsort leaves what compares equal: it is qsort that sorts.
+struct sorting { int (*by)(const void*, const void*, void*); void* with; };
+static pthread_key_t sorting;
+static pthread_once_t sorting_once = PTHREAD_ONCE_INIT;
+static void make_sorting(void) { pthread_key_create(&sorting, 0); }
+static int compare(const void* a, const void* b) {
+    struct sorting s = *(struct sorting*)pthread_getspecific(sorting);
+    return s.by(a, b, s.with);
+}
+E void qsort_r(void* at, size_t n, size_t size, int (*by)(const void*, const void*, void*), void* with) {
+    pthread_once(&sorting_once, make_sorting);
+    struct sorting s = {by, with};
+    void* outer = pthread_getspecific(sorting);
+    pthread_setspecific(sorting, &s);
+    qsort(at, n, size, compare);
+    pthread_setspecific(sorting, outer);
+}
+
+extern const char* const sys_signame[];
+E int sig2str(int sig, char* str) {
+    int lo = SIGRTMIN, hi = SIGRTMAX;
+    if (sig >= SIGHUP && sig <= SIGSYS) strcpy(str, sys_signame[sig]);
+    else if (sig == lo || sig == hi) strcpy(str, sig == lo ? "RTMIN" : "RTMAX");
+    else if (sig < lo || sig > hi) return -1;
+    else if (sig - lo <= hi - sig) sprintf(str, "RTMIN+%d", sig - lo);
+    else sprintf(str, "RTMAX-%d", hi - sig);
+    return 0;
+}
+E int str2sig(const char* str, int* sig) {
+    for (int i = SIGHUP; i <= SIGSYS; i++)
+        if (!strcmp(str, sys_signame[i])) return *sig = i, 0;
+    int lo = SIGRTMIN, hi = SIGRTMAX, base = 0;
+    if (!strcmp(str, "RTMIN")) return *sig = lo, 0;
+    if (!strcmp(str, "RTMAX")) return *sig = hi, 0;
+    if (!strncmp(str, "RTMIN+", 6)) base = lo, str += 5;
+    else if (!strncmp(str, "RTMAX-", 6)) base = hi, str += 5;
+    char* end;
+    errno = 0;
+    long n = strtol(str, &end, 10);
+    if (errno || *end) return -1;
+    int r = base + (int)n;
+    if (!(base == 0 && r >= SIGHUP && r <= SIGSYS) && !(r >= lo && r <= hi)) return -1;
+    return *sig = r, 0;
 }

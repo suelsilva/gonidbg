@@ -29,14 +29,14 @@ go build ./cmd/sotrace
 3. Trocar cada `PREENCHER` pelo valor do aparelho de teste e rodar de novo com `-respostas respostas.json`. Repetir até não
    sobrar em FALTA RESPONDER só o que também falta no aparelho. [Como escrever cada valor](#respostas).
 
-**Versão do Android.** A `.so` roda com as bibliotecas do Android 6. Com `-android 14`, roda com as do 14 e vê o que um app vê nele:
+**Versão do Android.** A `.so` roda com as bibliotecas do Android 6. Com `-android 14`, `15` ou `16`, roda com as dessa versão e vê o que um app vê nela:
 outras pastas, arquivos escondidos, mensagens de erro e endereços. Use a do aparelho com que for comparar:
 
 ```bash
 ./sotrace -android 14 lib.so
 ```
 
-**Aparelho.** No Android 6 o emulador diz ser um Nexus 5X e, no 14, um Motorola Edge 50 Pro vendido no Brasil. `-aparelho` troca tudo de uma
+**Aparelho.** No Android 6 o emulador diz ser um Nexus 5X e, no 14, no 15 e no 16, um Motorola Edge 50 Pro vendido no Brasil. `-aparelho` troca tudo de uma
 vez (propriedades, `Build`, kernel, processador e memória), por [outro que já vem pronto](../../ANDROID14.md#the-phones) ou por um
 arquivo seu no [mesmo formato](../../assets/devices/motorola-edge-50-pro.json):
 
@@ -170,7 +170,7 @@ O tipo da `.so` é descoberto pelo arquivo, e tudo funciona do mesmo jeito. O qu
 - Os endereços saem sem o bit que marca código Thumb: `lib.so+0x1234` é o que se procura no IDA ou no Ghidra.
 - O processador só deixa ler o relógio (`cntvct`). O modelo e os recursos vêm de `getauxval` e de `/proc/cpuinfo`.
 - As chamadas ao kernel que têm nome antigo, como `open` e `_llseek`, aparecem com o nome da que faz o mesmo em 64 bits.
-- Um `-ordem` do Android 6 não serve de comparação para o 14: o sistema responde outras coisas.
+- Um `-ordem` do Android 6 não serve de comparação para os outros: o sistema responde outras coisas.
 - Um `-ordem` de 64 bits não serve de comparação para uma `.so` de 32: elas chamam funções diferentes da libc.
 
 ## Quem responde o quê
@@ -207,7 +207,7 @@ O comando está em `cmd/sotrace`, e o resto em `internal/sotrace`, que só usa a
 
 ```bash
 go test ./internal/sotrace ./cmd/sotrace
-SOTRACE_ANDROID=14 go test -count=1 ./internal/sotrace ./cmd/sotrace   # tudo de novo, no Android 14
+SOTRACE_ANDROID=14 go test -count=1 ./internal/sotrace ./cmd/sotrace   # tudo de novo, no Android 14 (ou 15, ou 16)
 ```
 
 `TestRandomPrograms` gera programas em C ao acaso, compila cada um de 14 formas, em 64 bits, ARM e Thumb, e confere pedido a pedido.

@@ -1,0 +1,125 @@
+sdk	36
+sdk full	3600000
+major	36
+minor	1
+code UPSIDE_DOWN_CAKE	34
+code VANILLA_ICE_CREAM	35
+code BAKLAVA	36
+code CINNAMON_BUN	!java.lang.NoSuchFieldException: CINNAMON_BUN
+code CUR_DEVELOPMENT	10000
+code full	3600000
+codenames	REL
+Locale he	he he he
+Locale tag he	he he
+Locale same he	true false
+Locale builder he	he
+Locale iw	he he he
+Locale tag iw	he he
+Locale same iw	true false
+Locale builder iw	he
+Locale yi	yi yi yi
+Locale tag yi	yi yi
+Locale same yi	false false
+Locale builder yi	yi
+Locale ji	yi yi yi
+Locale tag ji	yi yi
+Locale same ji	false false
+Locale builder ji	yi
+Locale id	id id id
+Locale tag id	id id
+Locale same id	false true
+Locale builder id	id
+Locale in	id id id
+Locale tag in	id id
+Locale same in	false true
+Locale builder in	id
+Locale pt	pt pt pt
+Locale tag pt	pt pt
+Locale same pt	false false
+Locale builder pt	pt
+asList toArray	[Ljava.lang.Object;
+asList toArray store	5
+format %0$s	!java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+format none %0$s	!java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+format %1$s	7
+format none %1$s	!java.util.MissingFormatArgumentException: Format specifier '%1$s'
+format %2$s	!java.util.MissingFormatArgumentException: Format specifier '%2$s'
+format none %2$s	!java.util.MissingFormatArgumentException: Format specifier '%2$s'
+format %-1$s	!java.util.UnknownFormatConversionException: Conversion = '$'
+format none %-1$s	!java.util.UnknownFormatConversionException: Conversion = '$'
+format %00$s	!java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+format none %00$s	!java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+format %s	7
+format none %s	!java.util.MissingFormatArgumentException: Format specifier '%s'
+format %99999999999$s	!java.util.IllegalFormatArgumentIndexException: Format argument index: (not representable as int)
+format none %99999999999$s	!java.util.IllegalFormatArgumentIndexException: Format argument index: (not representable as int)
+format %1$05d	00007
+format none %1$05d	!java.util.MissingFormatArgumentException: Format specifier '%01$5d'
+format %0$05d	!java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+format none %0$05d	!java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+format %0s	!java.util.FormatFlagsConversionMismatchException: Conversion = s, Flags = 0
+format none %0s	!java.util.FormatFlagsConversionMismatchException: Conversion = s, Flags = 0
+format %05d	00007
+format none %05d	!java.util.MissingFormatArgumentException: Format specifier '%05d'
+format %0d	!java.util.MissingFormatWidthException: %0d
+format none %0d	!java.util.MissingFormatWidthException: %0d
+ints	[-1157408321, 758500184, 379066948, -1667228448, 2099829013]
+ints range	[27, 92, 54, 24, 76, 45]
+ints power	[63, 24, 4, 32, 21, 10]
+ints wide	[-1157408321, 758500184, 379066948, -1667228448, -236332086]
+ints offset	[20, 13, 9, 5, 10, 15]
+longs	[72, 90, 21, 77]
+doubles	[1.730519863614471, 1.088258409676226, 1.4889045498516358, 1.461837214623537]
+nextInt range	27 92 54 24 76 45 
+nextInt bound	87 92 74 24 6 5 
+nextLong range	72
+nextGaussian	0.23506366996956274 -0.41985748118642735
+nextDouble	0.730519863614471 0.73051983
+split	!java.lang.NoSuchMethodException: java.lang.String.splitWithDelimiters [class java.lang.String, int]
+property java.version	0
+property java.specification.version	0.9
+property java.vm.version	2.1.0
+property java.runtime.version	0.9
+property java.vm.name	Dalvik
+property java.vendor	The Android Project
+property java.class.version	50.0
+property java.home	/apex/com.android.art
+property java.library.path	/system/lib64:/system_ext/lib64
+property java.io.tmpdir	/data/user/0/com.example.probe/cache
+property user.home	
+property user.dir	/
+property user.name	root
+property file.encoding	UTF-8
+property http.agent	Dalvik/2.1.0 (Linux; U; Android 16; sdk_gphone64_x86_64 Build/BE2A.250530.026.D1)
+property android.icu.library.version	76.1
+property android.icu.unicode.version	16.0
+property android.icu.cldr.version	46.0
+property android.openssl.version	OpenSSL 1.1.1 (compatible; BoringSSL)
+property android.zlib.version	1.3.0.1-motley
+property java.class.path	.
+property native.encoding	null
+property java.version.date	null
+property stdout.encoding	null
+property line.separator	\n
+properties	[http.agent, java.io.tmpdir, user.home]
+providers	AndroidNSSP 1.0 6, AndroidOpenSSL 1.0 380, CertPathProvider 1.0 10, AndroidKeyStoreBCWorkaround 1.0 138, BC 1.77 368, HarmonyJSSE 1.0 9, AndroidKeyStore 1.0 27, 
+double 4566758108544739836	0.002 0.002 0.002
+double 4950912855330343670	9.999999999999999E22 1.0E23 1.0E23
+double 4503599627370496	2.2250738585072014E-308 0.0 2.2250738585072014E-308
+double 1	4.9E-324 0.0 4.9E-324
+double 4845873199050653696	9.007199254740992E15 9.007199E15 9.007199254740992E15
+double 4607632778762754458	1.1 1.1 1.1
+double 1	4.9E-324 0.0 4.9E-324
+double 4566758108763783168	0.0020000000949949026 0.002 0.0020000000949949026
+double 4934958393344299186	8.409999999999999E21 8.41E21 8.41E21
+double 5075556780046548992	2.028240960365167E31 2.028241E31 2.028240960365167E31
+hashCode	1915528825 1074037727 994
+uuid	5289df73-7df5-3326-bcdd-22597afb1fac
+default charset	UTF-8
+substring	!java.lang.StringIndexOutOfBoundsException: length=3; index=5
+charAt	!java.lang.StringIndexOutOfBoundsException: length=3; index=5
+list get	!java.lang.IndexOutOfBoundsException: Index 0 out of bounds for length 0
+array	[[I
+cast	!java.lang.ClassCastException: java.lang.Integer cannot be cast to java.lang.String
+npe	!java.lang.NullPointerException: null
+mime	application/vnd.android.package-archive

@@ -53,6 +53,12 @@ func (c *call) items(i int) []*Object {
 	return items
 }
 
+// The codes of languages that changed, both ways.
+var (
+	languageThen = map[string]string{"he": "iw", "yi": "ji", "id": "in"}
+	languageNow  = map[string]string{"iw": "he", "ji": "yi", "in": "id"}
+)
+
 func init() {
 	const S = "Ljava/lang/String;"
 	// ---- UUID, Date, Locale, Base64, CRC32 ----
@@ -179,9 +185,9 @@ func init() {
 		}
 		l := Locale{Language: mapASCII(p[0], toLower), Country: mapASCII(p[1], toUpper)}
 		c.unknown = p[2] != ""
-		if old := map[string]string{"he": "iw", "yi": "ji", "id": "in"}[l.Language]; old != "" && !c.vm.modern() {
+		if old := languageThen[l.Language]; old != "" && !c.vm.since15() {
 			l.Language = old
-		} else if now := map[string]string{"iw": "he", "ji": "yi", "in": "id"}[l.Language]; now != "" && c.vm.host.API >= 34 {
+		} else if now := languageNow[l.Language]; now != "" && c.vm.since15() {
 			l.Language = now
 		}
 		return l
@@ -191,10 +197,12 @@ func init() {
 		return func(c *call) any { return c.vm.str(f(c.recv.Value.(Locale))) }
 	}
 	define("Locale", map[string]javaFunc{
-		"getLanguage()" + S:   loc(func(l Locale) string { return l.Language }),
-		"getCountry()" + S:    loc(func(l Locale) string { return l.Country }),
-		"toString()" + S:      loc(func(l Locale) string { return strings.TrimSuffix(l.Language+"_"+l.Country, "_") }),
-		"toLanguageTag()" + S: loc(func(l Locale) string { return strings.TrimSuffix(l.Language+"-"+l.Country, "-") }),
+		"getLanguage()" + S: loc(func(l Locale) string { return l.Language }),
+		"getCountry()" + S:  loc(func(l Locale) string { return l.Country }),
+		"toString()" + S:    loc(func(l Locale) string { return strings.TrimSuffix(l.Language+"_"+l.Country, "_") }),
+		"toLanguageTag()" + S: loc(func(l Locale) string {
+			return strings.TrimSuffix(cmp.Or(languageNow[l.Language], l.Language)+"-"+l.Country, "-")
+		}),
 	})
 
 	defineStatic("android/util/Base64", map[string]javaFunc{

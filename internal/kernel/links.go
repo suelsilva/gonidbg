@@ -56,12 +56,24 @@ func (c *Context) followAt(dirfd, addr uint64) (string, int64) {
 	if p == "" {
 		return "", -ENOENT
 	}
-	return c.follow(p, true)
+	p, err := c.follow(p, true)
+	if err == 0 && c.namesDir(addr) {
+		if _, _, _, there := c.pathExists(p); there && !c.isDir(p) {
+			return p, -ENOTDIR
+		}
+	}
+	return p, err
+}
+
+// namesDir reports whether a path says, with a slash at the end, that it is a directory's.
+func (c *Context) namesDir(addr uint64) bool {
+	raw := c.readCStr(addr)
+	return len(raw) > 1 && strings.HasSuffix(raw, "/")
 }
 
 // followUnless is followAt, unless flags has the bit that says not to follow.
 func (c *Context) followUnless(dirfd, addr, flags, bit uint64) (string, int64) {
-	if flags&bit != 0 {
+	if flags&bit != 0 && !c.namesDir(addr) {
 		return c.resolveAt(dirfd, addr), 0
 	}
 	return c.followAt(dirfd, addr)

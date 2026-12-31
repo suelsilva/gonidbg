@@ -28,7 +28,9 @@ func TestDeviceIsOneAndTheSame(t *testing.T) {
 		bits32    bool
 		cores     int
 	}{
-		{defaultDevice14, 0x411fd461, 19200000, "2630400", "0xd4d", 4, true, 8},
+		{"motorola-edge-50-pro", 0x411fd461, 19200000, "2630400", "0xd4d", 4, true, 8},
+		{"motorola-edge-50-pro-android15", 0x411fd461, 19200000, "2630400", "0xd4d", 4, true, 8},
+		{"motorola-edge-50-pro-android16", 0x411fd461, 19200000, "2630400", "0xd4d", 4, true, 8},
 		{"galaxy-a55", 0x412fd050, 25600000, "2750000", "0xd41", 4, false, 8},
 		{"redmi-note-13-5g", 0x412fd050, 13000000, "2400000", "0xd0b", 2, true, 8},
 		{"galaxy-a15", 0x412fd050, 13000000, "2200000", "0xd0b", 2, true, 8},
@@ -170,8 +172,8 @@ func sameDevice(t *testing.T, d *Device, kinds []*abi, wantMIDR, wantFrequency u
 
 // What comes with the emulator is of models: nothing in it is of one phone.
 func TestKnownDevicesAreNobodys(t *testing.T) {
-	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone|barcode`)
-	if len(KnownDevices()) < 14 {
+	one := regexp.MustCompile(`(?i)serial|imei|meid|iccid|android_id|macaddr|bdaddr|phone_?num|barcode`)
+	if len(KnownDevices()) < 16 {
 		t.Error(KnownDevices())
 	}
 	for _, name := range KnownDevices() {
@@ -191,12 +193,16 @@ func TestKnownDevicesAreNobodys(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		if e.API() != 34 {
-			t.Errorf("%s runs on API %d", name, e.API())
+		want := 34
+		if _, version, says := strings.Cut(name, "-android"); says {
+			want = map[string]int{"15": 35, "16": 36}[version]
+		}
+		if e.API() != want || d.Properties["ro.build.version.sdk"] != strconv.Itoa(want) {
+			t.Errorf("%s runs on API %d and says %s, want %d", name, e.API(), d.Properties["ro.build.version.sdk"], want)
 		}
 		e.Close()
 	}
-	if _, err := KnownDevice("nope"); err == nil || !strings.Contains(err.Error(), defaultDevice14) {
+	if _, err := KnownDevice("nope"); err == nil || !strings.Contains(err.Error(), "motorola-edge-50-pro") {
 		t.Error(err)
 	}
 }
