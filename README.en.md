@@ -447,6 +447,7 @@ gonidbg/
 │   ├── gonidbg/           All-in-one CLI: runner, JNI inspector (-info), disasm, tracer, debugger & benchmarker
 │   ├── sotrace/           Reports all that a `.so` asks for: JNI, properties, files, kernel, libc, sensors ([in Portuguese](cmd/sotrace/README.md))
 │   ├── elfscan/           Static ELF import classifier, weak-sym & stripped-section-header analyzer
+│   ├── mkdevice/          Makes the files of `assets/devices` from a maker's system ([how](ANDROID14.md#the-phones))
 │   ├── loadplan/          ELF segment load plan & relocation histogram printer
 │   ├── bsmoke/            CPU backend interrupt, mmap & context self-test
 │   └── ucthread/          Minimal Windows Unicorn dedicated-thread self-test

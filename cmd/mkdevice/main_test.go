@@ -1,0 +1,340 @@
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/sisi0318/gonidbg/emulator"
+)
+
+const banner = "Linux version 6.1.0-test (build-user@build-host) (clang) #1 SMP PREEMPT Wed Oct  2 10:06:03 UTC 2024"
+
+func zipped(s string) string {
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	_, _ = z.Write([]byte(s))
+	_ = z.Close()
+	return b.String()
+}
+
+// system is a small one: of two phones, with what makes the real ones hard.
+func system() map[string]string {
+	return map[string]string{
+		"system/system/build.prop": "# a comment\nro.build.id=ID1\nro.build.display.id=ID1\nro.build.version.sdk=34\nro.build.version.release_or_codename=14\nro.build.version.incremental=7\n" +
+			"ro.build.type=user\nro.build.tags=release-keys\nro.product.property_source_order=odm,vendor,system\nro.product.system.manufacturer=Maker\nro.product.system.model=mainline\nro.sf.lcd_density=1\n" +
+			"ro.zygote=zygote64_32\nro.system.product.cpu.abilist=arm64-v8a\n",
+		"vendor/build.prop": "ro.product.vendor.model=both\nro.vendor.secret=1\nro.vendor.build.id=V1\nro.build.display.id=vendor\nro.build.ab_update=true\nro.serialno=ABC\n" +
+			"import /vendor/build_${ro.boot.product.hardware.sku}.prop\nimport /vendor/missing.prop\nro.sf.lcd_density=2\nro.board.platform=chip\n",
+		"vendor/build_one.prop": "ro.product.vendor.brand=Brand\nro.product.vendor.device=one\nro.product.vendor.model=M-1\nro.product.vendor.name=one_global\nro.sf.lcd_density=9\n" +
+			"ro.vendor.build.fingerprint=Brand/one_global/one:14/ID1/7:user/release-keys\n",
+		"vendor/build_two.prop":        "ro.product.vendor.brand=Other\n",
+		"vendor/odm/etc/build.prop":    "ro.odm.product.cpu.abilist=arm64-v8a,armeabi-v7a\nro.odm.product.cpu.abilist32=armeabi-v7a\nro.odm.product.cpu.abilist64=arm64-v8a\n",
+		"product/etc/build.prop":       "ro.sf.lcd_density=3\npersist.sys.usb.config=mtp\n",
+		"more/cust.prop":               "ro.more=yes\n",
+		"vendor/etc/fstab.chip":        "",
+		"vendor/etc/fstab.enableswap":  "",
+		"boot/kernel":                  "MZ\x1f\x8b\x08 not one" + zipped("Linux version %s\x00.."+banner+"\n\x00"),
+		"dtbo/dts/01.dts":              "/ {\n\tcpus {\n\t};\n};\n",
+		"vendor_boot/dts/01_board.dts": tree,
+	}
+}
+
+const tree = `/dts-v1/;
+
+/ {
+	compatible = "maker,board";
+
+	ems {
+		cpus {
+			cpu@0 {
+				energy = <0x01>;
+			};
+		};
+	};
+
+	cpus {
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,ananke\0arm,armv8";
+			operating-points-v2 = <0x17>;
+		};
+		cpu@100 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a55";
+			operating-points-v2 = <0x17>;
+		};
+		cpu@200 {
+			device_type = "cpu";
+			compatible = "arm,hercules\0arm,armv8";
+		};
+		l3@0 {
+			device_type = "cache";
+		};
+	};
+
+	table {
+		compatible = "operating-points-v2";
+		phandle = <0x17>;
+		opp0 {
+			opp-hz = <0x00 0x77359400>;
+		};
+		opp1 {
+			opp-hz = <0x00 0x1dcd6500>;
+		};
+	};
+
+	speeds {
+		compatible = "samsung,exynos-cpufreq";
+		domain@1 {
+			sibling-cpus = "2";
+			max-freq = <0x29f630>;
+			min-freq = <0x82208>;
+		};
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		clock-frequency = <0x186a000>;
+	};
+};
+`
+
+func recipe() map[string]any {
+	return map[string]any{"name": "one", "about": []string{"A phone."}, "variant": "one", "also": []string{"more/cust.prop"}, "locale": "pt-BR", "time_zone": "America/Sao_Paulo",
+		"set": []string{"ro.maker=${ro.product.brand}-${ro.build.id}"}, "screen": map[string]int{"width": 1080, "height": 2340, "bars_dp": 72},
+		"memory_gb": 4, "mem_total_kb": 3800000, "memory": map[string]int{"Dirty": 77}, "sensors": []emulator.Sensor{{Name: "A", Vendor: "B", Type: 1, StringType: "s", Mode: "continuous", MinDelay: 1}}}
+}
+
+// made runs the command with the system and the recipe, and gives what it wrote and said.
+func made(t *testing.T, files map[string]string, r map[string]any) (*emulator.Device, string) {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range files {
+		name = filepath.Join(dir, "system", filepath.FromSlash(name))
+		_ = os.MkdirAll(filepath.Dir(name), 0o755)
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok := r["source"]; !ok {
+		r["source"] = filepath.Join(dir, "system")
+	}
+	b, _ := json.Marshal(r)
+	file, out := filepath.Join(dir, "recipe.json"), filepath.Join(dir, "device.json")
+	_ = os.WriteFile(file, b, 0o600)
+	var said bytes.Buffer
+	if run([]string{"-o", out, file}, &said, &said) != 0 {
+		return nil, said.String()
+	}
+	if run([]string{"-check", "-o", out, file}, &said, &said) != 0 {
+		t.Errorf("it is not what it wrote: %s", said.String())
+	}
+	d, err := emulator.ReadDevice(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d, said.String()
+}
+
+func TestDeviceOfASystem(t *testing.T) {
+	d, said := made(t, system(), recipe())
+	if d == nil {
+		t.Fatal(said)
+	}
+	for k, want := range map[string]string{
+		"ro.product.model": "M-1", "ro.product.manufacturer": "Maker", "ro.product.brand": "Brand", // of the variant, or of the system
+		"ro.build.fingerprint": "Brand/one_global/one:14/ID1/7:user/release-keys",
+		"ro.build.display.id":  "ID1", "ro.build.ab_update": "true", // the vendor adds to ro.build, and does not change it
+		"ro.sf.lcd_density":        "3", // the last wins
+		"ro.product.cpu.abilist32": "armeabi-v7a", "ro.product.cpu.abilist": "arm64-v8a,armeabi-v7a",
+		"ro.more": "yes", "ro.maker": "Brand-ID1", "ro.hardware": "chip", "persist.sys.locale": "pt-BR", "persist.sys.usb.config": "none",
+		"init.svc.zygote_secondary": "running", "ro.vendor.build.id": "V1",
+		"ro.vendor.secret": "", "ro.serialno": "", // not to be read, and of one phone
+	} {
+		if v := d.Properties[k]; v != want {
+			t.Errorf("%s = %q, want %q", k, v, want)
+		}
+	}
+	if d.KernelRelease != "6.1.0-test" || !strings.HasPrefix(d.KernelVersion, "#1 SMP") || d.Files["/proc/version"] != banner+"\n" {
+		t.Errorf("kernel %q %q %q", d.KernelRelease, d.KernelVersion, d.Files["/proc/version"])
+	}
+	for file, want := range map[string]string{"possible": "0-2", "cpu0/cpufreq/cpuinfo_min_freq": "500000", "cpu1/cpufreq/cpuinfo_max_freq": "2000000", "cpu2/cpufreq/cpuinfo_max_freq": "2750000"} {
+		if d.Files[cpuDir+"/"+file] != want+"\n" {
+			t.Errorf("%s: %q", file, d.Files[cpuDir+"/"+file])
+		}
+	}
+	if s := d.Files["/proc/cpuinfo"]; strings.Count(s, "0xd05") != 2 || strings.Count(s, "0xd41") != 1 || strings.Count(s, ": 51.20\n") != 3 {
+		t.Error(s)
+	}
+	if s := d.Files["/proc/meminfo"]; !strings.Contains(s, "MemTotal:        3800000 kB\n") || !strings.Contains(s, "Dirty:                77 kB\n") || !strings.Contains(s, "Cached:          1572864 kB\n") {
+		t.Error(s)
+	}
+	if !strings.Contains(said, "ro.serialno is of one phone") {
+		t.Error(said)
+	}
+	// The emulator takes it.
+	e, err := emulator.New(emulator.Config{Device: d, AssetRoot: "../../assets"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Close()
+}
+
+// What the system does not say is asked for, and never made up.
+func TestWhatIsNotInTheSystem(t *testing.T) {
+	for want, change := range map[string]func(f map[string]string, r map[string]any){
+		"no device tree says": func(f map[string]string, r map[string]any) { delete(f, "vendor_boot/dts/01_board.dts") },
+		"say timer_hz": func(f map[string]string, r map[string]any) {
+			r["cores"] = one55
+			delete(f, "vendor_boot/dts/01_board.dts")
+		},
+		"say min_khz":                 func(f map[string]string, r map[string]any) { edit(f, "opp-hz", "opp-khz") },
+		`no core "cortex-z9"`:         func(f map[string]string, r map[string]any) { edit(f, "arm,hercules", "arm,cortex-z9") },
+		"not those of the device":     func(f map[string]string, r map[string]any) { r["cores"] = one55 },
+		"ends inside a node":          func(f map[string]string, r map[string]any) { edit(f, "\t};\n};\n", "\t};\n") },
+		"more nodes end":              func(f map[string]string, r map[string]any) { edit(f, "/dts-v1/;", "};") },
+		"does not say its version":    func(f map[string]string, r map[string]any) { f["boot/kernel"] = zipped("nothing") },
+		"no kernel":                   func(f map[string]string, r map[string]any) { delete(f, "boot/kernel") },
+		"say hardware, of enableswap": func(f map[string]string, r map[string]any) { delete(f, "vendor/etc/fstab.chip") },
+		"of one, two":                 func(f map[string]string, r map[string]any) { delete(r, "variant") },
+		"does not say ro.product":     func(f map[string]string, r map[string]any) { r["variant"] = "two" },
+		"files of properties": func(f map[string]string, r map[string]any) {
+			delete(f, "vendor/build.prop")
+			delete(f, "product/etc/build.prop")
+		},
+		"is not in the system": func(f map[string]string, r map[string]any) { r["also"] = []string{"../recipe.json"} },
+		"not name=value":       func(f map[string]string, r map[string]any) { r["set"] = []string{"x"} },
+		"a line that is not":   func(f map[string]string, r map[string]any) { r["memory"] = map[string]int{"Memtotal": 1} },
+		"more than 4 GB":       func(f map[string]string, r map[string]any) { r["mem_total_kb"] = 5 << 20 },
+		"has no locale":        func(f map[string]string, r map[string]any) { delete(r, "locale") },
+		"unknown field":        func(f map[string]string, r map[string]any) { r["sensor"] = 1 },
+		"no source":            func(f map[string]string, r map[string]any) { r["source"] = "" },
+	} {
+		f, r := system(), recipe()
+		change(f, r)
+		if d, said := made(t, f, r); d != nil || !strings.Contains(said, want) {
+			t.Errorf("%s: %s", want, said)
+		}
+	}
+	r := recipe()
+	delete(r, "sensors")
+	if d, said := made(t, system(), r); d == nil || !strings.Contains(said, "it has no sensors") {
+		t.Error(said)
+	}
+	r = recipe()
+	r["cores"] = []Core{{Kind: "cortex-a55", Count: 2}, {Kind: "cortex-a78", Count: 1, Min: 1, Max: 3000000}}
+	if d, said := made(t, system(), r); d == nil || !strings.Contains(said, "to 3000000 kHz in the recipe") || d.Files[cpuDir+"/cpu1/cpufreq/cpuinfo_max_freq"] != "2000000\n" {
+		t.Error(said)
+	}
+}
+
+var one55 = []Core{{Kind: "cortex-a55", Count: 1, Min: 1, Max: 2}}
+
+func edit(f map[string]string, old, new string) {
+	f["vendor_boot/dts/01_board.dts"] = strings.ReplaceAll(tree, old, new)
+}
+
+// Cores of one kind may have two speeds.
+func TestCoresOfTwoSpeeds(t *testing.T) {
+	root, err := parseTree([]byte(strings.Replace(strings.ReplaceAll(tree, "arm,hercules", "arm,ananke"), "<0x82208>", "<0x7a120>", 1))) // the least is the same
+	if err != nil {
+		t.Fatal(err)
+	}
+	cores, timer := processor(root)
+	if want := []Core{{"cortex-a55", 2, 500000, 2000000}, {"cortex-a55", 1, 500000, 2750000}}; !reflect.DeepEqual(cores, want) || timer != 25600000 {
+		t.Errorf("%+v, %d Hz", cores, timer)
+	}
+}
+
+// From an address it is the same, and what was kept is not asked for again.
+func TestSystemAtAnAddress(t *testing.T) {
+	files := system()
+	files["vendor_boot/dts/01 board#é%41.dts"] = files["vendor_boot/dts/01_board.dts"]
+	delete(files, "vendor_boot/dts/01_board.dts")
+	list, asked := "", 0
+	for f := range files {
+		list += "./" + f + "\n"
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		asked++
+		name := strings.TrimPrefix(q.URL.Path, "/dump/")
+		text, ok := files[name]
+		if name == "all_files.txt" {
+			text, ok = list, true
+		}
+		if !ok || q.URL.RawQuery != "h=main" {
+			http.NotFound(w, q)
+			return
+		}
+		_, _ = w.Write([]byte(text))
+	}))
+	defer server.Close()
+	want, said := made(t, files, recipe())
+	if want == nil {
+		t.Fatal(said)
+	}
+	cache := filepath.Join(t.TempDir(), "kept")
+	for range 2 {
+		src, err := openSource(server.URL+"/dump/{path}?h=main", cache)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(recipe())
+		file := filepath.Join(t.TempDir(), "r.json")
+		_ = os.WriteFile(file, b, 0o600)
+		r, err := readRecipe(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := r.device(src)
+		if err != nil || !reflect.DeepEqual(got.Properties, want.Properties) || !reflect.DeepEqual(got.Files, want.Files) {
+			t.Fatal(err, differences(want, got))
+		}
+		server.Close() // the second time there is nobody to ask
+	}
+	if asked == 0 {
+		t.Error("nothing was asked for")
+	}
+}
+
+// The phones that come with the emulator are those of the recipes. Whether the rest of
+// each is what its system says takes the network: mkdevice -check.
+func TestRecipes(t *testing.T) {
+	names := map[string]bool{"generic": true}
+	files, _ := filepath.Glob("recipes/*.json")
+	for _, file := range files {
+		r, err := readRecipe(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names[r.Name] = true
+		d, err := emulator.KnownDevice(r.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(file) != r.Name+".json" || !reflect.DeepEqual(d.About, r.About) || !reflect.DeepEqual(d.Sensors, r.Sensors) || d.Screen != r.Screen {
+			t.Errorf("%s: the phone is not that of the recipe: run mkdevice", r.Name)
+		}
+		if m, err := r.meminfo(); err != nil || m != d.Files["/proc/meminfo"] {
+			t.Errorf("%s: %v %s", r.Name, err, m)
+		}
+		for _, line := range r.Set {
+			if k, v, _ := strings.Cut(line, "="); d.Properties[k] != properties(d.Properties).expand(v) {
+				t.Errorf("%s: %s = %q", r.Name, k, d.Properties[k])
+			}
+		}
+	}
+	for _, n := range emulator.KnownDevices() {
+		if !names[n] {
+			t.Errorf("%s has no recipe", n)
+		}
+	}
+}

@@ -25,15 +25,15 @@ type Device struct {
 	// Name is what KnownDevice calls it, and About says where what is here comes from.
 	Name  string   `json:"name,omitempty"`
 	About []string `json:"about,omitempty"`
-	// Properties are all the system properties: with a Device, no other is there but
-	// those of Config.Properties and SetProperty.
-	Properties map[string]string `json:"properties"`
 	// KernelRelease and KernelVersion are what uname says (-r and -v).
 	KernelRelease string `json:"kernel_release"`
 	KernelVersion string `json:"kernel_version"`
 	// Screen and Sensors are what it has of them.
 	Screen  Screen   `json:"screen,omitzero"`
 	Sensors []Sensor `json:"sensors,omitempty"`
+	// Properties are all the system properties: with a Device, no other is there but
+	// those of Config.Properties and SetProperty.
+	Properties map[string]string `json:"properties"`
 	// Files are those of /proc and /sys that describe the machine, such as /proc/cpuinfo.
 	Files map[string]string `json:"files"`
 }
@@ -103,11 +103,14 @@ func ReadDevice(file string) (*Device, error) {
 
 // Write writes the device to a file.
 func (d *Device) Write(file string) error {
-	b, err := json.MarshalIndent(d, "", "  ")
-	if err != nil {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false) // it is to be read by people too
+	if err := enc.Encode(d); err != nil {
 		return err
 	}
-	return os.WriteFile(file, append(b, '\n'), 0o600)
+	return os.WriteFile(file, b.Bytes(), 0o600)
 }
 
 // check says what is missing to pass for a device at all.

@@ -189,6 +189,21 @@ What is not as in a phone:
 - The Galaxy has nothing of 32 bits, and a library of 32 bits is refused with an error.
 - Another phone is a file in the same form, for `ReadDevice` or `-device file.json`.
 
+`cmd/mkdevice` makes the files, from the system that the maker published, unpacked in a
+directory or at an address, and from a recipe (`cmd/mkdevice/recipes`):
+
+```bash
+go run ./cmd/mkdevice cmd/mkdevice/recipes/galaxy-a55.json          # writes assets/devices/galaxy-a55.json
+go run ./cmd/mkdevice -check cmd/mkdevice/recipes/galaxy-a55.json   # says how the file differs from the system
+```
+
+- From the system: the properties, joined as `init` does; the kernel; and the cores, their
+  speeds and the timer, if there is a device tree.
+- From the recipe, by a person: where the system is, which of its phones it is, what the
+  maker's own `init` does, the screen, the memory, the sensors, and what to say of it all.
+- What it does not find it asks for, or says that somebody has to look at. A property that
+  tells one phone from another is left out.
+
 ## Open questions
 
 - **Which device?** Settled: Android 6 is a Nexus 5X, as in unidbg, and Android 14 a
