@@ -147,9 +147,34 @@ Os arquivos gerados podem trazer identificadores e tokens: não os coloque no Gi
   entrada e compara na saída (linha "gravou"). A janela é de 256 bytes; mude com `-janela` ou desligue com `-janela 0`.
 - **Cada escrita nas variáveis globais da .so** (`-mem`): o estado que uma lib guarda entre um passo e outro. É mais lento.
 - **Campos de um objeto Java** passado com `obj:`: os valores de entrada e o estado final de cada campo após a chamada.
+- **O mapa das chamadas internas**: de onde saiu, para onde foi e quantas vezes ([abaixo](#chamadas-internas)).
 - **A ordem exata, com o valor de cada pedido** (`-ordem`): para comparar dois ambientes chamada a chamada.
 
 Na tela, valores longos e pedidos muito repetidos saem resumidos. O `-json` guarda mais, e o `-linha`, cada chamada na ordem.
+
+## Chamadas internas
+
+A seção CHAMADAS INTERNAS mostra como a `.so` vai de um lugar a outro dela mesma, com o destino que foi usado de verdade:
+
+```
+  chamada calculada: 2 (ao todo, 5x)
+    lib.so+0x740 -> lib.so+0x6f8 first  x3
+    lib.so+0x740 -> lib.so+0x704 second  x2
+```
+
+| Tipo | O que é |
+|---|---|
+| chamada calculada | o destino estava num registrador (`BLR`, `BLX`): no IDA ou no Ghidra costuma aparecer sem destino |
+| volta disfarçada | um `RET` para um lugar a que nenhuma chamada tinha de voltar |
+| desvio calculado | um `BR` ou `BX` sem volta: um `switch`, a última chamada de uma função ou o controle de um código embaralhado |
+| chamada | o destino está na própria instrução (`BL`) |
+
+O texto traz as 15 mais repetidas de cada tipo, e o `-json`, todas, em `chamadas_internas`. O nome só aparece se a `.so` o traz. Uma
+chamada que passa pela PLT sai com o destino final; se ele é de outra biblioteca, está entre os pedidos, e não aqui.
+
+- Só há o que rodou: outros parâmetros podem levar a outros destinos.
+- Um desvio direto (`B`) não aparece, mesmo quando é a última chamada de uma função: ele não se distingue de um laço.
+- Uma exceção de C++ tratada dentro da `.so` pode aparecer como volta disfarçada.
 
 ## O que ele não vê
 
@@ -197,6 +222,7 @@ O comando está em `cmd/sotrace`, e o resto em `internal/sotrace`, que só usa a
 | `insn.go` | o que acontece em cada instrução: desvios, `SVC`, `MRS` |
 | `arm32.go` | o que só vale para 32 bits: desvios em ARM e Thumb, parâmetros do kernel |
 | `calls.go` | chamadas abertas: a que cada volta corresponde |
+| `inner.go` | o mapa das chamadas internas |
 | `modules.go`, `memory.go` | de quem é cada endereço; leituras, escritas e o que uma função gravou |
 | `jni.go`, `kernel.go`, `funcs.go`, `plainfuncs.go` | traduzir cada pedido e o seu resultado |
 | `args.go`, `values.go`, `objects.go`, `answers.go` | ler os parâmetros, os objetos e as respostas |

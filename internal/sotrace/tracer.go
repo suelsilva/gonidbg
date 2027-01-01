@@ -87,6 +87,8 @@ type Tracer struct {
 	asked      *javaAsk         // a pergunta em curso que as respostas não resolveram
 	lastD      [8]uint64        // D0 a D7 na última saída da .so
 
+	inner innerMap // o que acontece dentro da .so
+
 	code map[string]*codeMap
 	fail error
 
@@ -139,7 +141,7 @@ func New(cfg Config) (*Tracer, error) {
 		cfg: cfg, log: newEventLog(cfg.Timeline),
 		jniStubs: map[uint64]bool{}, vmStubs: map[uint64]string{}, hostStubs: map[uint64]string{},
 		names: map[string]map[uint64]string{}, watch: map[uint64]string{}, stubHits: map[string]int{},
-		calls: newOpenCalls(), code: map[string]*codeMap{}, files: map[int32]string{},
+		calls: newOpenCalls(), inner: newInnerMap(), code: map[string]*codeMap{}, files: map[int32]string{},
 		objects: map[*dvm.Object]*ObjectArg{}, fieldSeen: map[string]bool{}, answered: map[string]*ObjectArg{},
 	}
 	t.log.wantOcc = cfg.Ordered // ligado já aqui porque os pedidos começam na carga, dentro de Load

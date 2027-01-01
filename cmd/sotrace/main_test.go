@@ -428,10 +428,11 @@ func testLastCallOfTheMethodIsComplete(t *testing.T) {
 		t.Errorf("a memcpy devolve o destino, %s, e não %s", to, back)
 	}
 	for _, c := range []struct{ method, name string }{{"copy", "memcpy"}, {"fill", "libcompanion.so!companion_fill"}} {
+		// Sem a semente, o que sobra num registrador muda e, de vez em quando, parece um número.
 		base := filepath.Join(t.TempDir(), "base.json")
-		wantInOrder(t, last(t, c.method, "(I)V", "-ordem", base, "--", "int:1"), c.name+"  (", "[last.so+"+callers[c.method]+",", "gravou parâmetro 1: 1 bytes: 01")
-		wantInOrder(t, last(t, c.method, "(I)V", "-comparar", base, "--", "int:1"), "iguais:")
-		wantInOrder(t, last(t, c.method, "(I)V", "-comparar", base, "--", "int:2"), "PRIMEIRA DIVERGÊNCIA", c.name, "bytes: 01", c.name, "bytes: 02")
+		wantInOrder(t, last(t, c.method, "(I)V", "-semente", "1", "-hora", "1700000000", "-ordem", base, "--", "int:1"), c.name+"  (", "[last.so+"+callers[c.method]+",", "gravou parâmetro 1: 1 bytes: 01")
+		wantInOrder(t, last(t, c.method, "(I)V", "-semente", "1", "-hora", "1700000000", "-comparar", base, "--", "int:1"), "iguais:")
+		wantInOrder(t, last(t, c.method, "(I)V", "-semente", "1", "-hora", "1700000000", "-comparar", base, "--", "int:2"), "PRIMEIRA DIVERGÊNCIA", c.name, "bytes: 01", c.name, "bytes: 02")
 	}
 }
 

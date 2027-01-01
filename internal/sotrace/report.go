@@ -21,6 +21,8 @@ type Report struct {
 	Warnings []string      `json:"avisos,omitempty"`
 	Events   []*Event      `json:"pedidos"`
 	Dropped  map[Kind]int  `json:"nao_guardados,omitempty"`
+	Inner    []Inner       `json:"chamadas_internas,omitempty"`
+	InnerCut int           `json:"chamadas_internas_nao_guardadas,omitempty"`
 	Code     []CodeReading `json:"leitura_do_proprio_codigo,omitempty"`
 	Gaps     Gaps          `json:"nao_exercitado"`
 }
@@ -52,7 +54,7 @@ type Gaps struct {
 
 // Report monta o relatório com o que aconteceu até agora.
 func (t *Tracer) Report() *Report {
-	r := &Report{Library: t.cfg.SOPath, Dropped: t.log.dropped, Device: t.deviceName()}
+	r := &Report{Library: t.cfg.SOPath, Dropped: t.log.dropped, Device: t.deviceName(), Inner: t.Inner(), InnerCut: t.inner.cut}
 	if t.fail != nil {
 		r.Error = t.fail.Error()
 	}
@@ -331,6 +333,7 @@ func (r *Report) WriteText(w io.Writer) error {
 			fmt.Fprintf(b, "  ... e mais %d que não couberam; use -linha para ver todos\n", n)
 		}
 	}
+	r.writeInner(b)
 	if len(r.Code) > 0 {
 		b.WriteString("\n== LEU O PRÓPRIO CÓDIGO COMO DADO ==\n")
 		for _, c := range r.Code {

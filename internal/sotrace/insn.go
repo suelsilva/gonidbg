@@ -43,7 +43,7 @@ func jump64(h *emulator.Hook, pc uint64, op uint32) (j jump, ok bool) {
 	case op&0xfffffc1f == 0xd63f0000: // BLR
 		j.to, j.link = reg(), pc+4
 	case op&0xfffffc1f == 0xd61f0000: // BR
-		j.to = reg()
+		j.to, j.veneer = reg(), op>>6&15 == 8 // X16 ou X17
 	case op&0xfffffc1f == 0xd65f0000: // RET
 		j.to, j.ret = reg(), true
 	default:
@@ -137,6 +137,7 @@ func (t *Tracer) onInsn(h *emulator.Hook, pc uint64) {
 	if !ok {
 		return
 	}
+	t.onInner(r, pc, j)
 	lr := t.plain(h.LR())
 	if j.ret && !t.isEntry(j.to) { // código ofuscado também usa a volta como chamada
 		// Aqui volta também a função de fora que terminou chamando uma nossa: quem retorna por ela é a nossa.
