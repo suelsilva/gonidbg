@@ -103,7 +103,8 @@ func sysUtimensat(c *Context, a [6]uint64) int64 {
 	}
 	const utimeNow, utimeOmit = 0x3fffffff, 0x3ffffffe
 	now := time.Duration(c.Now().UnixNano())
-	t := c.fileTimes(inoFor(p))
+	x := c.allTimes(inoFor(p), c.place(p))
+	t := [2]time.Duration{x[0], x[1]}
 	if a[2] == 0 {
 		t = [2]time.Duration{now, now}
 	} else {
@@ -130,14 +131,55 @@ func sysUtimensat(c *Context, a [6]uint64) int64 {
 	return 0
 }
 
-// fileTimes is the access and modification time of a file, since 1970. Files
-// nobody changed date from the device's last boot.
-func (c *Context) fileTimes(ino uint64) [2]time.Duration {
+// Place is where a file is and since when.
+type Place struct {
+	Dev, Ino uint64
+	Volume   uint64 // the identifier of its file system
+	Flags    uint64 // with which that is there: ST_*
+	Owner    uint32 // 0: as ownerOf says
+	// Modified and Changed are its dates, if nobody here changed it. Zero ones: when the
+	// device was turned on.
+	Modified, Changed time.Time
+}
+
+func (c *Context) place(p string) Place {
+	var x Place
+	if c.Places != nil {
+		x = c.Places(p)
+	}
+	if x.Ino == 0 {
+		x.Ino = inoFor(p)
+	}
+	x.Dev = max(x.Dev, 1)
+	return x
+}
+
+// allTimes are the access, modification and change times of a file, since 1970. Files
+// nobody changed date from the device's last boot, if where does not say.
+func (c *Context) allTimes(ino uint64, where Place) [3]time.Duration {
 	if t, ok := c.times[ino]; ok {
-		return t
+		return [3]time.Duration{t[0], t[1], t[1]}
+	}
+	if !where.Modified.IsZero() {
+		written, changed := time.Duration(where.Modified.UnixNano()), time.Duration(where.Changed.UnixNano())
+		return [3]time.Duration{written, written, changed}
 	}
 	boot := time.Duration(c.Now().UnixNano()) - c.SinceBoot()
-	return [2]time.Duration{boot, boot}
+	return [3]time.Duration{boot, boot, boot}
+}
+
+// nodes is how many files the file system of a path takes, and how many more.
+func (c *Context) nodes(p string, blocks, free uint64) (all, unused uint64) {
+	if c.Places == nil {
+		return 1000000, 900000
+	}
+	switch at, readOnly := partition(p); {
+	case readOnly:
+		return 3000 + inoFor(at+"files")%6000, 0
+	case c.FileSystem(at) == "f2fs": // one for each block, if need be
+		return blocks, free
+	}
+	return blocks / 4, free / 4
 }
 
 func (c *Context) touch(p string) {

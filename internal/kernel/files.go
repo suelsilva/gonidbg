@@ -73,7 +73,7 @@ func (c *Context) FileClose(fd int) int { return int(sysClose(c, [6]uint64{uint6
 // FileStat says what there is at a path.
 func (c *Context) FileStat(path string) (size int64, mode uint32, modified time.Time, ok bool) {
 	size, _, mode, ok = c.pathExists(path)
-	return size, mode, time.Unix(0, int64(c.fileTimes(inoFor(path))[1])), ok
+	return size, mode, time.Unix(0, int64(c.allTimes(inoFor(path), c.place(path))[1])), ok
 }
 
 // FileList are the names in a directory.
@@ -115,6 +115,7 @@ func (c *Context) FileMkdir(path string) int {
 		c.dirs = map[string]bool{}
 	}
 	c.dirs[path] = true
+	c.touch(path)
 	c.notify(path, inCreate|inIsDir, 0)
 	return 0
 }

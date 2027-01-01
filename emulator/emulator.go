@@ -340,6 +340,7 @@ type Emulator struct {
 	propInfos   map[string]uint64 // property name -> guest prop_info
 	baseProps   map[string]string // from /dev/__properties__
 	owner       *Owner
+	mounted     []mount   // see mounts
 	opened      time.Time // when it was made, for its Owner
 
 	ndk          ndkState
@@ -771,6 +772,9 @@ func New(cfg Config) (_ *Emulator, err error) {
 
 	e.fs.Extra = e.loadedFile
 	e.setupView()
+	if e.owner != nil {
+		e.makePlaces()
+	}
 	e.setupProcFiles()
 	if err := e.setupProfile(); err != nil {
 		return nil, err
@@ -1548,12 +1552,14 @@ type mapEntry struct {
 	perms  string
 	off    uint64
 	label  string
+	dev    uint64 // of its file, as stat has them
+	ino    uint64
 }
 
 func (m mapEntry) String() string {
 	device, inode := "00:00", uint64(0)
-	if strings.HasPrefix(m.label, "/") { // as stat has them
-		device, inode = "00:01", kernel.Inode(m.label)
+	if strings.HasPrefix(m.label, "/") {
+		device, inode = fmt.Sprintf("%02x:%02x", m.dev>>8&0xfff, m.dev&0xff|m.dev>>12&^0xff), m.ino
 	}
 	line := fmt.Sprintf("%08x-%08x %s %08x %s %d ", m.lo, m.hi, m.perms, m.off, device, inode)
 	return fmt.Sprintf("%-72s %s\n", line, m.label)
@@ -1569,7 +1575,7 @@ func (e *Emulator) mapEntries() []mapEntry {
 			off := s.Off &^ 0xfff
 			// The part that only the linker writes to.
 			if end := m.Base + (m.Img.RelroEnd &^ 0xfff); m.relro && end > lo && end <= hi && s.Vaddr <= m.Img.RelroEnd && s.Flags&elf.PF_W != 0 {
-				entries = append(entries, mapEntry{lo, end, "r--p", off, gp})
+				entries = append(entries, mapEntry{lo, end, "r--p", off, gp, 0, 0})
 				if lo, off = end, off+end-lo; lo == hi {
 					continue
 				}
@@ -1585,10 +1591,10 @@ func (e *Emulator) mapEntries() []mapEntry {
 	}
 	if e.kctx != nil {
 		if top := e.kctx.BrkTop(); top > kernel.BrkBase {
-			entries = append(entries, mapEntry{kernel.BrkBase, top, "rw-p", 0, "[heap]"})
+			entries = append(entries, mapEntry{kernel.BrkBase, top, "rw-p", 0, "[heap]", 0, 0})
 		}
 	}
-	entries = append(entries, mapEntry{stubBase, stubBase + stubSize, "rwxp", 0, "[anon:stubs]"})
+	entries = append(entries, mapEntry{stubBase, stubBase + stubSize, "rwxp", 0, "[anon:stubs]", 0, 0})
 	for _, r := range e.mem.Regions() {
 		label := "[anon:" + r.Desc + "]"
 		if r.Desc == "" {
@@ -1602,12 +1608,19 @@ func (e *Emulator) mapEntries() []mapEntry {
 		if r.File.Path != "" {
 			label = r.File.Path
 		}
-		entries = append(entries, mapEntry{r.Addr, r.Addr + r.Size, perms, r.File.Offset, label})
+		entries = append(entries, mapEntry{r.Addr, r.Addr + r.Size, perms, r.File.Offset, label, 0, 0})
 	}
 	entries = append(entries,
-		mapEntry{stackBase, stackBase + stackSize, "rw-p", 0, "[stack]"},
-		mapEntry{tlsBase, tlsBase + tlsSize, "rw-p", 0, "[anon:tls]"},
+		mapEntry{stackBase, stackBase + stackSize, "rw-p", 0, "[stack]", 0, 0},
+		mapEntry{tlsBase, tlsBase + tlsSize, "rw-p", 0, "[anon:tls]", 0, 0},
 	)
+	for i := range entries {
+		if x := &entries[i]; strings.HasSuffix(x.label, " (deleted)") {
+			x.dev, x.ino = 1, mixed(x.label)&0xffffffff
+		} else if strings.HasPrefix(x.label, "/") && e.kctx != nil {
+			x.dev, x.ino = e.kctx.Inode(x.label)
+		}
+	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].lo != entries[j].lo {
 			return entries[i].lo < entries[j].lo

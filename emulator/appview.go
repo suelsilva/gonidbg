@@ -105,6 +105,9 @@ func (e *Emulator) androidLinks() map[string]string {
 		"/system/bin/linker": "/apex/com.android.runtime/bin/linker", "/system/bin/linker64": "/apex/com.android.runtime/bin/linker64",
 		"/system/bin/app_process": "app_process64", "/system/bin/ls": "toybox",
 	}
+	if e.owner != nil {
+		links["/storage/self/primary"] = "/storage/emulated/0"
+	}
 	for lib := range bionicLibs {
 		links["/system/"+e.abi.lib+"/"+lib] = bionic + lib
 	}

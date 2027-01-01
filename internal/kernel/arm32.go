@@ -418,13 +418,16 @@ func (c *Context) statfs64(p string, a [6]uint64) int64 {
 	}
 	le := binary.LittleEndian
 	blocks, free := c.disk(p)
+	files, unused := c.nodes(p, blocks, free)
+	where := c.place(p)
 	b := le.AppendUint32(nil, uint32(c.fileSystem(p)))
 	b = le.AppendUint32(b, 4096)
-	for _, v := range []uint64{blocks, free, free, 1000000, 900000, 0} {
+	for _, v := range []uint64{blocks, free, free, files, unused, where.Volume} {
 		b = le.AppendUint64(b, v) // blocks, free, available; files, free; id
 	}
 	b = le.AppendUint32(b, 255)
 	b = le.AppendUint32(b, 4096)
+	b = le.AppendUint32(b, uint32(where.Flags))
 	if c.B.MemWrite(a[2], append(b, make([]byte, size-len(b))...)) != nil {
 		return -EFAULT
 	}
@@ -433,13 +436,13 @@ func (c *Context) statfs64(p string, a [6]uint64) int64 {
 
 // stat64 turns arm64's struct stat into ARM's struct stat64: the times are smaller,
 // and the inode number, besides its old place, is at the end.
-func (c *Context) stat64(st []byte, atime, mtime time.Duration) []byte {
+func (c *Context) stat64(st []byte, times [3]time.Duration) []byte {
 	le := binary.LittleEndian
 	ino := le.Uint64(st[8:])
 	out := append(make([]byte, 0, 104), st[:72]...)
 	le.PutUint32(out[8:], 0)
 	le.PutUint32(out[12:], uint32(ino))
-	for _, t := range []time.Duration{atime, mtime, mtime} { // and st_ctim
+	for _, t := range times {
 		sec, nsec := spec(t)
 		out = c.appendWords(out, sec, nsec)
 	}

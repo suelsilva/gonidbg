@@ -127,15 +127,23 @@ aplicativo (`Process.myUid`) e a pasta de instalação do APK. Estão em
 
 ## Os sinais indiretos
 
-Não são identificadores, mas há bibliotecas que os combinam para reconhecer um aparelho. Num de verdade variam de um
-para outro. Aqui ainda não:
+Não são identificadores, mas há bibliotecas que os combinam para reconhecer um aparelho. Variam de uma conta para outra só
+onde variam entre aparelhos de verdade, e `stat`, `statx`, `statfs`, `/proc/self/maps`, `/proc/self/mountinfo` e o Java dizem o
+mesmo:
 
-| Sinal | Como está hoje |
-|---|---|
-| Número do sistema de arquivos (`f_fsid` de `statfs`) | sempre zero |
-| Número do dispositivo e do arquivo (`st_dev` e `st_ino` de `stat`) | o primeiro é sempre 1; o segundo só depende do caminho |
-| Datas de arquivos e pastas (`st_mtime`) | todas iguais à hora em que o aparelho foi ligado, até as de `/system` |
-| Pasta de dados do aplicativo e a de instalação | a biblioteca é encontrada, mas `stat` diz que as pastas não existem |
+| Sinal | Entre contas com o mesmo modelo | Como é |
+|---|---|---|
+| Datas dos arquivos do sistema | iguais | 1º de janeiro de 2009, como o Android grava as suas imagens; os módulos em `/apex`, 1970 |
+| Datas de `/data` e das pastas de fotos e downloads | diferentes | de quando o aparelho começou a ser usado ou foi mexido por último |
+| Pasta de dados do aplicativo | diferentes | da instalação dele |
+| Pasta onde o aplicativo está instalado | diferentes | da última atualização; as bibliotecas dentro dela são de 1981, como vêm no APK |
+| Número dos arquivos (`st_ino`) | iguais em `/system`, diferentes em `/data` | o das bibliotecas é o mesmo em `maps` |
+| Número do dispositivo (`st_dev`) | iguais | o da partição, o mesmo de `mountinfo` |
+| Número do sistema de arquivos (`f_fsid`) | iguais no sistema; em `/data`, só diferem em `ext4` | em `f2fs` e `erofs` sai do número do dispositivo |
+| Dono das pastas | iguais | `system` em `/data/app`, o usuário do aplicativo na pasta dele |
+
+Um arquivo que a biblioteca cria ou muda recebe a data daquele momento. Sem `Config.Unit`, tudo isto fica como era: as
+datas são de quando o aparelho foi ligado, e as pastas do aplicativo não existem até serem criadas.
 
 ## Os que a lib não gera
 

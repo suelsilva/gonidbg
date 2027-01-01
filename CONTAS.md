@@ -494,6 +494,9 @@ tempo ele está ligado; com ele e sem `Epoch`, cada execução é um reinício n
 O que a biblioteca grava em arquivos some com o emulador. Se ela compara o `boot_id` com um que guardou
 antes, leve os arquivos de uma execução para a outra.
 
+O que ainda falta, e o que fica para depois, está em [PENDENCIAS.md](PENDENCIAS.md). As datas e os números dos
+arquivos de cada conta, em [IDENTIFICADORES.md](IDENTIFICADORES.md#os-sinais-indiretos).
+
 ## O formato de cada valor
 
 Um teste (`TestFormats`) confere isto nos 171 aparelhos, em horas diferentes, e que os valores combinam entre si:

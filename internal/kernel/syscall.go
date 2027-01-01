@@ -269,6 +269,9 @@ type Context struct {
 	// HidesLinks reports whether the interfaces themselves are kept from the program,
 	// and only their addresses told, as from applications for Android 11 and later.
 	HidesLinks func() bool
+	// Places tells where a file is and since when; nil: all are in one place, and date from
+	// when the device was turned on.
+	Places func(p string) Place
 	// UID is the user of the application, if it is not AppUID.
 	UID uint32
 	// Link is how the phone is in the Internet; nil: Wi-Fi.
@@ -1629,8 +1632,20 @@ func sysOpenat(c *Context, a [6]uint64) int64 {
 	return fd
 }
 
-// open opens the file at p, which is no link.
+// open opens the file at p, which is no link. One that it makes is of now.
 func (c *Context) open(p string, flags uint32) int64 {
+	if flags&oCREAT == 0 {
+		return c.openFile(p, flags)
+	}
+	_, _, _, existed := c.pathExists(p)
+	fd := c.openFile(p, flags)
+	if fd >= 0 && !existed {
+		c.touch(p)
+	}
+	return fd
+}
+
+func (c *Context) openFile(p string, flags uint32) int64 {
 	if c.View != nil {
 		if err := c.refuses(p, Look); err != 0 {
 			return err
@@ -2385,6 +2400,7 @@ func sysMkdirat(c *Context, a [6]uint64) int64 {
 		c.dirs = map[string]bool{}
 	}
 	c.dirs[p] = true
+	c.touch(p)
 	c.notify(p, inCreate|inIsDir, 0)
 	if c.Verbose {
 		fmt.Printf("[mkdirat] %q -> 0\n", p)
@@ -2509,7 +2525,10 @@ func sysFaccessat(c *Context, a [6]uint64) int64 {
 }
 
 // Inode is the number of the file at a path.
-func Inode(p string) uint64 { return inoFor(p) }
+func (c *Context) Inode(p string) (dev, ino uint64) {
+	x := c.place(p)
+	return x.Dev, x.Ino
+}
 
 // inoFor derives a stable, non-zero inode number from a guest path.
 func inoFor(p string) uint64 {
@@ -2529,19 +2548,23 @@ func writeStat(c *Context, addr uint64, size int64, isDir bool, p string) error 
 	if isDir {
 		mode = 0x41ed // S_IFDIR|0755
 	}
-	return writeStatMode(c, addr, size, mode, inoFor(p), c.ownerOf(p))
+	return writeStatMode(c, addr, size, mode, inoFor(p), c.ownerOf(p), p)
 }
 
 // writeStatMode is writeStat with an explicit st_mode (character devices etc.).
-func writeStatMode(c *Context, addr uint64, size int64, mode uint32, ino uint64, owner uint32) error {
+func writeStatMode(c *Context, addr uint64, size int64, mode uint32, ino uint64, owner uint32, p string) error {
 	var st [128]byte
-	binary.LittleEndian.PutUint64(st[0:], 1)   // st_dev
-	binary.LittleEndian.PutUint64(st[8:], ino) // st_ino
+	where := Place{Dev: 1, Ino: ino}
+	if p != "" {
+		where = c.place(p)
+	}
+	binary.LittleEndian.PutUint64(st[0:], where.Dev) // st_dev
+	binary.LittleEndian.PutUint64(st[8:], where.Ino) // st_ino
 	if m, ok := c.modes[ino]; ok {
 		mode = m
 	}
-	times := c.fileTimes(ino)
-	for i, t := range []time.Duration{times[0], times[1], times[1]} { // st_atim, st_mtim, st_ctim
+	times := c.allTimes(ino, where)
+	for i, t := range times { // st_atim, st_mtim, st_ctim
 		sec, nsec := spec(t)
 		binary.LittleEndian.PutUint64(st[72+16*i:], sec)
 		binary.LittleEndian.PutUint64(st[80+16*i:], nsec)
@@ -2554,7 +2577,7 @@ func writeStatMode(c *Context, addr uint64, size int64, mode uint32, ino uint64,
 	binary.LittleEndian.PutUint32(st[56:], 0x1000)                 // st_blksize
 	binary.LittleEndian.PutUint64(st[64:], uint64((size+511)/512)) // st_blocks
 	if c.Arm32 {
-		return c.B.MemWrite(addr, c.stat64(st[:], times[0], times[1]))
+		return c.B.MemWrite(addr, c.stat64(st[:], times))
 	}
 	return c.B.MemWrite(addr, st[:])
 }
@@ -2564,7 +2587,7 @@ func sysFstat(c *Context, a [6]uint64) int64 {
 	f := c.fdTable()[fd]
 	if f == nil {
 		if fd >= 0 && fd <= 2 {
-			if err := writeStatMode(c, a[1], 0, 0x2190, uint64(fd)+1, 0); err != nil {
+			if err := writeStatMode(c, a[1], 0, 0x2190, uint64(fd)+1, 0, ""); err != nil {
 				return -EFAULT
 			}
 			return 0
@@ -2573,7 +2596,7 @@ func sysFstat(c *Context, a [6]uint64) int64 {
 	}
 	switch f.kind {
 	case fkNull, fkZero, fkRandom:
-		if err := writeStatMode(c, a[1], 0, 0x21b6, inoFor(f.path), 0); err != nil {
+		if err := writeStatMode(c, a[1], 0, 0x21b6, inoFor(f.path), 0, f.path); err != nil {
 			return -EFAULT
 		}
 		return 0
@@ -2583,12 +2606,12 @@ func sysFstat(c *Context, a [6]uint64) int64 {
 		}
 		return 0
 	case fkSocket:
-		if err := writeStatMode(c, a[1], 0, modeSocket|0o777, uint64(0x9000+f.pipeID), c.User()); err != nil {
+		if err := writeStatMode(c, a[1], 0, modeSocket|0o777, uint64(0x9000+f.pipeID), c.User(), ""); err != nil {
 			return -EFAULT
 		}
 		return 0
 	case fkPipeR, fkPipeW, fkPipeRW:
-		if err := writeStatMode(c, a[1], 0, 0x1180, uint64(0x9000+f.pipeID), c.User()); err != nil { // S_IFIFO|0600
+		if err := writeStatMode(c, a[1], 0, 0x1180, uint64(0x9000+f.pipeID), c.User(), ""); err != nil { // S_IFIFO|0600
 			return -EFAULT
 		}
 		return 0
@@ -2600,7 +2623,7 @@ func sysFstat(c *Context, a [6]uint64) int64 {
 		} else {
 			size = int64(len(c.fileData(f)))
 		}
-		if writeStatMode(c, a[1], size, mode, inoFor(f.path), c.ownerOf(f.path)) != nil {
+		if writeStatMode(c, a[1], size, mode, inoFor(f.path), c.ownerOf(f.path), f.path) != nil {
 			return -EFAULT
 		}
 		return 0
@@ -2630,7 +2653,7 @@ func sysNewfstatat(c *Context, a [6]uint64) int64 {
 		}
 		return -ENOENT
 	}
-	if err := writeStatMode(c, a[2], size, mode, inoFor(p), c.ownerOf(p)); err != nil {
+	if err := writeStatMode(c, a[2], size, mode, inoFor(p), c.ownerOf(p), p); err != nil {
 		return -EFAULT
 	}
 	if c.Verbose {
@@ -2686,12 +2709,16 @@ func (c *Context) statfs(p string, at uint64) int64 {
 	put := func(off int, v uint64) { binary.LittleEndian.PutUint64(st[off:], v) }
 	blocks, free := c.disk(p)
 	put(0, c.fileSystem(p))
-	put(8, diskBlockSize)  // f_bsize
-	put(16, blocks)        // f_blocks
-	put(24, free)          // f_bfree
-	put(32, free)          // f_bavail
-	put(40, 1000000)       // f_files
-	put(48, 900000)        // f_ffree
+	put(8, diskBlockSize) // f_bsize
+	put(16, blocks)       // f_blocks
+	put(24, free)         // f_bfree
+	put(32, free)         // f_bavail
+	files, unused := c.nodes(p, blocks, free)
+	put(40, files)  // f_files
+	put(48, unused) // f_ffree
+	where := c.place(p)
+	put(56, where.Volume)  // f_fsid
+	put(80, where.Flags)   // f_flags
 	put(64, 255)           // f_namelen
 	put(72, diskBlockSize) // f_frsize
 	if err := c.B.MemWrite(at, st[:]); err != nil {
@@ -2702,7 +2729,7 @@ func (c *Context) statfs(p string, at uint64) int64 {
 
 func sysGetresugid(c *Context, a [6]uint64) int64 {
 	var b [4]byte
-	binary.LittleEndian.PutUint32(b[:], 10000)
+	binary.LittleEndian.PutUint32(b[:], c.User())
 	for i := 0; i < 3; i++ {
 		if a[i] != 0 {
 			if err := c.B.MemWrite(a[i], b[:]); err != nil {
@@ -3280,7 +3307,8 @@ func sysGetdents64(c *Context, a [6]uint64) int64 {
 				dtype = 12 // DT_SOCK
 			}
 		}
-		binary.LittleEndian.PutUint64(rec[0:], inoFor(fullPath))
+		_, ino := c.Inode(fullPath)
+		binary.LittleEndian.PutUint64(rec[0:], ino)
 		binary.LittleEndian.PutUint64(rec[8:], uint64(idx+1))
 		binary.LittleEndian.PutUint16(rec[16:], uint16(recLen))
 		rec[18] = dtype
@@ -3338,13 +3366,22 @@ func sysStatx(c *Context, a [6]uint64) int64 {
 		return -ENOENT
 	}
 	var st [256]byte
-	binary.LittleEndian.PutUint32(st[0:], 0x7ff)                   // stx_mask
-	binary.LittleEndian.PutUint32(st[4:], 0x1000)                  // stx_blksize
-	binary.LittleEndian.PutUint32(st[16:], 1)                      // stx_nlink
-	binary.LittleEndian.PutUint32(st[20:], c.ownerOf(p))           // stx_uid
-	binary.LittleEndian.PutUint32(st[24:], c.ownerOf(p))           // stx_gid
-	binary.LittleEndian.PutUint16(st[28:], uint16(mode))           // stx_mode
-	binary.LittleEndian.PutUint64(st[32:], inoFor(p))              // stx_ino
+	binary.LittleEndian.PutUint32(st[0:], 0x7ff)         // stx_mask
+	binary.LittleEndian.PutUint32(st[4:], 0x1000)        // stx_blksize
+	binary.LittleEndian.PutUint32(st[16:], 1)            // stx_nlink
+	binary.LittleEndian.PutUint32(st[20:], c.ownerOf(p)) // stx_uid
+	binary.LittleEndian.PutUint32(st[24:], c.ownerOf(p)) // stx_gid
+	binary.LittleEndian.PutUint16(st[28:], uint16(mode)) // stx_mode
+	where := c.place(p)
+	binary.LittleEndian.PutUint64(st[32:], where.Ino)                                   // stx_ino
+	binary.LittleEndian.PutUint32(st[136:], uint32(where.Dev>>8&0xfff))                 // stx_dev_major
+	binary.LittleEndian.PutUint32(st[140:], uint32(where.Dev&0xff|where.Dev>>12&^0xff)) // stx_dev_minor
+	times := c.allTimes(inoFor(p), where)
+	for at, t := range map[int]time.Duration{64: times[0], 96: times[2], 112: times[1]} { // stx_atime, stx_ctime, stx_mtime
+		sec, nsec := spec(t)
+		binary.LittleEndian.PutUint64(st[at:], sec)
+		binary.LittleEndian.PutUint32(st[at+8:], uint32(nsec))
+	}
 	binary.LittleEndian.PutUint64(st[40:], uint64(size))           // stx_size
 	binary.LittleEndian.PutUint64(st[48:], uint64((size+511)/512)) // stx_blocks
 	if err := c.B.MemWrite(a[4], st[:]); err != nil {

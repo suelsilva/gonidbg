@@ -154,6 +154,9 @@ func (c *Context) disk(p string) (blocks, free uint64) {
 
 // ownerOf is the user and group of a file: root, or the application.
 func (c *Context) ownerOf(p string) uint32 {
+	if who := c.place(p).Owner; who != 0 {
+		return who
+	}
 	for _, dir := range []string{"/system", "/vendor", "/product", "/system_ext", "/odm", "/apex", "/dev", "/sys"} {
 		if p == dir || strings.HasPrefix(p, dir+"/") {
 			return 0

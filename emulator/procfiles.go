@@ -121,9 +121,12 @@ func (e *Emulator) procLimits() string {
 	return b.String()
 }
 
-// procMounts lists the mounts that every device has.
-func (e *Emulator) procMounts(info bool) string {
-	var b strings.Builder
+// mounts are those that every device has. Without an owner all have numbers of their own,
+// and with one those on a disk have that of their part of it.
+func (e *Emulator) mounts() []mount {
+	if e.mounted != nil {
+		return e.mounted
+	}
 	data := "rw,seclabel,nosuid,nodev,noatime"
 	if e.kctx.FileSystem("/data") == "f2fs" {
 		data = "rw,lazytime,seclabel,nosuid,nodev,noatime,background_gc=on,nogc_merge,discard,user_xattr,inline_xattr,acl,inline_data,inline_dentry,flush_merge,extent_cache,mode=adaptive,active_logs=6,reserve_root=32768,resuid=0,resgid=1065,inlinecrypt,alloc_mode=default,checkpoint_merge,fsync_mode=nobarrier"
@@ -134,24 +137,43 @@ func (e *Emulator) procMounts(info bool) string {
 		}
 		return "ro,seclabel,relatime"
 	}
-	for i, m := range []struct{ dev, at, typ, options string }{
-		{"/dev/block/dm-0", "/", e.kctx.FileSystem("/"), readOnly("/")},
-		{"tmpfs", "/dev", "tmpfs", "rw,seclabel,nosuid,relatime,mode=755"},
-		{"devpts", "/dev/pts", "devpts", "rw,seclabel,relatime,mode=600,ptmxmode=000"},
-		{"proc", "/proc", "proc", "rw,relatime,gid=3009,hidepid=invisible"},
-		{"sysfs", "/sys", "sysfs", "rw,seclabel,relatime"},
-		{"selinuxfs", "/sys/fs/selinux", "selinuxfs", "rw,relatime"},
-		{"/dev/block/dm-1", "/vendor", e.kctx.FileSystem("/vendor"), readOnly("/vendor")},
-		{"tmpfs", "/apex", "tmpfs", "rw,seclabel,nosuid,nodev,noexec,relatime,mode=755"},
-		{"/dev/block/loop1", "/apex/com.android.runtime", "ext4", "ro,dirsync,seclabel,nodev,noatime"},
-		{"/dev/block/loop2", "/apex/com.android.art", "ext4", "ro,dirsync,seclabel,nodev,noatime"},
-		{"/dev/block/loop3", "/apex/com.android.tzdata", "ext4", "ro,dirsync,seclabel,nodev,noatime"},
-		{"/dev/block/dm-2", "/data", e.kctx.FileSystem("/data"), data},
-		{"tmpfs", "/storage", "tmpfs", "rw,seclabel,relatime,mode=755,gid=1000"},
-		{"/dev/fuse", "/storage/emulated", "fuse", "rw,lazytime,nosuid,nodev,noexec,noatime,user_id=0,group_id=0,allow_other"},
-	} {
+	all := []mount{
+		{dev: "/dev/block/dm-0", at: "/", typ: e.kctx.FileSystem("/"), options: readOnly("/")},
+		{dev: "tmpfs", at: "/dev", typ: "tmpfs", options: "rw,seclabel,nosuid,relatime,mode=755"},
+		{dev: "devpts", at: "/dev/pts", typ: "devpts", options: "rw,seclabel,relatime,mode=600,ptmxmode=000"},
+		{dev: "proc", at: "/proc", typ: "proc", options: "rw,relatime,gid=3009,hidepid=invisible"},
+		{dev: "sysfs", at: "/sys", typ: "sysfs", options: "rw,seclabel,relatime"},
+		{dev: "selinuxfs", at: "/sys/fs/selinux", typ: "selinuxfs", options: "rw,relatime"},
+		{dev: "/dev/block/dm-1", at: "/vendor", typ: e.kctx.FileSystem("/vendor"), options: readOnly("/vendor")},
+		{dev: "tmpfs", at: "/apex", typ: "tmpfs", options: "rw,seclabel,nosuid,nodev,noexec,relatime,mode=755"},
+		{dev: "/dev/block/loop1", at: "/apex/com.android.runtime", typ: "ext4", options: "ro,dirsync,seclabel,nodev,noatime"},
+		{dev: "/dev/block/loop2", at: "/apex/com.android.art", typ: "ext4", options: "ro,dirsync,seclabel,nodev,noatime"},
+		{dev: "/dev/block/loop3", at: "/apex/com.android.tzdata", typ: "ext4", options: "ro,dirsync,seclabel,nodev,noatime"},
+		{dev: "/dev/block/dm-2", at: "/data", typ: e.kctx.FileSystem("/data"), options: data},
+		{dev: "tmpfs", at: "/storage", typ: "tmpfs", options: "rw,seclabel,relatime,mode=755,gid=1000"},
+		{dev: "/dev/fuse", at: "/storage/emulated", typ: "fuse", options: "rw,lazytime,nosuid,nodev,noexec,noatime,user_id=0,group_id=0,allow_other"},
+	}
+	for i := range all {
+		m := &all[i]
+		m.minor = uint64(20 + i)
+		var n uint64
+		if e.cfg.Unit == "" {
+			continue
+		} else if _, err := fmt.Sscanf(m.dev, "/dev/block/dm-%d", &n); err == nil {
+			m.major, m.minor = 254, n
+		} else if _, err := fmt.Sscanf(m.dev, "/dev/block/loop%d", &n); err == nil {
+			m.major, m.minor = 7, 8*n
+		}
+	}
+	e.mounted = all
+	return all
+}
+
+func (e *Emulator) procMounts(info bool) string {
+	var b strings.Builder
+	for i, m := range e.mounts() {
 		if info {
-			fmt.Fprintf(&b, "%d %d 0:%d / %s %s - %s %s %s\n", 100+i, 99+min(i, 1), 20+i, m.at, m.options, m.typ, m.dev, m.options)
+			fmt.Fprintf(&b, "%d %d %d:%d / %s %s - %s %s %s\n", 100+i, 99+min(i, 1), m.major, m.minor, m.at, m.options, m.typ, m.dev, m.options)
 		} else {
 			fmt.Fprintf(&b, "%s %s %s %s 0 0\n", m.dev, m.at, m.typ, m.options)
 		}
