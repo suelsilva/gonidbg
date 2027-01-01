@@ -267,8 +267,11 @@ func (e *Emulator) callNative(className, name, sig string, receiver uint64, args
 	th := e.jni()
 	outerExc, frame := th.exc, th.refs.push(false)
 	th.exc = nil
+	depth := len(th.natives)
+	th.natives = append(th.natives, dvm.NativeFrame(className, name))
 	var result dvm.Ref
 	defer func() {
+		th.natives = th.natives[:min(len(th.natives), depth)]
 		th.exc = outerExc
 		e.endFrames(frame, result)
 		if e.callDepth == 0 {

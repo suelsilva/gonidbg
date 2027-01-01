@@ -245,6 +245,7 @@ O resto sai da conta. O Java, as chamadas de sistema e o `/proc` dizem o mesmo:
 | Pasta de instalação | `getPackageCodePath`, `sourceDir`, `/proc/self/maps` | quando o aplicativo é atualizado, a cada 5 a 28 dias |
 | Data de instalação | `PackageInfo.firstInstallTime` | nunca |
 | Data de atualização | `PackageInfo.lastUpdateTime` | quando o aplicativo é atualizado |
+| Quem instalou | `getInstallSourceInfo`, `getInstallerPackageName`: a Play Store | nunca |
 
 A conta do Moto G84, com o pacote `com.exemplo.app`:
 
@@ -258,6 +259,33 @@ A conta do Moto G84, com o pacote `com.exemplo.app`:
 A cópia dela foi instalada em 24/12/2024. Para um PID escolhido por você, use `Config.Pid`. Com `Epoch`, o PID é sempre o
 mesmo para aquele instante, o que serve para repetir um teste. Sem `Unit`, valem os de sempre: PID 28859, pai 612 e
 usuário 10000.
+
+### O nome do aplicativo
+
+`loadLabel` lê o nome do APK, no idioma da conta. Sem APK, diga qual é:
+
+```go
+e.VM().App().Label = "Meu Aplicativo"
+```
+
+`InstallSourceInfo.getOriginatingPackageName` é sempre nulo: o Android só diz quem baixou o aplicativo a quem tem
+`INSTALL_PACKAGES`, que nenhum aplicativo comum tem.
+
+### A pilha de chamadas
+
+`Throwable.getStackTrace` traz os métodos nativos em execução, como `com.exemplo.Lib.sign(Native Method)`. Num celular há
+mais abaixo: o código Java que chamou o método, até o começo do aplicativo. Ele não roda aqui, e a lib não o inventa. Se
+a sua `.so` o lê, responda no tratador com a lista inteira:
+
+```go
+elemento := vm.ResolveClass("java/lang/StackTraceElement")
+return &dvm.Object{Class: vm.ResolveClass("[Ljava/lang/StackTraceElement;"), Value: []*dvm.Object{
+	{Class: elemento, Value: dvm.NativeFrame("com/exemplo/Lib", "sign")},
+	{Class: elemento, Value: dvm.StackFrame{Class: "com.exemplo.Login", Method: "entrar", File: "Login.java", Line: 42}},
+}}
+```
+
+A lista vazia só acontece numa thread criada pela própria `.so`, e assim é aqui também.
 
 ## Muitas contas: abrir na hora, snapshot ou pool
 
@@ -396,6 +424,7 @@ Duas contas, em 4 de janeiro de 2027 às 15h:
 | Navegador | `WebSettings.getDefaultUserAgent` |
 | Quem observa | `isUserAMonkey`, `Debug.waitingForDebugger`, `Runtime.exec` de `su` e parecidos (não existem), `availableProcessors` |
 | Aplicativos | `getInstalledPackages`, `getInstalledApplications`, `queryIntentActivities` (os que têm ícone), `getLaunchIntentForPackage`, `getRunningAppProcesses`, `getPackageInfo`, `getApplicationInfo`, `getInstallerPackageName`, `getInstallSourceInfo` |
+| O próprio aplicativo | `ApplicationInfo.loadLabel`, `getApplicationLabel` (o nome, lido do APK), `Throwable.getStackTrace` ([até o método nativo](#a-pilha-de-chamadas)) |
 | Ajustes | `Settings.Secure`, `Global` e `System`: `getInt`, `getLong`, `getFloat`, `getString` |
 | Pessoais | `getLastKnownLocation` recusada; `BluetoothAdapter.getName` recusado do Android 12 em diante; `AccountManager.getAccounts` vazia |
 | Reinício | `/proc/sys/kernel/random/boot_id` |

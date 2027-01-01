@@ -76,7 +76,7 @@ var widevine = [16]byte{0xed, 0xef, 0x8b, 0xa9, 0x79, 0xd6, 0x4a, 0xce, 0xa3, 0x
 type (
 	networkInfo   struct{ wifi bool }
 	otherPackage  Package
-	installSource struct{}
+	installSource struct{ by string } // "": it came with the phone
 	advertisingID string
 )
 
@@ -423,41 +423,61 @@ func init() {
 			return c.vm.object("java/util/ArrayList", &List{items: out})
 		})
 	}
-	mine := func(get func(c *call) any) javaFunc { // of this application
-		return of(func(c *call, _ *Owner) any {
-			if c.vm.app.PackageName == "" || c.str(0) != c.vm.app.PackageName {
-				c.unknown = true
-				return nil
+	// installer is who installed an application, "" if it came with the phone. seen is false
+	// if there is none of that name for this one.
+	installer := func(c *call, name string) (by string, seen bool) {
+		if name == c.vm.app.PackageName {
+			return playStore, true
+		}
+		for _, p := range c.vm.seen() {
+			if p.Name == name && p.System {
+				return "", true
+			} else if p.Name == name {
+				return playStore, true
 			}
-			return get(c)
-		})
+		}
+		return "", false
+	}
+	// textOr is a text, or null if there is none.
+	textOr := func(c *call, s string) any {
+		if s == "" {
+			return nil
+		}
+		return c.vm.str(s)
 	}
 	define("PackageManager", map[string]javaFunc{
 		"getInstalledPackages(I)Ljava/util/List;":     packages("PackageInfo"),
 		"getInstalledApplications(I)Ljava/util/List;": packages("ApplicationInfo"),
 		"getInstallerPackageName(" + S + ")" + S: of(func(c *call, _ *Owner) any {
-			switch name := c.str(0); {
-			case c.vm.app.PackageName == "":
-				c.unknown = true
-			case name == c.vm.app.PackageName:
-				return c.vm.str(playStore)
-			default:
-				for _, p := range c.vm.seen() {
-					if p.Name == name && !p.System {
-						return c.vm.str(playStore)
-					} else if p.Name == name {
-						return nil // it came with the phone
-					}
-				}
-				c.vm.Throw("java/lang/IllegalArgumentException", "Unknown package: "+name)
+			if c.unknown = c.vm.app.PackageName == ""; c.unknown {
+				return nil
 			}
-			return nil
+			by, seen := installer(c, c.str(0))
+			if !seen {
+				return c.throwf("java/lang/IllegalArgumentException", "Unknown package: %s", c.str(0))
+			}
+			return textOr(c, by)
 		}),
-		"getInstallSourceInfo(" + S + ")Landroid/content/pm/InstallSourceInfo;": mine(func(c *call) any {
-			return c.vm.object("android/content/pm/InstallSourceInfo", installSource{})
+		"getInstallSourceInfo(" + S + ")Landroid/content/pm/InstallSourceInfo;": of(func(c *call, _ *Owner) any {
+			if c.unknown = c.vm.app.PackageName == "" || c.vm.host.API < 30; c.unknown {
+				return nil
+			}
+			by, seen := installer(c, c.str(0))
+			if !seen {
+				return c.throwf("android/content/pm/PackageManager$NameNotFoundException", "%s", c.str(0))
+			}
+			return c.vm.object("android/content/pm/InstallSourceInfo", installSource{by})
 		}),
 	})
-	define("InstallSourceInfo", map[string]javaFunc{"getInstallingPackageName()" + S: hidden(playStore), "getInitiatingPackageName()" + S: hidden(playStore)})
+	by := func(c *call) any { return textOr(c, c.recv.Value.(installSource).by) }
+	define("InstallSourceInfo", map[string]javaFunc{
+		"getInstallingPackageName()" + S: by, "getInitiatingPackageName()" + S: by,
+		// Who downloaded it is told only to who may install packages.
+		"getOriginatingPackageName()" + S: func(c *call) any {
+			c.unknown = slices.Contains(c.vm.host.Granted, "android.permission.INSTALL_PACKAGES")
+			return nil
+		},
+	})
 
 	// How it is locked, and what needs a permission.
 	define("KeyguardManager", map[string]javaFunc{

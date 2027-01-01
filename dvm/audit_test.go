@@ -19,7 +19,7 @@ func TestEveryAnswerHasItsType(t *testing.T) {
 		Settings: map[string]string{"secure/ui_night_mode": "1", "secure/default_input_method": "a/b"}, Self: Package{Name: "com.example.app", Installed: now, Updated: now}, Packages: []Package{{Name: "com.example.other", Opens: true, Installed: now, Updated: now}}}
 	newVM := func() *VM {
 		vm := NewVM()
-		vm.SetHost(Host{API: 34, Now: func() time.Time { return now }, Uptime: func() time.Duration { return time.Hour }, Random: func(b []byte) { clear(b) }, Pid: func() int { return 7 }, Owner: func() *Owner { return o }, PhoneState: true,
+		vm.SetHost(Host{API: 34, Now: func() time.Time { return now }, Uptime: func() time.Duration { return time.Hour }, Random: func(b []byte) { clear(b) }, Pid: func() int { return 7 }, Owner: func() *Owner { return o }, PhoneState: true, Stack: func() ([]StackFrame, bool) { return []StackFrame{NativeFrame("a/B", "c")}, true },
 			Property: func(n string) (string, bool) { return "1", strings.HasPrefix(n, "ro.build.version.sdk") }, Exists: func(string) bool { return false },
 			Battery: func() Battery { return Battery{Level: 50} }, RAM: func() (int64, int64, int64) { return 3, 2, 1 }, ThermalStatus: func() int32 { return 0 }, Headroom: func(time.Duration) float32 { return 0.5 },
 			Features: func() map[string]int32 { return map[string]int32{"a": 1} }, Cameras: func() []Camera { return []Camera{{Width: 1, Height: 1}} }, Codecs: func() []Codec { return []Codec{{Name: "c2.android.a", Types: []string{"audio/a"}}} },
@@ -32,7 +32,7 @@ func TestEveryAnswerHasItsType(t *testing.T) {
 	// One of each kind that only we make; those with a name for a value are all the same.
 	samples := map[string]any{"Display": display{}, "Point": &point{1, 2}, "TimeZone": timeZone{time.UTC}, "Calendar": &calendar{now}, "StatFs": statFs{1 << 30, 1 << 20}, "InetAddress": inetAddress{o.Address}, "NetworkInterface": netInterface{"lo", o.Address},
 		"Uri": androidURI("content://a"), "ResolveInfo": resolveInfo{Name: "a"}, "InputMethodInfo": inputMethod("a/b"), "AppSetIdInfo": appSetInfo("u"), "Task": task{}, "Cursor": &cursor{0, []string{"a", "b"}}, "DhcpInfo": dhcpInfo{1, 2},
-		"NetworkInfo": networkInfo{true}, "InstallSourceInfo": installSource{}, "AdvertisingIdInfo": advertisingID("u"), "Intent": &Intent{}, "IntentFilter": &intentFilter{}, "CameraCharacteristics": cameraTraits{Camera{Width: 1}}, "Size": size{1, 2},
+		"NetworkInfo": networkInfo{true}, "InstallSourceInfo": installSource{playStore}, "StackTraceElement": NativeFrame("a/B", "c"), "AdvertisingIdInfo": advertisingID("u"), "Intent": &Intent{}, "IntentFilter": &intentFilter{}, "CameraCharacteristics": cameraTraits{Camera{Width: 1}}, "Size": size{1, 2},
 		"MediaCodecInfo": codecInfo{Codec{Name: "a"}, "a"}, "MediaCodecList": codecList{}, "ConfigurationInfo": configurationInfo{1}, "MediaDrm": &mediaDRM{DRM: DRM{partial: true}}, "String": "text", "Date": Date(0), "UUID": UUID{}, "Locale": Locale{"pt", "BR"}}
 	// Of these any name is one.
 	named := func(kind string) any {

@@ -707,6 +707,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Configuration: e.configuration,
 		DRM:           cfg.DRM,
 		Owner:         e.Owner,
+		Stack:         e.javaStack,
 		PhoneState:    cfg.PhoneState,
 		Packages:      cfg.Packages,
 		Granted:       cfg.Granted,

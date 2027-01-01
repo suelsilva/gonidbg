@@ -26,6 +26,13 @@ go build ./cmd/sotrace
    ./sotrace -classe com/example/App -metodo sign -assinatura '(Ljava/lang/String;)[B' -modelo respostas.json lib.so str:abc
    ```
 
+   Diga também o aplicativo e a conta, para o emulador responder o que é deles (nome, datas de instalação, quem instalou,
+   Android ID, operadora...). O relatório tem uma DICA quando falta um destes:
+
+   ```bash
+   ./sotrace -android 14 -apk app.apk -unidade 'conta 1' -classe com/example/App -metodo sign -assinatura '(Ljava/lang/String;)[B' lib.so str:abc
+   ```
+
 3. Trocar cada `PREENCHER` pelo valor do aparelho de teste e rodar de novo com `-respostas respostas.json`. Repetir até não
    sobrar em FALTA RESPONDER só o que também falta no aparelho. [Como escrever cada valor](#respostas).
 
@@ -50,7 +57,8 @@ Um nome de campo errado no arquivo é recusado, e uma `.so` de 32 bits também, 
 Os sensores e a tela também são os dele. O que a `.so` perguntar pelas funções do NDK sai em SENSORES E TELA, com o que cada
 sensor mediu: o de um celular parado numa mesa.
 
-São dados do modelo. O que é de um aparelho só (número de série, IMEI, `android_id`) aparece em FALTA RESPONDER, para você dar um valor de teste.
+São dados do modelo. O que é de um aparelho só (número de série, IMEI, `android_id`) aparece em FALTA RESPONDER, para você dar um valor de teste; com `-unidade`, o emulador
+dá os dele, sempre os mesmos para aquela conta e com a marca de teste ([CONTAS.md](../../CONTAS.md)).
 
 ## Parâmetros, objetos e sequências
 

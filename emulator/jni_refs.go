@@ -28,6 +28,16 @@ import (
 type jniThread struct {
 	exc  *dvm.Object // the pending Java exception, if any
 	refs localRefs
+	// natives are the native methods that were called from Java and did not return yet.
+	natives []dvm.StackFrame
+}
+
+// javaStack is the StackTrace of the running thread: see dvm.Host. One that the guest made
+// has no Java below it.
+func (e *Emulator) javaStack() ([]dvm.StackFrame, bool) {
+	natives := slices.Clone(e.jni().natives)
+	slices.Reverse(natives)
+	return natives, len(natives) > 0 || e.slice.fiber != nil
 }
 
 // jni returns the state of the executing guest thread.

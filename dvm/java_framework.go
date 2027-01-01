@@ -2,6 +2,7 @@ package dvm
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/hex"
 	"math/big"
 	"path"
@@ -290,6 +291,18 @@ func (applicationInfo) javaField(vm *VM, name, _ string) (any, bool) {
 		return a.MinSDK, a.MinSDK != 0
 	case "uid":
 		return vm.uid(), true
+	case "labelRes":
+		return int32(a.LabelRes), a.manifest
+	case "nonLocalizedLabel":
+		if a.Label == "" {
+			return nil, a.manifest
+		}
+		return vm.str(a.Label), true
+	case "name", "className":
+		if a.ClassName == "" {
+			return nil, a.manifest
+		}
+		return vm.str(a.ClassName), true
 	case "flags":
 		if a.Debuggable {
 			return int32(2), true
@@ -297,6 +310,28 @@ func (applicationInfo) javaField(vm *VM, name, _ string) (any, bool) {
 		return int32(0), a.APKPath != ""
 	}
 	return nil, false
+}
+
+// label is ApplicationInfo.loadLabel for this application.
+func (vm *VM) label() (string, bool) {
+	a := &vm.app
+	switch {
+	case a.Label != "":
+		return a.Label, true
+	case !a.manifest:
+		return "", false
+	case a.LabelRes != 0:
+		t, err := vm.resTable()
+		if err != nil || a.LabelRes>>24 == 1 { // the system's are not here
+			return "", false
+		}
+		if v, ok := vm.resource(a.LabelRes); ok {
+			if s, ok := t.text(v); ok && v.bag == nil {
+				return strings.TrimFunc(s, func(r rune) bool { return r <= ' ' }), true
+			}
+		}
+	}
+	return cmp.Or(a.ClassName, a.PackageName), true
 }
 
 func (vm *VM) signatures() *Object {
@@ -401,6 +436,16 @@ func init() {
 		}
 		return c.vm.str(c.vm.loaderText())
 	}
+	const CS = "Ljava/lang/CharSequence;"
+	label := func(c *call, info *Object) any { // of another application it is not known
+		if c.null = info == nil; c.null {
+			return nil
+		}
+		_, self := info.Value.(applicationInfo)
+		s, ok := c.vm.label()
+		c.unknown = !self || !ok
+		return c.vm.str(s)
+	}
 	own := func(c *call, class string, result func() any) any { // about this app, or not known
 		name := c.str(0)
 		if name != c.vm.app.PackageName {
@@ -421,6 +466,10 @@ func init() {
 		"getApplicationInfo(" + S + "I)Landroid/content/pm/ApplicationInfo;": func(c *call) any {
 			return own(c, "android/content/pm/ApplicationInfo", func() any { return appInfo(c) })
 		},
+		"getApplicationLabel(Landroid/content/pm/ApplicationInfo;)" + CS: func(c *call) any { return label(c, c.obj(0)) },
+	})
+	define("ApplicationInfo", map[string]javaFunc{
+		"loadLabel(Landroid/content/pm/PackageManager;)" + CS: func(c *call) any { return label(c, c.recv) },
 	})
 	signers := func(c *call) any { return c.vm.signatures() }
 	define("SigningInfo", map[string]javaFunc{

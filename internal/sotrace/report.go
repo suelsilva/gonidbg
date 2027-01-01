@@ -19,6 +19,7 @@ type Report struct {
 	Library  string        `json:"biblioteca"`
 	Error    string        `json:"erro,omitempty"`
 	Warnings []string      `json:"avisos,omitempty"`
+	Hint     string        `json:"dica,omitempty"` // o que daria ao emulador mais respostas próprias
 	Events   []*Event      `json:"pedidos"`
 	Dropped  map[Kind]int  `json:"nao_guardados,omitempty"`
 	Inner    []Inner       `json:"chamadas_internas,omitempty"`
@@ -52,9 +53,29 @@ type Gaps struct {
 	MRS     []string `json:"leituras_do_processador"`
 }
 
+// hint diz que opções dariam ao emulador as respostas que dependem do app e da conta.
+func (t *Tracer) hint() string {
+	var give []string
+	app := t.e.VM().App()
+	if app.PackageName == "" {
+		give = append(give, "-processo com o nome do pacote, ou -apk")
+	}
+	if t.cfg.Unit == "" {
+		give = append(give, "-unidade com o ID da conta (datas de instalação, quem instalou, Android ID, operadora, rede...)")
+	}
+	if app.APKPath == "" && app.Label == "" {
+		give = append(give, "-apk com o APK do app (nome, versão, permissões, assinatura)")
+	}
+	if len(give) == 0 {
+		return ""
+	}
+	return "o emulador responde mais com " + strings.Join(give, "; ")
+}
+
 // Report monta o relatório com o que aconteceu até agora.
 func (t *Tracer) Report() *Report {
 	r := &Report{Library: t.cfg.SOPath, Dropped: t.log.dropped, Device: t.deviceName(), Inner: t.Inner(), InnerCut: t.inner.cut}
+	r.Hint = t.hint()
 	if t.fail != nil {
 		r.Error = t.fail.Error()
 	}
@@ -297,6 +318,9 @@ func (r *Report) WriteText(w io.Writer) error {
 		}
 	}
 	list("FALTA RESPONDER", missing)
+	if len(missing) > 0 && r.Hint != "" {
+		fmt.Fprintf(b, "  DICA: %s\n", r.Hint)
+	}
 	title := "VEIO DO EMULADOR, E NÃO DO SEU APARELHO"
 	if len(standard) > 0 && r.Device != "" {
 		title += " (ele diz ser um " + r.Device + ")"

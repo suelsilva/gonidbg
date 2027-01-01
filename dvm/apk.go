@@ -24,6 +24,12 @@ type App struct {
 	MinSDK      int32
 	TargetSDK   int32
 	Debuggable  bool
+	// Label is the name that people see, if the manifest has it as a text; of one that is in
+	// the resources, LabelRes. Without an APK, it is for the host to set.
+	Label       string
+	LabelRes    uint32
+	ClassName   string   // of its Application, "" if it has none of its own
+	manifest    bool     // it was read
 	Signatures  [][]byte // DER certificates, one per signer
 	APKPath     string   // on the host; "" if there is none
 	InstallPath string   // /data/app/..., instead of the one that InstallDir makes up
@@ -174,6 +180,7 @@ func (r *reader) chunk() []byte { return r.take(int(r.u32())) }
 
 // Resources that identify manifest attributes whatever they are called.
 const (
+	attrLabel       = 0x01010001
 	attrName        = 0x01010003
 	attrDebuggable  = 0x0101000f
 	attrMinSDK      = 0x0101020c
@@ -275,6 +282,12 @@ func parseManifest(raw []byte) (App, error) {
 					app.MinSDK = int32(data)
 				case element == "uses-sdk" && id == attrTargetSDK:
 					app.TargetSDK = int32(data)
+				case element == "application" && id == attrLabel && typ == 1:
+					app.LabelRes = data
+				case element == "application" && id == attrLabel:
+					app.Label = str
+				case element == "application" && id == attrName:
+					app.ClassName = str
 				case element == "application" && id == attrDebuggable:
 					app.Debuggable = data != 0
 				}
@@ -284,6 +297,12 @@ func parseManifest(raw []byte) (App, error) {
 	if r.err == nil && app.PackageName == "" {
 		return app, errors.New("no package name")
 	}
+	if name := app.ClassName; strings.HasPrefix(name, ".") {
+		app.ClassName = app.PackageName + name
+	} else if name != "" && !strings.Contains(name, ".") {
+		app.ClassName = app.PackageName + "." + name
+	}
+	app.manifest = r.err == nil
 	return app, r.err
 }
 

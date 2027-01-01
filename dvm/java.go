@@ -50,6 +50,9 @@ type Host struct {
 	Features func() map[string]int32
 	Cameras  func() []Camera
 	Codecs   func() []Codec
+	// Stack is where the running thread is in Java, the last called first; known is false if
+	// that is not known.
+	Stack func() (frames []StackFrame, known bool)
 	// Owner is who has it; nil, or giving nil: that is left to the handler.
 	Owner func() *Owner
 	// PhoneState is whether the application may read what identifies the phone and its SIM;

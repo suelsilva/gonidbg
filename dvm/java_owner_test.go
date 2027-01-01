@@ -111,6 +111,18 @@ func TestOwner(t *testing.T) {
 		}
 	}
 	is(pm, PM+"getInstallerPackageName("+tS+")"+tS, playStore, "com.example.asked")
+	const source, IS = PM + "getInstallSourceInfo(" + tS + ")Landroid/content/pm/InstallSourceInfo;", "android/content/pm/InstallSourceInfo->"
+	for name, by := range map[string]any{"com.example.app": playStore, "com.example.asked": playStore, "com.android.vending": nil} {
+		s := j.call(pm, source, name).(*Object)
+		for method, want := range map[string]any{"getInstallingPackageName()": by, "getInitiatingPackageName()": by, "getOriginatingPackageName()": nil} {
+			if got := j.call(s, IS+method+tS); want == nil && got != nil || want != nil && j.show(got) != want {
+				t.Errorf("%s: %s is %v, want %v", name, method, j.show(got), want)
+			}
+		}
+	}
+	if _, ok := j.vm.CallJava(pm, source, missing); !ok || j.vm.TakeThrown().Class.Name != "android/content/pm/PackageManager$NameNotFoundException" {
+		t.Error("who installed what it may not see is told")
+	}
 	size := func(why string, want int) {
 		t.Helper()
 		list := j.call(pm, PM+"getInstalledApplications(I)Ljava/util/List;", 0).(*Object)
