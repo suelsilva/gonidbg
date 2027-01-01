@@ -30,6 +30,28 @@ onde a biblioteca os lê e quando mudam. Como sortear o aparelho e usar a conta 
 O endereço IP é `192.168.x.y` no Wi-Fi e `10.x.y.z` na rede móvel. Também sai da conta, mas é da rede local e se
 repete entre contas, como nas casas de verdade.
 
+## A marca de teste de cada um
+
+| Identificador | Tem marca? | De que tipo | Onde | Valor |
+|---|---|---|---|---|
+| Android ID | sim | própria da lib | no fim | `7e57` |
+| ID de publicidade | sim | própria da lib | no fim | `7e577e57` |
+| App Set ID | sim | própria da lib | no fim | `7e577e57` |
+| GSF ID | sim | própria da lib | no fim, em hexadecimal; em decimal não se vê | `7e57` |
+| DRM | sim | própria da lib | no fim | `7e577e57` |
+| Número de série | sim | própria da lib | no fim | `7E57` |
+| IMEI | sim | **padrão oficial**: `00` é reservado para aparelhos de teste | no começo | `00735700` |
+| IMSI | sim | **padrão oficial**: país `001`, rede `01`, a de testes | no começo | `00101` |
+| Chip (ICCID) | sim | feita a partir da rede de testes do IMSI | no começo | `8900101` |
+| E-mail | sim | **padrão oficial**: `example.com` é reservado para exemplos | começo e domínio | `test-` e `@example.com` |
+| `boot_id` | **não** | | | |
+
+Em resumo: **seis têm a marca própria da lib, no fim**; **quatro usam um padrão de teste no começo**, e o e-mail também no
+domínio; **um não tem marca nenhuma**.
+
+Também não têm marca os outros valores que saem da conta: operadora, endereço IP, PID, processo pai, usuário do
+aplicativo, pasta e datas de instalação, aplicativos, ajustes, bateria e o resto que está em [CONTAS.md](CONTAS.md).
+
 ## Duas contas de exemplo
 
 Em 4 de janeiro de 2027, às 15h de Brasília:
@@ -102,6 +124,18 @@ O Android não deixa um aplicativo comum ver estes, e a lib devolve o mesmo que 
 Os números do processo não são identificadores da conta, mas também saem dela: PID, processo pai, usuário do
 aplicativo (`Process.myUid`) e a pasta de instalação do APK. Estão em
 [CONTAS.md](CONTAS.md#o-aplicativo-e-o-processo).
+
+## Os sinais indiretos
+
+Não são identificadores, mas há bibliotecas que os combinam para reconhecer um aparelho. Num de verdade variam de um
+para outro. Aqui ainda não:
+
+| Sinal | Como está hoje |
+|---|---|
+| Número do sistema de arquivos (`f_fsid` de `statfs`) | sempre zero |
+| Número do dispositivo e do arquivo (`st_dev` e `st_ino` de `stat`) | o primeiro é sempre 1; o segundo só depende do caminho |
+| Datas de arquivos e pastas (`st_mtime`) | todas iguais à hora em que o aparelho foi ligado, até as de `/system` |
+| Pasta de dados do aplicativo e a de instalação | a biblioteca é encontrada, mas `stat` diz que as pastas não existem |
 
 ## Os que a lib não gera
 
