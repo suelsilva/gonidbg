@@ -317,3 +317,9 @@ type ProcessorNamer interface {
 	// SetRandom gives the source of the numbers of its own generator.
 	SetRandom(func([]byte))
 }
+
+// ImageMapper is a backend that can show what is in a file without a copy of it.
+type ImageMapper interface {
+	// MapImage is MemWrite for bytes that nobody ever changes: the backend may keep them.
+	MapImage(addr uint64, data []byte) error
+}

@@ -5,6 +5,7 @@ import (
 	"debug/elf"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,7 +72,7 @@ func (e *Emulator) parseModule(path, name string, sysLib bool) (*Module, error) 
 			img, err = loader.ParseBytes(name, raw)
 		}
 	} else {
-		img, err = loader.Parse(path)
+		img, err = loader.Open(path)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", name, err)
@@ -215,7 +216,7 @@ func (e *Emulator) link(g *linkGroup, root *Module) (failed *Module, err error) 
 		m.tls = tls.Offset
 		e.ifuncErr = nil
 		err = m.Img.Relocate(e.be, m.Base, loader.Linking{TLS: tls, Resolve: e.resolver(m), Choose: e.chooseIFunc})
-		for name := range m.Img.IFuncs {
+		for _, name := range slices.Sorted(maps.Keys(m.Img.IFuncs)) {
 			e.settleIFunc(m, name)
 		}
 		if err = cmp.Or(err, e.ifuncErr); err != nil {
@@ -272,11 +273,15 @@ func (e *Emulator) link(g *linkGroup, root *Module) (failed *Module, err error) 
 // trapHosted makes the functions of m that are done in Go lead there, for who has
 // their address and not the stub's.
 func (e *Emulator) trapHosted(m *Module) {
-	for name, off := range m.Img.Exports {
-		fn, ok := e.hostByName[name]
-		if !ok {
-			continue
+	var hosted []string
+	for name := range m.Img.Exports {
+		if e.hostByName[name] != nil {
+			hosted = append(hosted, name)
 		}
+	}
+	slices.Sort(hosted) // of two names of one address, the same wins every time
+	for _, name := range hosted {
+		off, fn := m.Img.Exports[name], e.hostByName[name]
 		stub := e.ensureHostStub(name, fn)
 		if off+8 > m.Img.LoadSpan {
 			continue
@@ -345,13 +350,15 @@ func (e *Emulator) chooseIFunc(resolver uint64) (uint64, error) {
 // settleIFunc makes a symbol of m that is an IFUNC the function chosen. It is done
 // when m is linked, or before if another library of the load asks for it.
 func (e *Emulator) settleIFunc(m *Module, name string) {
+	if !m.Img.IFuncs[name] { // it has been, while another was
+		return
+	}
 	addr, err := e.chooseIFunc(m.Base + m.Img.Exports[name])
 	if err != nil {
 		e.ifuncErr = cmp.Or(e.ifuncErr, fmt.Errorf("%s: %w", name, err))
 		return
 	}
-	m.Img.Exports[name] = addr - m.Base
-	delete(m.Img.IFuncs, name)
+	m.Img.Settle(name, addr-m.Base)
 }
 
 // symVersion is symOf for who asks for a version of the symbol. Android's own libraries

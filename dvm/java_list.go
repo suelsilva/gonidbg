@@ -1523,7 +1523,7 @@ func subKind(k listKind) listKind {
 }
 
 func list0(v any) listKind {
-	if l, ok := v.(*List); ok {
+	if l, ok := v.(*List); ok && l != nil { // that of a map has none
 		return l.kind
 	}
 	return -1

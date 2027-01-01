@@ -18,7 +18,6 @@ type textReader struct {
 	of     *Object
 	cs     string
 	closed bool
-	skipLF bool
 }
 
 func (*textReader) javaKind() string         { return "Reader" }

@@ -21,6 +21,14 @@ func (b interpMemory) MemMap(addr, size uint64, prot int) error {
 	return b.mem.Map(addr, size, prot)
 }
 
+// MapImage implements ImageMapper.
+func (b interpMemory) MapImage(addr uint64, data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	return b.mem.MapImage(addr, data)
+}
+
 // MapShared and the others implement SharedMapper.
 func (b interpMemory) MapShared(addr uint64, prot int, pages []*SharedPage, private bool) error {
 	if end := addr + uint64(len(pages))*arm64.PageSize; end < addr || end > b.limit {

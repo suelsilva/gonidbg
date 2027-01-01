@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/sisi0318/gonidbg/internal/zoneinfo"
 )
 
 // What changes in a phone from one moment to the next: the battery, how warm it is, the
@@ -128,7 +129,7 @@ func (m moment) average(capacity float64) float64 {
 
 func (e *Emulator) timeZone() *time.Location {
 	name, _ := e.GetProperty("persist.sys.timezone")
-	if z, err := time.LoadLocation(cmp.Or(name, "UTC")); err == nil {
+	if z, err := zoneinfo.Load(cmp.Or(name, "UTC")); err == nil {
 		return z
 	}
 	return time.UTC

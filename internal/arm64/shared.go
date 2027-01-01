@@ -137,6 +137,9 @@ func (m *Memory) Share(addr uint64, n int) ([]*SharedPage, error) {
 		if p.cow {
 			m.unshare(vpn, p)
 		}
+		if p.image { // others show it too, and they are not to see what is written
+			m.ownImage(vpn, p)
+		}
 		if p.shared == nil {
 			m.markDirty(vpn, p) // a snapshot has it as a page like the others
 			p.shared = &SharedPage{data: p.data, at: []uint64{vpn}}
@@ -194,6 +197,18 @@ func (m *Memory) decoding(vpn uint64, p *page) {
 // restore makes p, at vpn, what it was in a snapshot.
 func (m *Memory) restore(vpn uint64, p *page, was snapPage) {
 	p.prot, p.dirty, p.cow = was.prot, false, was.cow
+	if was.image {
+		if !p.image || p.data != was.data {
+			p.shared, p.data, p.image = nil, was.data, true
+			p.dropDecoded()
+		}
+		p.from = nil
+		return
+	}
+	if p.image { // what it shows is not its own to write to
+		p.data, p.image = nil, false
+		p.dropDecoded()
+	}
 	if p.shared != was.shared {
 		p.shared, p.data = was.shared, nil
 		p.dropDecoded()

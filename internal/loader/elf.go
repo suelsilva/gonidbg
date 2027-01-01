@@ -103,7 +103,8 @@ type Image struct {
 	HeadersCount             int
 	GuardedCode              bool // GNU_PROPERTY_AARCH64_FEATURE_1_BTI
 
-	raw []byte // cached file image to avoid re-reading on Map
+	raw    []byte // cached file image to avoid re-reading on Map
+	sealed bool   // nobody can write to raw, which others have too
 }
 
 // exportable reports whether a defined dynamic symbol belongs in Exports, i.e.

@@ -287,14 +287,6 @@ func (c *call) sub(s string, from, to int) any {
 	return JavaString(u[from:to])
 }
 
-// unitIndex converts a byte index into s to one in UTF-16 units.
-func unitIndex(s string, at int) int32 {
-	if at < 0 {
-		return -1
-	}
-	return int32(unitLen(s[:at]))
-}
-
 func compareUnits(a, b string) int32 {
 	x, y := units(a), units(b)
 	for i := range min(len(x), len(y)) {

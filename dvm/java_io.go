@@ -476,7 +476,6 @@ type filterOut struct {
 	with   *Object
 	off    bool
 	closed bool
-	done   bool
 	sync   bool
 	z      *deflater
 	crc    Checksum

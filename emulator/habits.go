@@ -134,9 +134,9 @@ func (m moment) week(start time.Time) []stretch {
 		}
 		// What is on for the day: times at which it is plugged in, for so long.
 		type plan struct {
-			at       time.Time
-			for_     time.Duration
-			usb, any bool // any: only if it is not nearly full
+			at   time.Time
+			for_ time.Duration
+			usb  bool
 		}
 		var plans []plan
 		awake := sleep.Sub(morning).Hours()

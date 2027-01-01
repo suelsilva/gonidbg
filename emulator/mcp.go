@@ -41,7 +41,6 @@ type MCPServer struct {
 	changed  chan struct{} // closed at each stop, and each event
 	events   []string
 	dropped  int
-	guests   int // calls of the guest that commands are in
 
 	// Only for the goroutine of the emulator.
 	tools   []mcpTool

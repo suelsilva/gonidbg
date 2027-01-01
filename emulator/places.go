@@ -3,9 +3,11 @@ package emulator
 import (
 	"hash/fnv"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/sisi0318/gonidbg/dvm"
 	"github.com/sisi0318/gonidbg/internal/kernel"
 )
 
@@ -60,8 +62,22 @@ var (
 	apexDate  = time.Unix(0, 0)
 )
 
-// whereIs tells of one file: what it does not say is as without an owner.
+// whereIs tells of one file: what it does not say is as without an owner. It is asked at
+// each call about a file, and the answer does not change while the emulator is open, unless
+// the application gets another name.
 func (e *Emulator) whereIs(p string) kernel.Place {
+	if app := e.vm.App().InstallDir(); e.placesOf != app || len(e.places) > 4096 {
+		e.places, e.placesOf = map[string]kernel.Place{}, app
+	}
+	x, ok := e.places[p]
+	if !ok {
+		x = e.locate(p)
+		e.places[p] = x
+	}
+	return x
+}
+
+func (e *Emulator) locate(p string) kernel.Place {
 	m := e.mountOf(p)
 	x := kernel.Place{Dev: m.number(), Flags: m.flags()}
 	onData := m.at == "/data" || m.at == "/storage/emulated"
@@ -107,7 +123,7 @@ func (e *Emulator) dated(p string, m mount) (written, put time.Time) {
 	app, self := e.vm.App(), e.self()
 	last := func(of func(installed, updated time.Time) time.Time) time.Time {
 		t := life.bought
-		for _, x := range append(e.owner.Packages, self) {
+		for _, x := range slices.Concat(e.owner.Packages, []dvm.Package{self}) {
 			if at := of(x.Installed, x.Updated); !x.System && at.After(t) {
 				t = at
 			}
@@ -155,6 +171,10 @@ var shared = words("Alarms Android Audiobooks DCIM Documents Download Movies Mus
 func (e *Emulator) makePlaces() {
 	e.kctx.Places = e.whereIs
 	delete(e.fs.Dirs, "/storage/self/primary") // a link
+	if !e.android.modern() {
+		e.fs.Dirs["/storage/emulated/0"] = true
+		e.kctx.SetLinks(map[string]string{"/sdcard": "/storage/self/primary", "/storage/self/primary": "/storage/emulated/0"})
+	}
 	dir := func(p string, mode uint32) {
 		e.fs.Dirs[p] = true
 		if e.fs.Modes == nil {

@@ -261,7 +261,7 @@ usuário 10000.
 
 ## Muitas contas: abrir na hora, snapshot ou pool
 
-Abrir um emulador com conta leva de 13 a 20 ms, então **não é preciso deixar um aberto para cada conta**. Há três jeitos:
+Abrir um emulador com conta leva de 10 a 20 ms, então **não é preciso deixar um aberto para cada conta**. Há três jeitos:
 
 | | O que é | Quando usar |
 |---|---|---|
@@ -273,9 +273,26 @@ Medido num processador de dois núcleos (i3-7020U), com uma biblioteca pequena:
 
 | | Resultado |
 |---|---|
-| 1.000 contas diferentes, abertas na hora, 4 por vez | 10,5 s, com pico de 102 MB de memória |
-| Deixar uma conta aberta | cerca de 4,5 MB cada |
-| Pool de 4, na mesma conta | pronto em 25 ms; 6.500 chamadas por segundo |
+| 1.000 contas diferentes, abertas na hora, 4 por vez | 8 s, com pico de 102 MB de memória |
+| Deixar uma conta aberta | cerca de 3 MB cada |
+| Pool de 4, na mesma conta | pronto em 20 a 40 ms; 10.900 chamadas por segundo |
+
+### Uma conta não vê nada de outra
+
+Cada emulador tem a própria memória, os próprios arquivos, propriedades, objetos do Java e processo, também quando várias contas
+rodam em paralelo. A única coisa em comum é o conteúdo **original** dos arquivos das bibliotecas, as do Android e a sua, lido uma
+vez do disco:
+
+- O sistema operacional o deixa somente para leitura. Um erro que tentasse escrever ali encerraria o programa, em vez de passar
+  algo para outra conta.
+- Quem muda uma parte de uma biblioteca, mesmo do código dela, muda uma cópia só sua.
+- Fora do Linux, Android, macOS e iOS essa trava não é usada, e cada emulador tem uma cópia de tudo.
+
+`TestUnitsAreApart` confere isso: seis contas abertas ao mesmo tempo escrevem um segredo em toda a memória, em arquivos e em
+propriedades, e nenhuma acha o de outra, nem as que são abertas depois.
+
+Duas coisas dependem do seu programa: um tratador que guarda dados fora do emulador, e um pool, que é de **uma** conta só. Para
+outra conta, abra outro emulador ou outro pool.
 
 Para muitas contas, limite quantas abrem ao mesmo tempo. O número de núcleos é um bom começo:
 

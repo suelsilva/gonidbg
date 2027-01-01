@@ -64,6 +64,9 @@ aplicativos, versão do navegador embutido, numeração das câmeras, nome da in
 
 ## Detalhes menores
 
+- O catálogo ocupa 11,7 MB do executável e, compactado, ocuparia uns 2,3 MB. Não muda a memória em uso, porque só é lido o
+  aparelho pedido, e abrir uma conta ficaria um pouco mais lento. Guardar os aparelhos já lidos foi testado e não compensa: gasta
+  uns 30 MB a mais com 106 deles e quase não acelera.
 - A rede não muda enquanto o emulador roda: vale a do momento em que ele é criado.
 - Os números dos arquivos de `/system` são grandes demais para um sistema de verdade, embora estáveis por modelo.
 - Listar a pasta de bibliotecas do aplicativo não mostra as que foram carregadas, embora `stat` as encontre.

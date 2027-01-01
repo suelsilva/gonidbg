@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -340,7 +341,9 @@ type Emulator struct {
 	propInfos   map[string]uint64 // property name -> guest prop_info
 	baseProps   map[string]string // from /dev/__properties__
 	owner       *Owner
-	mounted     []mount   // see mounts
+	mounted     []mount                 // see mounts
+	places      map[string]kernel.Place // see whereIs
+	placesOf    string
 	opened      time.Time // when it was made, for its Owner
 
 	ndk          ndkState
@@ -848,8 +851,8 @@ func (e *Emulator) boot() error {
 	// Ensure every host-implemented symbol points to its canonical stub in e.syms
 	// so e.Sym("dlopen"), dlsym(RTLD_DEFAULT, "dlopen"), and e.ReplaceSymbol("dlopen", ...)
 	// all target the exact same interceptable stub address as PLT/GOT relocations.
-	for name, fn := range e.hostByName {
-		e.ensureHostStub(name, fn)
+	for _, name := range slices.Sorted(maps.Keys(e.hostByName)) { // each at the same address every time
+		e.ensureHostStub(name, e.hostByName[name])
 	}
 	e.sigReturn = e.makeStub("rt_sigreturn")
 	e.threadExit = e.afterStartRoutine(e.modules[0])
@@ -901,12 +904,6 @@ func (e *Emulator) ensureHostStub(name string, fn hostFn) uint64 {
 	e.hostImpl[a] = fn
 	e.syms[name] = a
 	return a
-}
-
-func (e *Emulator) installHostFn(name string, fn hostFn) {
-	e.linkTouched()
-	e.hostByName[name] = fn
-	e.ensureHostStub(name, fn)
 }
 
 // LoadLibrary maps + links a shared object (and any resolvable DT_NEEDED

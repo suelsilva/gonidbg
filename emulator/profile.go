@@ -98,7 +98,12 @@ func KnownDevicesOf(country string) []string {
 var devicesByCountry = sync.OnceValue(func() map[string][]string {
 	names := map[string][]string{}
 	for _, name := range KnownDevices() {
-		if d, err := KnownDevice(name); err == nil {
+		b, err := assets.Devices.ReadFile("devices/" + name + ".json")
+		if err != nil { // the generic one
+			continue
+		}
+		var d struct{ Countries map[string]string }
+		if err := json.Unmarshal(b, &d); err == nil {
 			for country, record := range d.Countries {
 				if record != "" {
 					names[country] = append(names[country], name)

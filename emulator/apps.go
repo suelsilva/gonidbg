@@ -193,7 +193,9 @@ func (e *Emulator) installed(m moment) []dvm.Package {
 	for _, name := range slices.Concat(everyPhone, makersApps[strings.ToLower(maker)]) {
 		p := dvm.Package{Name: name, System: true, Installed: factory, Updated: factory}
 		if strings.HasPrefix(name, "com.google.") || name == "com.android.chrome" || name == "com.android.vending" {
-			p.Updated = updated(name, bought)
+			if p.Updated = updated(name, bought); p.Updated.Before(factory) { // the clock is before any Android
+				p.Updated = factory
+			}
 		}
 		out = append(out, p)
 	}

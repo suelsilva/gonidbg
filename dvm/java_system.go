@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sisi0318/gonidbg/internal/zoneinfo"
 )
 
 // More of what an application asks of the system: its permissions, the screen, the time of
@@ -287,7 +289,7 @@ func init() {
 	statics["java/util/TimeZone->getDefault()"+TZ] = zoneOf
 	statics["java/util/TimeZone->getTimeZone("+S+")"+TZ] = func(c *call) any {
 		name := c.str(0)
-		if z, err := time.LoadLocation(name); err == nil && name != "" && name != "Local" {
+		if z, err := zoneinfo.Load(name); err == nil && name != "" && name != "Local" {
 			return c.vm.object("java/util/TimeZone", timeZone{z})
 		}
 		c.unknown = true
@@ -317,7 +319,9 @@ func init() {
 				c.null = true
 				return nil
 			}
-			return time.UnixMilli(int64(o.Value.(Date))).In(z).IsDST()
+			when, ok := o.Value.(Date)
+			c.unknown = !ok
+			return time.UnixMilli(int64(when)).In(z).IsDST()
 		}),
 	})
 	calendarOf := func(c *call, z *time.Location) any {

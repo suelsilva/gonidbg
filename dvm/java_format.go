@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sisi0318/gonidbg/internal/zoneinfo"
 )
 
 // String.format: java.util.Formatter.
@@ -606,7 +608,7 @@ func (s formatSpec) signed(l *Locale, neg bool, t, prefix string, _ int) string 
 }
 
 func (vm *VM) zone() *time.Location {
-	if z, err := time.LoadLocation(vm.property("persist.sys.timezone", "UTC")); err == nil {
+	if z, err := zoneinfo.Load(vm.property("persist.sys.timezone", "UTC")); err == nil {
 		return z
 	}
 	return time.UTC

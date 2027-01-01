@@ -89,7 +89,11 @@ func (img *Image) Map(be emu.Backend, base uint64) error {
 			if !s.in(raw) {
 				return fmt.Errorf("segment @0x%x exceeds file size", s.Vaddr)
 			}
-			if err := be.MemWrite(base+s.Vaddr, raw[s.Off:s.Off+s.FileSz]); err != nil {
+			write := be.MemWrite
+			if b, ok := be.(emu.ImageMapper); ok && img.sealed {
+				write = b.MapImage // and what is not sealed is copied
+			}
+			if err := write(base+s.Vaddr, raw[s.Off:s.Off+s.FileSz]); err != nil {
 				return fmt.Errorf("write seg @0x%x: %w", base+s.Vaddr, err)
 			}
 		}

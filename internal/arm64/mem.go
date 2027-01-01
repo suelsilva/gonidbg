@@ -68,6 +68,10 @@ type page struct {
 	cow    bool        // the first write gets a copy, and shared ends
 	from   *SharedPage // the one that it was a copy of
 
+	// image says that data is of a file that other address spaces show too (MapImage):
+	// nobody writes there, and the first write here gets a copy.
+	image bool
+
 	guarded bool // ProtBTI
 }
 
@@ -355,6 +359,9 @@ func (m *Memory) writable(vpn uint64, p *page) *[PageSize]byte {
 	if p.cow {
 		m.unshare(vpn, p)
 	}
+	if p.image {
+		m.ownImage(vpn, p)
+	}
 	if p.shared != nil {
 		return m.writableShared(p.shared)
 	}
@@ -475,6 +482,7 @@ type snapPage struct {
 	cow     bool
 	from    *SharedPage
 	guarded bool
+	image   bool
 }
 
 // MemSnapshot is a page-granular image of the entire guest address space.
@@ -503,11 +511,13 @@ func (m *Memory) SnapshotPages() *MemSnapshot {
 				}
 				vpn := uint64(i1)<<24 | uint64(i2)<<12 | uint64(i3)
 				var d *[PageSize]byte
-				if p.data != nil {
+				if p.image {
+					d = p.data // which does not change
+				} else if p.data != nil {
 					cp := *p.data
 					d = &cp
 				}
-				pages[vpn] = snapPage{prot: p.prot, data: d, shared: p.shared, cow: p.cow, from: p.from, guarded: p.guarded}
+				pages[vpn] = snapPage{image: p.image, prot: p.prot, data: d, shared: p.shared, cow: p.cow, from: p.from, guarded: p.guarded}
 				p.dirty = false
 			}
 		}

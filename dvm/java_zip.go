@@ -226,7 +226,6 @@ type zipWriter struct {
 	current  *zipEntry
 	written  int64
 	start    int64 // of the data of the current one
-	level    int
 	method   int
 	comment  []byte
 	z        *deflater
