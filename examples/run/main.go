@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 func main() {

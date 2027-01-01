@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/vfs"
+	"github.com/suelsilva/gonidbg/internal/vfs"
 )
 
 // The files of /proc/self that an application of Android 14 can read and that are not

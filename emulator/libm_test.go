@@ -20,7 +20,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // A guest trampoline, so double arguments can be passed without the backend

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/loader"
+	"github.com/suelsilva/gonidbg/internal/loader"
 )
 
 // The libraries of testdata/order share names among them and with Android's.

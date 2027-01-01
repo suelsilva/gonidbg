@@ -5,8 +5,8 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/kernel"
 )
 
 // abi is what the emulator has to know about the kind of code it runs: arm64-v8a,

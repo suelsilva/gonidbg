@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/zoneinfo"
+	"github.com/suelsilva/gonidbg/internal/zoneinfo"
 )
 
 // More of what an application asks of the system: its permissions, the screen, the time of

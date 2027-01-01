@@ -1,3 +1,3 @@
-module github.com/sisi0318/gonidbg
+module github.com/suelsilva/gonidbg
 
 go 1.24

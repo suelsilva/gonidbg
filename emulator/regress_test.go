@@ -8,7 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/sisi0318/gonidbg/internal/loader"
+	"github.com/suelsilva/gonidbg/internal/loader"
 	"math"
 	"os"
 	"path/filepath"
@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // onEachEngine runs fn against a fresh emulator on every CPU engine compiled

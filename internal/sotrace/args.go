@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/dvm"
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // Arg é um parâmetro de um método Java, já lido do texto.

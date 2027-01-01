@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/memory"
+	"github.com/suelsilva/gonidbg/internal/memory"
 )
 
 // Processes: what each has of its own, how one comes from another, and what is left of

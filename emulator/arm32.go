@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/kernel"
 )
 
 // What is only for 32-bit code. See ARM32.md.

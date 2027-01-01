@@ -3,7 +3,7 @@ package arm32
 import (
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 // Interpreter throughput, in ns per instruction, as in arm64's benchmarks.

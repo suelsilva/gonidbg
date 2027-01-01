@@ -22,7 +22,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/arm32/ref"
+	"github.com/suelsilva/gonidbg/internal/arm32/ref"
 )
 
 var (

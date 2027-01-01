@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/memory"
-	"github.com/sisi0318/gonidbg/internal/vfs"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/memory"
+	"github.com/suelsilva/gonidbg/internal/vfs"
 )
 
 // memBE is an in-memory emu.Backend (sparse pages) for exercising syscall

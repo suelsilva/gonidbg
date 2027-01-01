@@ -4,10 +4,10 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/sisi0318/gonidbg/dvm"
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/kernel"
-	"github.com/sisi0318/gonidbg/internal/memory"
+	"github.com/suelsilva/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/internal/memory"
 )
 
 // Processes that the guest creates (fork, vfork, clone). Each has its memory and what the

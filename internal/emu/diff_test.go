@@ -25,7 +25,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 const (

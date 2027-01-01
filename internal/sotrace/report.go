@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // Report é tudo o que a .so pediu.

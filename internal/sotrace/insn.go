@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 type pendingMRS struct {

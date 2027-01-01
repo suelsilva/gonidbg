@@ -3,7 +3,7 @@ package arm32
 import (
 	"math/bits"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 // NEON (Advanced SIMD) on integers. Loads and stores are in neonmem.go, floating

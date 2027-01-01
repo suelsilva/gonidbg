@@ -5,9 +5,9 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/kernel"
 )
 
 // Signal delivery. The kernel package decides what is due; here the handler gets

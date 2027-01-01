@@ -1,6 +1,6 @@
 package emulator
 
-import "github.com/sisi0318/gonidbg/internal/emu"
+import "github.com/suelsilva/gonidbg/internal/emu"
 
 // closedBackend takes the engine's place after Emulator.Close, so that a stray
 // use of the emulator (a deferred cleanup, a goroutine that still holds it)

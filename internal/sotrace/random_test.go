@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // TestRandomPrograms gera programas em C ao acaso, compila cada um de formas diferentes e confere, pedido a pedido, se o

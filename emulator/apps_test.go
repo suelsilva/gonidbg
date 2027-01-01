@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // A year of the applications of some owners: each has its own, most of which stay, and in

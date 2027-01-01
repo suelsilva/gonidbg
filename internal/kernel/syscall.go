@@ -21,9 +21,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/memory"
-	"github.com/sisi0318/gonidbg/internal/vfs"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/memory"
+	"github.com/suelsilva/gonidbg/internal/vfs"
 )
 
 // BrkBase is the guest program-break heap origin (clear of modules/mmap arena).

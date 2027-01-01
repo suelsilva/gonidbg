@@ -3,7 +3,7 @@ package sotrace
 import (
 	"strings"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // Os métodos de dvm.Jni: todos só repassam a pergunta para answer.

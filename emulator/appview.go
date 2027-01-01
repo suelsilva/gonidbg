@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/kernel"
-	"github.com/sisi0318/gonidbg/internal/zoneinfo"
+	"github.com/suelsilva/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/internal/zoneinfo"
 )
 
 // What an application sees of Android 14, besides libraries (namespace.go) and

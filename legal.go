@@ -7,7 +7,7 @@ import (
 	"io"
 	"io/fs"
 
-	"github.com/sisi0318/gonidbg/assets"
+	"github.com/suelsilva/gonidbg/assets"
 )
 
 //go:embed LICENSE

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 var jniLibs = []string{"testdata/jni.so", "testdata/jni-arm32.so"}

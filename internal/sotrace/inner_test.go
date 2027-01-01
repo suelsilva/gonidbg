@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 func runInner(e *emulator.Emulator) error {

@@ -6,8 +6,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/memory"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/memory"
 )
 
 // What the linker keeps in memory about the libraries, for a program that looks there

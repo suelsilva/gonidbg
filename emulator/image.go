@@ -3,7 +3,7 @@ package emulator
 import (
 	"path"
 
-	"github.com/sisi0318/gonidbg/internal/systems"
+	"github.com/suelsilva/gonidbg/internal/systems"
 )
 
 // setupImage puts in place what the system of this device has.

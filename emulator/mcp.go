@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // MCPServer lets an AI agent debug the guest: the tools of the Model Context Protocol, over

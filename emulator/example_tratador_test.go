@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // Tratador answers what is its own; what it does not, the library does. Of CONTAS.md.

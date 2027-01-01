@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/kernel"
 )
 
 // Futexes: what mutexes, condition variables, semaphores and pthread_join wait on.

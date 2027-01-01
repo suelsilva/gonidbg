@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // The windows, the touches and the DRM of the device, for the NDK (assets/ndk).

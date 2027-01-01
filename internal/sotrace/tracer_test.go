@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/dvm"
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // TestMain roda tudo no Android 14 na versão que SOTRACE_ANDROID diz: 14, 15 ou 16.

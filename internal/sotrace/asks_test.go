@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // O que uma .so pergunta sobre o próprio app: com a conta e o APK, o emulador responde tudo; sem eles, o relatório diz o

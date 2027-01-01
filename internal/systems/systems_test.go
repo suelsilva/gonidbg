@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/assets"
+	"github.com/suelsilva/gonidbg/assets"
 )
 
 // Every device of the catalogue has its list, and there is no other.

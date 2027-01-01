@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/sisi0318/gonidbg/assets"
+	"github.com/suelsilva/gonidbg/assets"
 )
 
 type unpacked struct {

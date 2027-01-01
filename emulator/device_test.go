@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // bootDevice loads testdata/device.so, whose functions each check one behaviour.

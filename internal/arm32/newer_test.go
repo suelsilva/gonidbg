@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/arm32/ref"
+	"github.com/suelsilva/gonidbg/internal/arm32/ref"
 )
 
 // What came after ARMv8.0, with every bit that is not of the encoding at random. The

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 const jstr = "Ljava/lang/String;"

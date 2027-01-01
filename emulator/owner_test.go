@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 func ownerOf(t *testing.T, device, unit string, at time.Time) *Emulator {

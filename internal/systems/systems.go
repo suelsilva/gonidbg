@@ -20,8 +20,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/sisi0318/gonidbg/assets"
-	"github.com/sisi0318/gonidbg/internal/vfs"
+	"github.com/suelsilva/gonidbg/assets"
+	"github.com/suelsilva/gonidbg/internal/vfs"
 )
 
 // Dirs are the directories of which everything is known: those of the partition system, and

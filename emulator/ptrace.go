@@ -4,8 +4,8 @@ import (
 	"encoding/binary"
 	"maps"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/kernel"
 )
 
 // ptrace: a process stops the threads of another, looks into them, changes them and lets

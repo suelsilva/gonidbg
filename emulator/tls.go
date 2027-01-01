@@ -3,7 +3,7 @@ package emulator
 import (
 	"fmt"
 
-	"github.com/sisi0318/gonidbg/internal/loader"
+	"github.com/suelsilva/gonidbg/internal/loader"
 )
 
 // A thread's block, as bionic lays it out (Android 6; the offsets are those of 64 bits,

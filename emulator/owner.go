@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // What is of the owner of a phone and not of its model: the operator, the network it is in,

@@ -4,9 +4,9 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"github.com/sisi0318/gonidbg/internal/arm32"
-	"github.com/sisi0318/gonidbg/internal/arm64"
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/arm32"
+	"github.com/suelsilva/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // DisasmInsn is one disassembled instruction from guest memory.

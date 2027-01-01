@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/emulator"
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 // Core is some cores that are alike, one after the other.

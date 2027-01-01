@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/loader"
+	"github.com/suelsilva/gonidbg/internal/loader"
 )
 
 // A large mapping without access takes addresses and nothing else, until some of it

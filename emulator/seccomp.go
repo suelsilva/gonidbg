@@ -1,8 +1,8 @@
 package emulator
 
 import (
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/kernel"
 )
 
 // filtered asks the program's own filters of system calls (seccomp) about the one it is

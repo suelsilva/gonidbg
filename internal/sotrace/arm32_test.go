@@ -3,7 +3,7 @@ package sotrace
 import (
 	"testing"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // TestJumpsLikeTheProcessor compara, a cada instrução, o que o sotrace diz do desvio com o que o processador fez logo depois.

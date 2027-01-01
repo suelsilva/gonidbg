@@ -6,8 +6,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/sisi0318/gonidbg/internal/arm32"
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/arm32"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // Full instruction-stream tracer: logs every executed guest instruction in a

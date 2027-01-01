@@ -35,12 +35,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/kernel"
-	"github.com/sisi0318/gonidbg/internal/loader"
-	"github.com/sisi0318/gonidbg/internal/memory"
-	"github.com/sisi0318/gonidbg/internal/vfs"
+	"github.com/suelsilva/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/internal/loader"
+	"github.com/suelsilva/gonidbg/internal/memory"
+	"github.com/suelsilva/gonidbg/internal/vfs"
 )
 
 // Config controls how an Emulator boots.

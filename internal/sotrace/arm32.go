@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"math/bits"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // O que só vale para .so de 32 bits. Nela convivem dois tipos de código, ARM e Thumb, e o bit 0 de um endereço de função

@@ -5,7 +5,7 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // Who answers a Java call. The Jni handler goes first. If it says null, 0 or

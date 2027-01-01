@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // A process reads and writes its own memory by /proc/self/mem, also where it may not

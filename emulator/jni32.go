@@ -3,7 +3,7 @@ package emulator
 import (
 	"encoding/binary"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // Arguments and results of JNI in 32-bit code. Everything goes in words, R0 to R3 and

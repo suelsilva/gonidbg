@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 const secretOf = "the secret of unit " // and its number

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // Every value of every phone has the form and the unit that Android gives it, and agrees

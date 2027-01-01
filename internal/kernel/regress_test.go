@@ -7,7 +7,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/memory"
+	"github.com/suelsilva/gonidbg/internal/memory"
 )
 
 // Regression tests for defects found in the December 2026 audit.

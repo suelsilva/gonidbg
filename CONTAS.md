@@ -17,10 +17,12 @@ O que se salva é só o nome. A rotina do aparelho não precisa ser guardada.
 
 ## O código
 
+No seu projeto, `go get github.com/suelsilva/gonidbg@latest` baixa a versão mais nova deste fork.
+
 ```go
 package contas
 
-import "github.com/sisi0318/gonidbg/emulator"
+import "github.com/suelsilva/gonidbg/emulator"
 
 // Conta é o que o seu sistema guarda de cada uma.
 type Conta struct {

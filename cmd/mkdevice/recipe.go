@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // Recipe is what a person says of a phone. The rest is read from its system.

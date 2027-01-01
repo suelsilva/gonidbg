@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // ObjectArg é um objeto Java montado para passar a um método nativo, ou para ser o this dele: a classe e os campos

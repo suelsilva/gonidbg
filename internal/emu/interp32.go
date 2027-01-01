@@ -3,7 +3,7 @@ package emu
 import (
 	"fmt"
 
-	"github.com/sisi0318/gonidbg/internal/arm32"
+	"github.com/suelsilva/gonidbg/internal/arm32"
 )
 
 // The pure-Go backend for 32-bit ARM code. There is no other: it is not in the

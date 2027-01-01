@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
-	"github.com/sisi0318/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/internal/kernel"
 )
 
 // Where the files of a phone are and since when, with an Owner: the number of each file and

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/sotrace"
+	"github.com/suelsilva/gonidbg/internal/sotrace"
 )
 
 // no14 escolhe o que esperar em cada versão do Android.

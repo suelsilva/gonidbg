@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // gdbClient speaks as gdb does. It was written from the protocol's manual; the same server

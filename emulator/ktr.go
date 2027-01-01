@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // Traces in the format of KernelTrace (https://github.com/SoyBeanMilkx/KernelTrace), whose

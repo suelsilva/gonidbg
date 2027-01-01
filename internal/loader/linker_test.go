@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // memBE is an in-memory emu.Backend (sparse pages) for testing the linker

@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/memory"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/memory"
 )
 
 // Mappings of files: those with MAP_SHARED of one file see each other, and read and write

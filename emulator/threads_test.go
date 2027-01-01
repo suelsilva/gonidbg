@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 const insnRet = 0xd65f03c0

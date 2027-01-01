@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/loader"
+	"github.com/suelsilva/gonidbg/internal/loader"
 )
 
 // DumpModule writes a library to a file as it is in memory, for one that decrypts itself

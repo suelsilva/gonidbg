@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
-	"github.com/sisi0318/gonidbg/internal/zoneinfo"
+	"github.com/suelsilva/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/internal/zoneinfo"
 )
 
 // What changes in a phone from one moment to the next: the battery, how warm it is, the

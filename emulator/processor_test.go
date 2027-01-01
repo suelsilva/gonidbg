@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // A library compiled for the processor of a phone of today, on the one that has it and

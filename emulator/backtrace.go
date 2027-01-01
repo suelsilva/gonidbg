@@ -5,10 +5,10 @@ import (
 	"math/bits"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/loader"
-	"github.com/sisi0318/gonidbg/internal/unwind"
+	"github.com/suelsilva/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/loader"
+	"github.com/suelsilva/gonidbg/internal/unwind"
 )
 
 // StackFrame is a function that has not returned yet.

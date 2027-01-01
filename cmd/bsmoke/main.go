@@ -13,7 +13,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 func must(err error, what string) {

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // Config diz o que rodar e com que respostas.

@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/arm32"
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/unwind"
+	"github.com/suelsilva/gonidbg/internal/arm32"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/unwind"
 )
 
 // Debugger is an interactive gdb/lldb-style console debugger for guest code, of

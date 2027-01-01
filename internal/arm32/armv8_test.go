@@ -10,7 +10,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 // The instructions of ARMv8 that the reference's translator does not know. lda and stl

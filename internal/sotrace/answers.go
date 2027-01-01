@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // fillMe marca, no arquivo de respostas, o que ainda não foi preenchido: conta como sem resposta.

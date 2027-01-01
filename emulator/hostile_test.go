@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // rounds is how many times the tests of this file try: GONIDBG_ROUNDS is for a longer run.

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/assets"
+	"github.com/suelsilva/gonidbg/assets"
 )
 
 // Each library of Android 14, 15 and 16 is the one that SOURCES.md says it is, and each has its

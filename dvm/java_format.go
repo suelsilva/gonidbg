@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/zoneinfo"
+	"github.com/suelsilva/gonidbg/internal/zoneinfo"
 )
 
 // String.format: java.util.Formatter.

@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/loader"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/loader"
 )
 
 // Which library a symbol comes from is decided as Android 6 does (soinfo_do_lookup

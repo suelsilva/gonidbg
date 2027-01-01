@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/kernel"
 )
 
 const dlGlobalHandle = 0x7fff0001 // returned by dlopen(NULL, ...)

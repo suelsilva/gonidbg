@@ -19,7 +19,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // sign entry inside libmetasec_ml.so (Douyin 37.4.0); a non-exported function

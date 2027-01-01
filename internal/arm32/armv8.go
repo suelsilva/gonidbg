@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"hash/crc32"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 // What ARMv8 added to 32-bit code. Libraries of Android 7 and later are built with it

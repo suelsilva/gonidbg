@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 const banner = "Linux version 6.1.0-test (build-user@build-host) (clang) #1 SMP PREEMPT Wed Oct  2 10:06:03 UTC 2024"

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // jniRecorder fica entre a .so e as respostas: anota cada pergunta ao Java e se alguém a respondeu.

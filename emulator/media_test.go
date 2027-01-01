@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 func mediaText(t *testing.T, e *Emulator, symbol string, args ...uint64) string {

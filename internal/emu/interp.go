@@ -12,7 +12,7 @@ package emu
 import (
 	"fmt"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 func init() { Register("interp", newInterpBackend) }

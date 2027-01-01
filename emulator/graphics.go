@@ -6,7 +6,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // GPU is what the driver of the graphics processor says of itself. Nothing is drawn here:

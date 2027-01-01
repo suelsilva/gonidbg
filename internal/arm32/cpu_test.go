@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/arm32/ref"
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/arm32/ref"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 // boot returns a CPU about to run code, given in hexadecimal, at ref.Slot.

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // openCall é uma chamada para fora da .so que ainda não voltou.

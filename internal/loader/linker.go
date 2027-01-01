@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 	"slices"
 )
 

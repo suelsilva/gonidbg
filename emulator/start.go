@@ -7,7 +7,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // The start of a process in the versions of Android whose libc does its own part

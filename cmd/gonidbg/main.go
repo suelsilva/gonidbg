@@ -36,8 +36,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sisi0318/gonidbg"
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 type propFlag map[string]string

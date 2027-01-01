@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/dvm"
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/emulator"
 
-	"github.com/sisi0318/gonidbg/internal/sotrace"
+	"github.com/suelsilva/gonidbg/internal/sotrace"
 )
 
 // callSpec descreve uma chamada, vinda da linha de comando ou de uma entrada do -script.

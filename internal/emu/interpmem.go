@@ -3,7 +3,7 @@ package emu
 import (
 	"fmt"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 // interpMemory is the memory half of the pure-Go backends, which the interpreters

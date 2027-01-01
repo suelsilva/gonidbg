@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 // mem lê a memória da .so; ok é falso se o endereço não vale.

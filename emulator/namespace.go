@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // Since Android 7 an application has a linker namespace: it finds its own libraries and

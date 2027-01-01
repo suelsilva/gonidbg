@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // What a program finds after the end of a mapped file, against what Linux prints

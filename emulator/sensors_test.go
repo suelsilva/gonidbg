@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 func bootNDK(t *testing.T, lib string, change func(*Config)) *Emulator {

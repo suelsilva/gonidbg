@@ -6,7 +6,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // jniProgram assembles a native method `f(env, cls, ...)` that keeps env in X19

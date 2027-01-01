@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // The process, the user and the directory of the application are of the unit, and Java,

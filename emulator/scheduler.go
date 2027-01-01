@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/kernel"
 )
 
 // Cooperative thread scheduler: each pthread_create'd guest thread becomes a

@@ -1,6 +1,9 @@
 gonidbg
 Copyright 2026 The gonidbg Authors
 
+This is a modified version of gonidbg (https://github.com/sisi0318/gonidbg), whose module is
+github.com/suelsilva/gonidbg. The history of this repository says what was changed.
+
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 --------------------------------------------------------------------------------

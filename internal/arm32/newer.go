@@ -3,7 +3,7 @@ package arm32
 import (
 	"math"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 // What came to 32-bit code after ARMv8.0: half precision (FP16), its products with a

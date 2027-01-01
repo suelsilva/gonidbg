@@ -5,8 +5,8 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/arm32/ref"
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/arm32/ref"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 // What the reference leaves out of NEON's floating point, worked out by hand from

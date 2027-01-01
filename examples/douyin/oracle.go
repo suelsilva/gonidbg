@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 func rd8le(b []byte) uint64 {

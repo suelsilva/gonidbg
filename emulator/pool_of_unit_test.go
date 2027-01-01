@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // seenOf is what a library can tell a phone by, as Java, files and system calls have it.

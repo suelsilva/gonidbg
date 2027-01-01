@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // zeroJni returns null, 0 or false for everything, saying that this is the answer

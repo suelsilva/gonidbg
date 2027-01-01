@@ -1,6 +1,6 @@
 package emulator
 
-import "github.com/sisi0318/gonidbg/internal/emu"
+import "github.com/suelsilva/gonidbg/internal/emu"
 
 // connectNetd does what libnetd_client.so does when newer versions of libc load it: put
 // in a table of functions the one that opens the connection through which getaddrinfo

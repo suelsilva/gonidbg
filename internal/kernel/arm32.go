@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sisi0318/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/emu"
 )
 
 // System calls of 32-bit ARM code. They have numbers of their own (the EABI's, in

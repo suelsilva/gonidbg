@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sisi0318/gonidbg/emulator"
-	"github.com/sisi0318/gonidbg/internal/sotrace"
+	"github.com/suelsilva/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/internal/sotrace"
 )
 
 const usage = `Uso: sotrace [opções] lib.so [parâmetros da chamada]

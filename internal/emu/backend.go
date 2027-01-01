@@ -21,7 +21,7 @@ import (
 	"os"
 	"runtime/debug"
 
-	"github.com/sisi0318/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/arm64"
 )
 
 // ErrNoBackend is returned when no CPU backend is registered. The interpreter

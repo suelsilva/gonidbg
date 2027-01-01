@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sisi0318/gonidbg/assets"
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/assets"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // The sensors and the screen of the device, for the NDK (assets/ndk/android.c) and for

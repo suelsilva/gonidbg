@@ -15,7 +15,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/loader"
+	"github.com/suelsilva/gonidbg/internal/loader"
 )
 
 func main() {

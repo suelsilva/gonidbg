@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sisi0318/gonidbg/internal/arm32/ref"
+	"github.com/suelsilva/gonidbg/internal/arm32/ref"
 )
 
 // Hooks on memory see every access, a word at a time where a device has a word at a

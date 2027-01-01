@@ -16,10 +16,10 @@ import (
 	"sync"
 	"text/tabwriter"
 
-	"github.com/sisi0318/gonidbg/assets"
-	"github.com/sisi0318/gonidbg/internal/arm64"
-	"github.com/sisi0318/gonidbg/internal/emu"
-	"github.com/sisi0318/gonidbg/internal/kernel"
+	"github.com/suelsilva/gonidbg/assets"
+	"github.com/suelsilva/gonidbg/internal/arm64"
+	"github.com/suelsilva/gonidbg/internal/emu"
+	"github.com/suelsilva/gonidbg/internal/kernel"
 )
 
 // Device is what makes a device that one and not another: its properties, its kernel and

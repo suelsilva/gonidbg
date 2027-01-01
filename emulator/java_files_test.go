@@ -3,7 +3,7 @@ package emulator
 import (
 	"testing"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // javaCalls calls the Java library of an emulator.

@@ -15,8 +15,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/sisi0318/gonidbg/emulator"
-	"github.com/sisi0318/gonidbg/internal/systems"
+	"github.com/suelsilva/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/internal/systems"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }

@@ -4,7 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // JNI reference lifetimes.

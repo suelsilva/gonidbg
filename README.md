@@ -2,8 +2,10 @@
 
 # gonidbg
 
-[![CI](https://github.com/sisi0318/gonidbg/actions/workflows/ci.yml/badge.svg)](https://github.com/sisi0318/gonidbg/actions/workflows/ci.yml)
-[![Go Reference](https://pkg.go.dev/badge/github.com/sisi0318/gonidbg.svg)](https://pkg.go.dev/github.com/sisi0318/gonidbg)
+> 本仓库是 [sisi0318/gonidbg](https://github.com/sisi0318/gonidbg) 的分支，使用独立的模块路径：
+> `go get github.com/suelsilva/gonidbg@latest`。公共 API 与原项目一致，并有所扩展。
+
+[![Go Reference](https://pkg.go.dev/badge/github.com/suelsilva/gonidbg.svg)](https://pkg.go.dev/github.com/suelsilva/gonidbg)
 [![Go 1.24+](https://img.shields.io/badge/Go-1.24%2B%20(zero%20deps)-00ADD8.svg)](go.mod)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -16,7 +18,7 @@ package main
 
 import (
 	"fmt"
-	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/suelsilva/gonidbg/emulator"
 )
 
 func main() {

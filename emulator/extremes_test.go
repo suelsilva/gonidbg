@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sisi0318/gonidbg/dvm"
+	"github.com/suelsilva/gonidbg/dvm"
 )
 
 // A unit has a life at any time of the clock, on every version and in both ABIs, without a

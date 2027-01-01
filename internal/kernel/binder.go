@@ -5,7 +5,7 @@ import (
 	"slices"
 	"unicode/utf16"
 
-	"github.com/sisi0318/gonidbg/internal/memory"
+	"github.com/suelsilva/gonidbg/internal/memory"
 )
 
 // /dev/binder, through which a program reaches the services of the system without Java.
