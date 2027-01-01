@@ -2,6 +2,7 @@ package dvm
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -71,6 +72,14 @@ type (
 	extrasBundle map[string]any
 	memoryInfo   struct{ total, available, threshold int64 }
 )
+
+// A snapshot keeps them as they were: what a call adds later is not in it.
+func (in *Intent) cloneWith(cloner) any {
+	x := *in
+	x.categories = slices.Clone(in.categories)
+	return &x
+}
+func (f *intentFilter) cloneWith(cloner) any { return &intentFilter{slices.Clone(f.actions)} }
 
 func (*Intent) javaKind() string       { return "Intent" }
 func (*intentFilter) javaKind() string { return "IntentFilter" }

@@ -259,6 +259,67 @@ A cópia dela foi instalada em 24/12/2024. Para um PID escolhido por você, use 
 mesmo para aquele instante, o que serve para repetir um teste. Sem `Unit`, valem os de sempre: PID 28859, pai 612 e
 usuário 10000.
 
+## Muitas contas: abrir na hora, snapshot ou pool
+
+Abrir um emulador com conta leva de 13 a 20 ms, então **não é preciso deixar um aberto para cada conta**. Há três jeitos:
+
+| | O que é | Quando usar |
+|---|---|---|
+| **Abrir na hora** | `emulator.New`, chamar, `Close` | muitas contas, poucas chamadas de cada uma |
+| **Snapshot** | uma foto do emulador pronto: `e.Snapshot()` e `e.Restore(s)` voltam a ele em microssegundos | repetir chamadas na mesma conta, cada uma partindo do mesmo ponto |
+| **Pool** | vários emuladores prontos da **mesma** conta, que voltam ao começo sozinhos entre um uso e outro | muitas chamadas ao mesmo tempo para a mesma conta |
+
+Medido num processador de dois núcleos (i3-7020U), com uma biblioteca pequena:
+
+| | Resultado |
+|---|---|
+| 1.000 contas diferentes, abertas na hora, 4 por vez | 10,5 s, com pico de 102 MB de memória |
+| Deixar uma conta aberta | cerca de 4,5 MB cada |
+| Pool de 4, na mesma conta | pronto em 25 ms; 6.500 chamadas por segundo |
+
+Para muitas contas, limite quantas abrem ao mesmo tempo. O número de núcleos é um bom começo:
+
+```go
+vagas := make(chan struct{}, runtime.NumCPU()) // uma para o programa inteiro
+
+func chamar(c Conta, so string, fazer func(*emulator.Emulator) error) error {
+	vagas <- struct{}{}
+	defer func() { <-vagas }()
+	e, err := Abrir(c, so)
+	if err != nil {
+		return err
+	}
+	defer e.Close()
+	return fazer(e)
+}
+```
+
+Para uma conta só, com muitas chamadas:
+
+```go
+p, err := emulator.NewPool(4, emulator.Config{SOPath: so, Device: d, Unit: conta.ID}, func(e *emulator.Emulator) error {
+	// roda uma vez em cada um, antes da foto: inicialize aqui a biblioteca
+	return nil
+})
+if err != nil {
+	return err
+}
+defer p.Close()
+
+err = p.Do(ctx, func(e *emulator.Emulator) error {
+	// uma chamada; o que ela mudar é desfeito antes da próxima
+	return nil
+})
+```
+
+Três cuidados:
+
+- **Um pool é de uma conta.** O ID faz parte do `Config`; para outra conta, outro pool.
+- **O que a biblioteca grava some** quando o emulador fecha ou volta à foto. `e.AddFile` põe um
+  arquivo antes da chamada; para tirar os que ela gravou ainda não há função pronta ([PENDENCIAS.md](PENDENCIAS.md)).
+- **A rede, o PID e o `boot_id` são os de quando o emulador abriu.** A bateria e a hora seguem andando. Num pool que fica
+  aberto por dias, recrie-o de vez em quando, para o aparelho reiniciar e mudar de rede como os outros.
+
 ## Os dados do dono
 
 Com `Config.Unit`, o aparelho também tem um dono: operadora, rede, ajustes e identificadores, todos

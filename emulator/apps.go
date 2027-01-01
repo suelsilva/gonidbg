@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/sisi0318/gonidbg/dvm"
@@ -163,13 +164,15 @@ func (e *Emulator) installSelf() {
 	e.vm.SetInstall(e.cfg.Unit + "\x00" + e.deviceName() + "\x00" + strconv.FormatInt(self.Updated.Unix(), 10) + "\x00")
 }
 
+var opens atomic.Uint64
+
 // newPid is the process of an application that was just opened: with the same Config.Epoch
 // it is the same.
 func (c Config) newPid() int {
 	if c.Unit == "" {
 		return defaultPid
 	}
-	at := time.Now().UnixMilli()
+	at := time.Now().UnixNano() + int64(opens.Add(1)) // two that are opened at once are two
 	if c.Epoch != 0 {
 		at = c.Epoch * 1000
 	}

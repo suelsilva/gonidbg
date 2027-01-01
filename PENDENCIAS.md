@@ -36,6 +36,12 @@ Os que a lib gera são de teste e se reconhecem ([IDENTIFICADORES.md](IDENTIFICA
 dos seus próprios aparelhos e entregá-los pelo tratador de JNI. Falta fazer: o comando que os lê, o arquivo por aparelho
 (fora do Git) e o tratador que o usa.
 
+### 4. Guardar o que a biblioteca gravou numa conta
+
+`e.AddFile` põe arquivos no emulador, mas não há função que devolva os que a biblioteca escreveu. Sem ela, uma conta que é aberta
+e fechada a cada uso recomeça sempre do zero. Falta: uma função que liste os arquivos gravados, para guardá-los com a conta e
+pô-los de volta na vez seguinte, com as mesmas datas.
+
 ## O que a lib não sabe responder
 
 Nestes casos a pergunta vai para o tratador. Para resolver, falta uma fonte confiável:
