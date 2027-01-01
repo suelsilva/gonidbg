@@ -523,7 +523,7 @@ func (c *Context) readSignals(f *openFile, dst, n uint64) int64 {
 		le.PutUint32(b[8:], uint32(info.Code))
 		le.PutUint32(b[12:], uint32(info.Pid))
 		if info.Pid != 0 {
-			le.PutUint32(b[16:], AppUID)
+			le.PutUint32(b[16:], c.User())
 		}
 		le.PutUint32(b[24:], uint32(info.Timer))
 		le.PutUint32(b[44:], uint32(info.Value))

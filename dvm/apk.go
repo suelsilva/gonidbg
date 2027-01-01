@@ -28,6 +28,7 @@ type App struct {
 	APKPath     string   // on the host; "" if there is none
 	InstallPath string   // /data/app/..., instead of the one that InstallDir makes up
 	api         int      // of the Android it runs on
+	salt        string   // another gives another InstallDir
 	// Permissions are those that it asks for, and Queries the packages that it says it needs
 	// to see: "*" if it is all that can be opened (an <intent> of MAIN).
 	Permissions []string
@@ -51,7 +52,7 @@ func (a *App) DataDir() string {
 // package, unless InstallPath says otherwise.
 func (a *App) InstallDir() string {
 	random := func(what string) string {
-		h := sha256.Sum256([]byte(what + a.PackageName))
+		h := sha256.Sum256([]byte(a.salt + what + a.PackageName))
 		return base64.URLEncoding.EncodeToString(h[:16])
 	}
 	switch {

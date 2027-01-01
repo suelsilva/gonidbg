@@ -99,10 +99,9 @@ O Android não deixa um aplicativo comum ver estes, e a lib devolve o mesmo que 
 | MEID | nulo: é de redes que não existem mais |
 | Número de telefone | recusado; com permissão, vazio |
 
-E estes ainda são iguais em todas as contas, embora num aparelho de verdade variem:
-
-- o número de usuário do aplicativo (`Process.myUid`), sempre `10000`;
-- a pasta onde o APK está instalado (`/data/app/~~…`), que só depende do nome do pacote.
+Os números do processo não são identificadores da conta, mas também saem dela: PID, processo pai, usuário do
+aplicativo (`Process.myUid`) e a pasta de instalação do APK. Estão em
+[CONTAS.md](CONTAS.md#o-aplicativo-e-o-processo).
 
 ## Os que a lib não gera
 

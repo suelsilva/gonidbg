@@ -202,15 +202,23 @@ func (e *Emulator) setupView() {
 	k.Limits = map[uint64][2]uint64{ // of init, and of the kernel's defaults
 		3: {8 << 20, ^uint64(0)}, 4: {0, ^uint64(0)}, 7: {32768, 32768}, 8: {65536, 65536}, 12: {819200, 819200}, 13: {40, 40}, 14: {0, 0},
 	}
-	const own = kernel.AppUID - 10000
+	own := k.User() - 10000
 	k.Groups = []uint32{9997, 20000 + own, 50000 + own} // everybody, the caches of its own, and what it shares with other users' copies
-	k.ParentPid = zygotePid
+	k.ParentPid = e.zygote()
 	k.HidesLinks = func() bool { t := e.vm.App().TargetSDK; return t == 0 || t >= 30 }
 	k.Sandboxed = true
 }
 
 // zygotePid is the process that every application is a copy of.
 const zygotePid = 612
+
+// zygote is that of the phone: another each time that it is turned on.
+func (e *Emulator) zygote() int {
+	if e.cfg.Unit == "" {
+		return zygotePid
+	}
+	return 700 + int(moment{seed: e.seed()}.draw("zygote", e.started().Unix())*900)
+}
 
 // blockRuntimeSignals leaves the main thread with the signals blocked that ART and libc
 // keep for themselves: SIGQUIT, SIGUSR1, SIGPIPE and that of the timers.

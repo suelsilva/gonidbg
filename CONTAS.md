@@ -206,6 +206,59 @@ unit := strconv.FormatInt(conta.ID, 10) // 42 vira "42"
 `"42"`, `"042"` e `" 42"` são contas diferentes. Escolha uma forma e use sempre a mesma, em
 `DeviceFor` e em `Config.Unit`.
 
+## O aplicativo e o processo
+
+A biblioteca pode perguntar em que aplicativo está rodando. Você diz qual é ao criar o emulador, de um de dois
+jeitos. **Com o APK**, que é o melhor, porque a lib lê tudo dele:
+
+```go
+e, err := emulator.New(emulator.Config{SOPath: so, Device: d, Unit: conta.ID,
+	DexPath: "seuapp.apk",
+})
+```
+
+**Sem o APK**, só com o nome do pacote:
+
+```go
+e, err := emulator.New(emulator.Config{SOPath: so, Device: d, Unit: conta.ID,
+	ProcessName: "com.suaempresa.app",
+})
+```
+
+| O que a biblioteca vê | Com o APK | Só com o nome | Sem nenhum |
+|---|---|---|---|
+| `getPackageName` | o do APK | o que você deu | sem resposta |
+| `/proc/self/cmdline` e o nome em `status` | o do APK | o que você deu | `com.gonidbg.app` |
+| Pasta do APK e da biblioteca | `/data/app/~~…/<pacote>-…` | idem | sem o nome do pacote |
+| Versão, assinatura, permissões, `<queries>` | as do APK | sem resposta | sem resposta |
+
+**Não deixe os dois de fora:** `com.gonidbg.app` mostra que é um emulador. Com os dois, o APK diz o pacote, e
+`ProcessName`, o nome do processo, para testar um secundário como `com.suaempresa.app:push`.
+
+O resto sai da conta. O Java, as chamadas de sistema e o `/proc` dizem o mesmo:
+
+| O quê | Por onde se pergunta | Quando muda |
+|---|---|---|
+| PID | `getpid`, `Process.myPid`, `/proc/self/status` | a cada `emulator.New`, como ao abrir o aplicativo de novo |
+| Processo pai (o zigoto) | `getppid`, `PPid` | quando o aparelho reinicia |
+| Usuário do aplicativo | `getuid`, `Process.myUid`, `ApplicationInfo.uid`, os grupos e o SELinux | nunca |
+| Pasta de instalação | `getPackageCodePath`, `sourceDir`, `/proc/self/maps` | quando o aplicativo é atualizado, a cada 5 a 28 dias |
+| Data de instalação | `PackageInfo.firstInstallTime` | nunca |
+| Data de atualização | `PackageInfo.lastUpdateTime` | quando o aplicativo é atualizado |
+
+A conta do Moto G84, com o pacote `com.exemplo.app`:
+
+| Momento | PID | Pai | Usuário | Atualizado em |
+|---|---|---|---|---|
+| 04/01, 15:00 | 8932 | 1374 | 10489 | 29/12/2026 |
+| 04/01, 15:01 | 30866 | 1374 | 10489 | 29/12/2026 |
+| 12/01, 15:00 | 24794 | 941 | 10489 | 29/12/2026 |
+| 20/02, 15:00 | 30269 | 1476 | 10489 | 11/02/2027 |
+
+A cópia dela foi instalada em 24/12/2024. Para um PID escolhido por você, use `Config.Pid`. Com `Epoch`, o PID é sempre o
+mesmo para aquele instante, o que serve para repetir um teste. Sem `Unit`, valem os de sempre: PID 28859, pai 612 e
+usuário 10000.
+
 ## Os dados do dono
 
 Com `Config.Unit`, o aparelho também tem um dono: operadora, rede, ajustes e identificadores, todos

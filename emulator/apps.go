@@ -2,6 +2,8 @@ package emulator
 
 import (
 	"cmp"
+	"fmt"
+	"hash/fnv"
 	"math"
 	"slices"
 	"strconv"
@@ -93,34 +95,94 @@ var popular = []struct {
 	{"com.mobile.legends", 0.03}, {"com.nianticlabs.pokemongo", 0.04},
 }
 
-// installed is what is in the phone at the moment, by name.
-func (e *Emulator) installed(m moment) []dvm.Package {
-	of := func(what, name string) float64 { return m.draw(what+"\x00"+name, 0) } // always the same
-	hours := func(h float64) time.Duration { return time.Duration(h * float64(time.Hour)).Truncate(time.Second) }
-	const day = 24.0
-	// awake is a time of the same day when its owner is up.
-	zone := e.timeZone()
-	awake := func(at time.Time, what string) time.Time {
-		at = at.In(zone)
-		return time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, zone).Add(hours(8.5 + 14*of("hour", what)))
-	}
+const day = 24.0 // hours
 
-	// The phone is bought some time after its system is made, and before now.
+func hours(h float64) time.Duration {
+	return time.Duration(h * float64(time.Hour)).Truncate(time.Second)
+}
+
+// phoneLife is what the applications of a phone have in common.
+type phoneLife struct {
+	moment
+	zone   *time.Location
+	bought time.Time // some time after its system is made, and before now
+}
+
+func (e *Emulator) life(m moment) phoneLife {
 	built, _ := strconv.ParseInt(e.baseProps["ro.build.date.utc"], 10, 64)
 	bought := time.Unix(built, 0).Add(hours(day * (5 + 85*m.draw("bought", 0))))
 	if built == 0 || bought.After(m.at) {
 		bought = time.Date(m.at.Year()-1, 1, 1, 9, 0, 0, 0, m.at.Location()).Add(hours(day * 300 * m.draw("bought", 1)))
 	}
+	return phoneLife{m, e.timeZone(), bought}
+}
 
-	// updated is when it was brought up to date last: each has its own pace.
-	updated := func(name string, since time.Time) time.Time {
-		every := hours(day * (5 + 23*of("pace", name)))
-		first := since.Add(hours(day * 5 * of("first update", name)))
-		if n := m.at.Sub(first) / every; !m.at.Before(first) {
-			return first.Add(n * every)
-		}
-		return since
+func (l phoneLife) of(what, name string) float64 { return l.draw(what+"\x00"+name, 0) }
+
+// awake is a time of the same day when its owner is up.
+func (l phoneLife) awake(at time.Time, what string) time.Time {
+	at = at.In(l.zone)
+	return time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, l.zone).Add(hours(8.5 + 14*l.of("hour", what)))
+}
+
+// updated is when an application was brought up to date last: each has its own pace.
+func (l phoneLife) updated(name string, since time.Time) time.Time {
+	every := hours(day * (5 + 23*l.of("pace", name)))
+	first := since.Add(hours(day * 5 * l.of("first update", name)))
+	if !l.at.Before(first) {
+		return first.Add(l.at.Sub(first) / every * every)
 	}
+	return since
+}
+
+// chosen is an application that is there for certain.
+func (l phoneLife) chosen(name string) dvm.Package {
+	since := l.awake(l.bought.Add(hours(day*20*l.of("since", name))), name)
+	if since.After(l.at) {
+		since = l.bought
+	}
+	return dvm.Package{Name: name, Installed: since, Updated: l.updated(name, since)}
+}
+
+// self is the application that runs, as it was when the emulator was made.
+func (e *Emulator) self() dvm.Package {
+	name := e.vm.App().PackageName
+	if name == "" || e.cfg.Unit == "" {
+		return dvm.Package{}
+	}
+	return e.life(moment{e.opened, e.seed()}).chosen(name)
+}
+
+// installSelf gives the application the user and the directory of this phone. The user is
+// the same while it is there; the directory is another after each update.
+func (e *Emulator) installSelf() {
+	e.opened = e.kctx.Now()
+	self := e.self()
+	e.kctx.UID = 10100 + uint32(moment{seed: e.seed()}.draw("user\x00"+self.Name, self.Installed.Unix())*420)
+	e.fs.UID = e.kctx.UID
+	e.vm.SetInstall(e.cfg.Unit + "\x00" + e.deviceName() + "\x00" + strconv.FormatInt(self.Updated.Unix(), 10) + "\x00")
+}
+
+// newPid is the process of an application that was just opened: with the same Config.Epoch
+// it is the same.
+func (c Config) newPid() int {
+	if c.Unit == "" {
+		return defaultPid
+	}
+	at := time.Now().UnixMilli()
+	if c.Epoch != 0 {
+		at = c.Epoch * 1000
+	}
+	h := fnv.New64a()
+	_, _ = fmt.Fprintf(h, "%s\x00pid\x00%d", c.Unit, at)
+	return 3000 + int(moment{seed: h.Sum64()}.draw("pid", 0)*29000) // the kernel's most is 32768
+}
+
+// installed is what is in the phone at the moment, by name.
+func (e *Emulator) installed(m moment) []dvm.Package {
+	of := func(what, name string) float64 { return m.draw(what+"\x00"+name, 0) } // always the same
+	life := e.life(m)
+	bought, awake, updated := life.bought, life.awake, life.updated
 
 	var out []dvm.Package
 	factory := time.Date(2008, 12, 31, 21, 0, 0, 0, time.FixedZone("", -3*3600)) // as Android says of its own
@@ -164,8 +226,7 @@ func (e *Emulator) installed(m moment) []dvm.Package {
 	// Those that the test says are there.
 	for _, name := range e.cfg.Packages {
 		if !slices.ContainsFunc(out, func(p dvm.Package) bool { return p.Name == name }) {
-			since := awake(bought.Add(hours(day*20*of("since", name))), name)
-			out = append(out, dvm.Package{Name: name, Installed: since, Updated: updated(name, since)})
+			out = append(out, life.chosen(name))
 		}
 	}
 	for i := range out {

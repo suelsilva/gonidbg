@@ -55,6 +55,8 @@ type Owner struct {
 	Started time.Time
 	BootID  string
 
+	// Self is the application that runs, if it has a name: since when it is there.
+	Self Package
 	// Packages are the applications in it, by name; which of them one sees is another matter.
 	Packages []Package
 

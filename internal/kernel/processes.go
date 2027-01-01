@@ -502,7 +502,7 @@ func sysWaitid(c *Context, a [6]uint64) int64 {
 		_, code, value := p.status()
 		info = SigInfo{Signo: SIGCHLD, Code: int32(code), Pid: p.Pid, Value: uint64(value)}
 	}
-	if a[2] != 0 && c.B.MemWrite(a[2], info.Bytes(c.word())) != nil {
+	if a[2] != 0 && c.B.MemWrite(a[2], info.Bytes(c.word(), c.User())) != nil {
 		return -EFAULT
 	}
 	if t != nil {

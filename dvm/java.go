@@ -61,6 +61,7 @@ type Host struct {
 	// processor has. 0: it is not known.
 	Refresh func() int32
 	Cores   func() int
+	UID     func() int32 // of the application; nil: 10000
 	// DRM are its schemes of DRM; nil: ClearKey.
 	DRM map[[16]byte]DRM
 }
@@ -69,6 +70,18 @@ type Host struct {
 func (vm *VM) SetHost(h Host) {
 	vm.host = h
 	vm.app.api = h.API
+}
+
+// SetInstall says which installation of the application it is: any text. Another is in
+// another directory (App.InstallDir).
+func (vm *VM) SetInstall(salt string) { vm.app.salt = salt }
+
+// uid is the user of the application.
+func (vm *VM) uid() int32 {
+	if vm.host.UID != nil {
+		return vm.host.UID()
+	}
+	return 10000
 }
 
 // SetFiles connects the VM to the files of the device.

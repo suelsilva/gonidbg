@@ -22,9 +22,9 @@ func onFd(c *Context, a [6]uint64) int64 {
 
 // setID answers the setuid family: an app may only become what it already is.
 func setID(args int) Handler {
-	return func(_ *Context, a [6]uint64) int64 {
+	return func(c *Context, a [6]uint64) int64 {
 		for _, id := range a[:args] {
-			if uint32(id) != AppUID && int32(id) != -1 {
+			if uint32(id) != c.User() && int32(id) != -1 {
 				return -EPERM
 			}
 		}

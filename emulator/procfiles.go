@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sisi0318/gonidbg/internal/kernel"
 	"github.com/sisi0318/gonidbg/internal/vfs"
 )
 
@@ -89,7 +88,7 @@ func (e *Emulator) seContext() string {
 	default:
 		domain = "untrusted_app_25"
 	}
-	const app = kernel.AppUID - 10000
+	app := e.kctx.User() - 10000
 	return fmt.Sprintf("u:r:%s:s0:c%d,c%d,c512,c768", domain, app&0xff, 256+app>>8&0xff)
 }
 
@@ -98,7 +97,7 @@ func (e *Emulator) procCgroup() string {
 	if e.android.api >= 36 { // which has the system's apart
 		apps = "/apps"
 	}
-	return fmt.Sprintf("3:cpuset:/top-app\n2:cpu:/top-app\n1:blkio:/\n0::%s/uid_%d/pid_%d\n", apps, kernel.AppUID, e.kctx.Pid)
+	return fmt.Sprintf("3:cpuset:/top-app\n2:cpu:/top-app\n1:blkio:/\n0::%s/uid_%d/pid_%d\n", apps, e.kctx.User(), e.kctx.Pid)
 }
 
 func (e *Emulator) procLimits() string {
@@ -197,7 +196,7 @@ func (e *Emulator) procStatus(t vfs.Task) []byte {
 		kthread = "Kthread:\t0\n"
 	}
 	kb := func(name string, pages uint64) string { return fmt.Sprintf("%s:\t%8d kB\n", name, pages*4) }
-	id := fmt.Sprintf("%d\t%[1]d\t%[1]d\t%[1]d", kernel.AppUID)
+	id := fmt.Sprintf("%d\t%[1]d\t%[1]d\t%[1]d", e.kctx.User())
 	b := fmt.Appendf(nil, "Name:\t%s\nUmask:\t0077\nState:\t%s\nTgid:\t%d\nNgid:\t0\nPid:\t%d\nPPid:\t%d\nTracerPid:\t%d\nUid:\t%s\nGid:\t%s\nFDSize:\t128\nGroups:\t%s\n%s",
 		t.Name, state, e.kctx.Pid, t.Tid, e.kctx.ParentPid, e.kctx.TracerOf(t.Tid), id, id, groups.String(), kthread)
 	for _, line := range []string{kb("VmPeak", size), kb("VmSize", size), kb("VmLck", 0), kb("VmPin", 0), kb("VmHWM", resident), kb("VmRSS", resident), kb("RssAnon", resident/2),

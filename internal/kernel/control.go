@@ -15,7 +15,7 @@ type ucred struct {
 // nobody is who sent what does not say it.
 var nobody = ucred{0, 65534, 65534}
 
-func (c *Context) credentials() ucred { return ucred{c.Pid, AppUID, AppUID} }
+func (c *Context) credentials() ucred { return ucred{c.Pid, c.User(), c.User()} }
 
 // attachment is what went along with a message.
 type attachment struct {

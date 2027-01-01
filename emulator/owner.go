@@ -37,7 +37,8 @@ func (e *Emulator) Owner() *Owner {
 		return nil
 	}
 	o := *e.owner
-	o.AndroidID = e.androidID() // it depends on the application, which can come later
+	o.AndroidID = e.androidID() // these depend on the application, which can come later
+	o.Self = e.self()
 	return &o
 }
 

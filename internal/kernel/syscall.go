@@ -186,8 +186,16 @@ const (
 	EINTR           = 4
 )
 
-// AppUID is the uid and gid the guest runs as, u0_a0.
+// AppUID is the uid and gid the guest runs as, u0_a0, unless Context.UID says another.
 const AppUID = 10000
+
+// User is the uid and gid the guest runs as.
+func (c *Context) User() uint32 {
+	if c.UID != 0 {
+		return c.UID
+	}
+	return AppUID
+}
 
 const oCLOEXEC = 0x80000
 
@@ -261,6 +269,8 @@ type Context struct {
 	// HidesLinks reports whether the interfaces themselves are kept from the program,
 	// and only their addresses told, as from applications for Android 11 and later.
 	HidesLinks func() bool
+	// UID is the user of the application, if it is not AppUID.
+	UID uint32
 	// Link is how the phone is in the Internet; nil: Wi-Fi.
 	Link *Link
 	// Limits are the resource limits that are not the kernel's defaults, soft and hard.
@@ -604,10 +614,10 @@ var table = map[uint64]Handler{
 	},
 	SYS_getpgid:         sysGetpgid,
 	SYS_getsid:          sysGetsid,
-	SYS_getuid:          func(c *Context, _ [6]uint64) int64 { return AppUID },
-	SYS_geteuid:         func(c *Context, _ [6]uint64) int64 { return AppUID },
-	SYS_getgid:          func(c *Context, _ [6]uint64) int64 { return AppUID },
-	SYS_getegid:         func(c *Context, _ [6]uint64) int64 { return AppUID },
+	SYS_getuid:          func(c *Context, _ [6]uint64) int64 { return int64(c.User()) },
+	SYS_geteuid:         func(c *Context, _ [6]uint64) int64 { return int64(c.User()) },
+	SYS_getgid:          func(c *Context, _ [6]uint64) int64 { return int64(c.User()) },
+	SYS_getegid:         func(c *Context, _ [6]uint64) int64 { return int64(c.User()) },
 	SYS_getresuid:       sysGetresugid,
 	SYS_getresgid:       sysGetresugid,
 	SYS_set_tid_address: func(c *Context, _ [6]uint64) int64 { return int64(c.tid()) },
@@ -2519,7 +2529,7 @@ func writeStat(c *Context, addr uint64, size int64, isDir bool, p string) error 
 	if isDir {
 		mode = 0x41ed // S_IFDIR|0755
 	}
-	return writeStatMode(c, addr, size, mode, inoFor(p), ownerOf(p))
+	return writeStatMode(c, addr, size, mode, inoFor(p), c.ownerOf(p))
 }
 
 // writeStatMode is writeStat with an explicit st_mode (character devices etc.).
@@ -2573,12 +2583,12 @@ func sysFstat(c *Context, a [6]uint64) int64 {
 		}
 		return 0
 	case fkSocket:
-		if err := writeStatMode(c, a[1], 0, modeSocket|0o777, uint64(0x9000+f.pipeID), AppUID); err != nil {
+		if err := writeStatMode(c, a[1], 0, modeSocket|0o777, uint64(0x9000+f.pipeID), c.User()); err != nil {
 			return -EFAULT
 		}
 		return 0
 	case fkPipeR, fkPipeW, fkPipeRW:
-		if err := writeStatMode(c, a[1], 0, 0x1180, uint64(0x9000+f.pipeID), AppUID); err != nil { // S_IFIFO|0600
+		if err := writeStatMode(c, a[1], 0, 0x1180, uint64(0x9000+f.pipeID), c.User()); err != nil { // S_IFIFO|0600
 			return -EFAULT
 		}
 		return 0
@@ -2590,7 +2600,7 @@ func sysFstat(c *Context, a [6]uint64) int64 {
 		} else {
 			size = int64(len(c.fileData(f)))
 		}
-		if writeStatMode(c, a[1], size, mode, inoFor(f.path), ownerOf(f.path)) != nil {
+		if writeStatMode(c, a[1], size, mode, inoFor(f.path), c.ownerOf(f.path)) != nil {
 			return -EFAULT
 		}
 		return 0
@@ -2620,7 +2630,7 @@ func sysNewfstatat(c *Context, a [6]uint64) int64 {
 		}
 		return -ENOENT
 	}
-	if err := writeStatMode(c, a[2], size, mode, inoFor(p), ownerOf(p)); err != nil {
+	if err := writeStatMode(c, a[2], size, mode, inoFor(p), c.ownerOf(p)); err != nil {
 		return -EFAULT
 	}
 	if c.Verbose {
@@ -3331,8 +3341,8 @@ func sysStatx(c *Context, a [6]uint64) int64 {
 	binary.LittleEndian.PutUint32(st[0:], 0x7ff)                   // stx_mask
 	binary.LittleEndian.PutUint32(st[4:], 0x1000)                  // stx_blksize
 	binary.LittleEndian.PutUint32(st[16:], 1)                      // stx_nlink
-	binary.LittleEndian.PutUint32(st[20:], ownerOf(p))             // stx_uid
-	binary.LittleEndian.PutUint32(st[24:], ownerOf(p))             // stx_gid
+	binary.LittleEndian.PutUint32(st[20:], c.ownerOf(p))           // stx_uid
+	binary.LittleEndian.PutUint32(st[24:], c.ownerOf(p))           // stx_gid
 	binary.LittleEndian.PutUint16(st[28:], uint16(mode))           // stx_mode
 	binary.LittleEndian.PutUint64(st[32:], inoFor(p))              // stx_ino
 	binary.LittleEndian.PutUint64(st[40:], uint64(size))           // stx_size

@@ -89,6 +89,8 @@ func (process) javaField(vm *VM, name, _ string) (any, bool) {
 		return int32(vm.host.Pid()), vm.host.Pid != nil
 	case "importance":
 		return int32(100), true // in the foreground
+	case "uid":
+		return vm.uid(), true
 	case "pkgList":
 		return vm.stringArray([]string{vm.app.PackageName}), true
 	}

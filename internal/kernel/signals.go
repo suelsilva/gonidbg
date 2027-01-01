@@ -424,7 +424,7 @@ func sysRtSigtimedwait(c *Context, a [6]uint64) int64 {
 		return -EAGAIN
 	}
 	info := c.takePending(i)
-	if a[1] != 0 && c.B.MemWrite(a[1], info.Bytes(c.word())) != nil {
+	if a[1] != 0 && c.B.MemWrite(a[1], info.Bytes(c.word(), c.User())) != nil {
 		return -EFAULT
 	}
 	return int64(info.Signo)
@@ -487,8 +487,8 @@ func ReadSigInfo(b []byte, word uint64) (s SigInfo) {
 	return s
 }
 
-// Bytes is the siginfo_t, for longs of the given size.
-func (s SigInfo) Bytes(word uint64) []byte {
+// Bytes is the siginfo_t, for longs of the given size, of one that a process of uid sent.
+func (s SigInfo) Bytes(word uint64, uid uint32) []byte {
 	b := make([]byte, 128)
 	if s.Arch != 0 { // of a filter
 		le := binary.LittleEndian
@@ -514,7 +514,7 @@ func (s SigInfo) Bytes(word uint64) []byte {
 		switch {
 		case s.Pid != 0:
 			le.PutUint32(b[12:], uint32(s.Pid))
-			le.PutUint32(b[16:], AppUID)
+			le.PutUint32(b[16:], uid)
 			le.PutUint32(b[20:], uint32(s.Value))
 		case s.Addr == 0 && (s.Value != 0 || s.Timer != 0):
 			le.PutUint32(b[12:], uint32(s.Timer))
@@ -528,7 +528,7 @@ func (s SigInfo) Bytes(word uint64) []byte {
 	binary.LittleEndian.PutUint32(b[8:], uint32(s.Code))
 	if s.Pid != 0 {
 		binary.LittleEndian.PutUint32(b[16:], uint32(s.Pid))
-		binary.LittleEndian.PutUint32(b[20:], AppUID)
+		binary.LittleEndian.PutUint32(b[20:], uid)
 		binary.LittleEndian.PutUint64(b[24:], s.Value)
 	} else if s.Addr == 0 && (s.Value != 0 || s.Timer != 0) {
 		binary.LittleEndian.PutUint32(b[16:], uint32(s.Timer))

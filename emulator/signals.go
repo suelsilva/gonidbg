@@ -279,7 +279,7 @@ func (e *Emulator) pushSignal(info kernel.SigInfo, act kernel.SigAction) bool {
 	if e.abi.ptr == 4 {
 		ucontext = e.ucontext32
 	}
-	f := append(info.Bytes(e.abi.ptr), ucontext(&regs, info.Addr, e.kctx.ReturnMask(), alt)...)
+	f := append(info.Bytes(e.abi.ptr, e.kctx.User()), ucontext(&regs, info.Addr, e.kctx.ReturnMask(), alt)...)
 	record := uint64(len(f)) // the frame record, for unwinders
 	f = e.abi.appendPointer(e.abi.appendPointer(f, regs[29]), regs[30])
 	base := (top - uint64(len(f))) &^ 15

@@ -71,7 +71,8 @@ type Config struct {
 	// TargetSDK is the version that the application is built for, on which some of what
 	// newer versions do depends. 0: what the APK says, or else the newest.
 	TargetSDK int
-	// Pid reported to the guest (getpid/gettid/...). 0 = a default (28859).
+	// Pid reported to the guest (getpid/gettid/...). 0 = another each time with a Unit, as
+	// when an application is opened again, or else a default (28859).
 	Pid int
 	// ABI is the kind of libraries to run: "arm64-v8a" or "armeabi-v7a", which only
 	// the "interp" engine does. Empty = that of SOPath, or else "arm64-v8a". As in
@@ -339,6 +340,7 @@ type Emulator struct {
 	propInfos   map[string]uint64 // property name -> guest prop_info
 	baseProps   map[string]string // from /dev/__properties__
 	owner       *Owner
+	opened      time.Time // when it was made, for its Owner
 
 	ndk          ndkState
 	assetManager uint64 // the AAssetManager*, 0 until asked for
@@ -608,7 +610,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 	}()
 	pid := cfg.Pid
 	if pid == 0 {
-		pid = defaultPid
+		pid = cfg.newPid()
 	}
 	e := &Emulator{
 		cfg:          cfg,
@@ -706,6 +708,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		Granted:       cfg.Granted,
 		Refresh:       func() int32 { return e.has().Refresh },
 		Cores:         func() int { return e.kctx.Cores },
+		UID:           func() int32 { return int32(e.kctx.User()) },
 	})
 	e.kctx = &kernel.Context{
 		B:        be,
@@ -735,6 +738,7 @@ func New(cfg Config) (_ *Emulator, err error) {
 		if e.android.api < 26 { // any application reads it there
 			e.baseProps["ro.serialno"], e.baseProps["ro.boot.serialno"] = e.owner.Serial, e.owner.Serial
 		}
+		e.installSelf()
 		e.kctx.Link = &kernel.Link{Name: e.owner.Interface, Address: e.owner.Address, Mobile: !e.owner.Wifi}
 	}
 	e.kctx.Net, e.kctx.Exec, e.kctx.Enter = cfg.Network, cfg.Exec, e.enterOf

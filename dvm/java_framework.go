@@ -237,6 +237,14 @@ func (p packageInfo) javaField(vm *VM, name, _ string) (any, bool) {
 		return vm.str(a.VersionName), a.VersionName != ""
 	case "versionCode":
 		return a.VersionCode, a.VersionCode != 0
+	case "firstInstallTime", "lastUpdateTime":
+		if o := vm.owner(); o != nil && o.Self.Name != "" {
+			if name == "firstInstallTime" {
+				return o.Self.Installed.UnixMilli(), true
+			}
+			return o.Self.Updated.UnixMilli(), true
+		}
+		return nil, false
 	case "requestedPermissions":
 		if p.flags&4096 == 0 || a.Permissions == nil {
 			return nil, true
@@ -281,7 +289,7 @@ func (applicationInfo) javaField(vm *VM, name, _ string) (any, bool) {
 	case "minSdkVersion":
 		return a.MinSDK, a.MinSDK != 0
 	case "uid":
-		return int32(10000), true
+		return vm.uid(), true
 	case "flags":
 		if a.Debuggable {
 			return int32(2), true
@@ -473,7 +481,7 @@ func init() {
 		},
 	})
 	defineStatic("android/os/Debug", map[string]javaFunc{"isDebuggerConnected()Z": func(*call) any { return false }})
-	defineStatic("android/os/Process", map[string]javaFunc{"myUid()I": func(*call) any { return int32(10000) }})
+	defineStatic("android/os/Process", map[string]javaFunc{"myUid()I": func(c *call) any { return c.vm.uid() }})
 
 	defineStatic("java/io/File", map[string]javaFunc{
 		"<init>(" + S + ")V":     func(c *call) any { return File(c.str(0)) },

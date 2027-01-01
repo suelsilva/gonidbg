@@ -134,7 +134,7 @@ func (e *Emulator) ptrace(b emu.Backend, req, pid, addr, data uint64) uint64 {
 		if t.Info.Signo == 0 {
 			return errno(kernel.EINVAL)
 		}
-		return e.give(b, data, t.Info.Bytes(e.abi.ptr))
+		return e.give(b, data, t.Info.Bytes(e.abi.ptr, e.kctx.User()))
 	case ptraceSetSigInfo:
 		raw, err := b.MemRead(data, 128)
 		if err != nil {

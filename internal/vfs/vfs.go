@@ -6,6 +6,7 @@
 package vfs
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
@@ -24,6 +25,9 @@ type DirEntry struct {
 
 // VFS maps guest absolute paths to host bytes.
 type VFS struct {
+	// UID is the user of the application; 0: 10000.
+	UID uint32
+
 	// CPUFeatures is what /proc/cpuinfo lists. As the rest of what is said of the
 	// processor, it depends on the kind of process that asks.
 	CPUFeatures string
@@ -194,8 +198,8 @@ func (v *VFS) taskStatus(t Task) []byte {
 		return v.Status(t)
 	}
 	return fmt.Appendf(nil,
-		"Name:\t%s\nState:\t%s\nTgid:\t%d\nPid:\t%d\nPPid:\t%d\nTracerPid:\t%d\nUid:\t10000\t10000\t10000\t10000\nGid:\t10000\t10000\t10000\t10000\nThreads:\t%d\n",
-		t.Name, v.state(t.Tid), v.pid, t.Tid, v.parent, v.tracer(t.Tid), len(v.Tasks()))
+		"Name:\t%s\nState:\t%s\nTgid:\t%d\nPid:\t%d\nPPid:\t%d\nTracerPid:\t%d\nUid:\t%[7]d\t%[7]d\t%[7]d\t%[7]d\nGid:\t%[7]d\t%[7]d\t%[7]d\t%[7]d\nThreads:\t%[8]d\n",
+		t.Name, v.state(t.Tid), v.pid, t.Tid, v.parent, v.tracer(t.Tid), cmp.Or(v.UID, 10000), len(v.Tasks()))
 }
 
 func (v *VFS) taskStat(t Task) []byte {

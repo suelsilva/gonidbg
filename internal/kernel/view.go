@@ -153,7 +153,7 @@ func (c *Context) disk(p string) (blocks, free uint64) {
 }
 
 // ownerOf is the user and group of a file: root, or the application.
-func ownerOf(p string) uint32 {
+func (c *Context) ownerOf(p string) uint32 {
 	for _, dir := range []string{"/system", "/vendor", "/product", "/system_ext", "/odm", "/apex", "/dev", "/sys"} {
 		if p == dir || strings.HasPrefix(p, dir+"/") {
 			return 0
@@ -162,7 +162,7 @@ func ownerOf(p string) uint32 {
 	if p == "/" || p == "/data" || p == "/proc" {
 		return 0
 	}
-	return AppUID
+	return c.User()
 }
 
 func sysGetgroups(c *Context, a [6]uint64) int64 {
