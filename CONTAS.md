@@ -309,7 +309,7 @@ Medido num processador de dois núcleos (i3-7020U), com uma biblioteca pequena:
 
 Cada emulador tem a própria memória, os próprios arquivos, propriedades, objetos do Java e processo, também quando várias contas
 rodam em paralelo. A única coisa em comum é o conteúdo **original** dos arquivos das bibliotecas, as do Android e a sua, lido uma
-vez do disco:
+vez do disco (e a lista de nomes e tamanhos dos arquivos do sistema de cada modelo, que ninguém altera):
 
 - O sistema operacional o deixa somente para leitura. Um erro que tentasse escrever ali encerraria o programa, em vez de passar
   algo para outra conta.
@@ -430,6 +430,34 @@ Duas contas, em 4 de janeiro de 2027 às 15h:
 | Reinício | `/proc/sys/kernel/random/boot_id` |
 
 O e-mail não chega a nenhum aplicativo: está em `Owner` para o seu próprio teste.
+
+### Arquivos do sistema e do fabricante
+
+Cada aparelho do catálogo tem, com o nome e o tamanho reais, tudo o que o sistema oficial dele traz em `framework`, `lib` e `lib64`
+de `/system`, `/system_ext` e `/product`, e os programas `app_process`, `app_process32`, `app_process64`, `sh` e `toybox`. Vale para
+`access`, `faccessat`, `stat`, `readlink` e a listagem das pastas: o que o celular tem existe, e o que ele não tem dá
+"não existe". São listas dos mesmos sistemas de onde vieram as propriedades, então o fabricante dos arquivos e o de
+`ro.product.manufacturer` combinam sempre.
+
+Procurar o fabricante por um arquivo só funciona com o arquivo certo. Nos 171 sistemas do catálogo:
+
+| Fabricante | Arquivo | Em quantos |
+|---|---|---|
+| Samsung | `/system/framework/com.samsung.device.jar` | 45 de 45 |
+| Motorola | `/system/framework/com.motorola.motosignature.jar` | 44 de 44 |
+| Motorola | `/system/framework/com.motorola.frameworks.core.addon.jar` | 40 de 44: falta no G04, G06, G15 e G17 |
+| Xiaomi | `/system_ext/framework/miui-framework.jar` | 58 de 61: falta nos que vêm sem MIUI (Redmi A3x, Redmi A5, POCO C71) |
+| Google | `/system_ext/framework/google-ril.jar` | 21 de 21 |
+
+Nenhum deles existe num aparelho de outro fabricante. Três enganos comuns, que reprovariam celulares de verdade:
+
+- **`/system/lib`** tem as bibliotecas de 32 bits e não existe em muitos aparelhos novos. Procure também em `/system/lib64`.
+- **`app_process32`** só existe em 112 dos 171. `app_process64` existe em todos.
+- **O `miui-framework.jar`** não está em `/system/framework` em nenhum Xiaomi com Android 14 ou mais novo.
+
+O conteúdo desses arquivos não vem junto: abrir um deles dá "permissão negada". Se a sua `.so` lê algum, entregue-o com `e.AddFile`
+ou `Config.FileResolver`, que valem mais que a lista. O resto de `/system` e a partição `/vendor` ficam como antes: só há o
+que a lib usa.
 
 ### Permissões
 

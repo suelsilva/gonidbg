@@ -21,6 +21,12 @@ var FS embed.FS
 //go:embed devices
 var Devices embed.FS
 
+// Systems holds what the system of each device of Devices has in some directories, under
+// "systems": see internal/systems.
+//
+//go:embed systems
+var Systems embed.FS
+
 // Sensors holds the lists of those of devices that have no description in Devices.
 //
 //go:embed sensors

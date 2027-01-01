@@ -64,6 +64,9 @@ aplicativos, versão do navegador embutido, numeração das câmeras, nome da in
 
 ## Detalhes menores
 
+- As listas de arquivos do sistema (`assets/systems`) cobrem `framework`, `lib`, `lib64` e alguns programas. Faltam `/vendor`, `/odm`,
+  `/system/etc`, `/system/app` e o resto de `/system/bin`; neste e em `/vendor`, o que um aplicativo vê depende também das regras
+  do SELinux de cada sistema. `/proc/self/mountinfo` ainda não mostra `/system_ext` e `/product` como partições próprias.
 - O catálogo ocupa 11,7 MB do executável e, compactado, ocuparia uns 2,3 MB. Não muda a memória em uso, porque só é lido o
   aparelho pedido, e abrir uma conta ficaria um pouco mais lento. Guardar os aparelhos já lidos foi testado e não compensa: gasta
   uns 30 MB a mais com 106 deles e quase não acelera.

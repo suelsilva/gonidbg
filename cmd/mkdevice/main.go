@@ -16,6 +16,7 @@ import (
 	"slices"
 
 	"github.com/sisi0318/gonidbg/emulator"
+	"github.com/sisi0318/gonidbg/internal/systems"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -25,6 +26,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	out := flags.String("o", "", "file to write (default: assets/devices/NAME.json)")
 	check := flags.Bool("check", false, "write nothing: say how the file differs from what would be written")
+	pack := flags.String("pack", "", "directory with a list of files for each device, NAME.txt, to put in assets/systems: see internal/systems.Pack")
 	cache := flags.String("cache", "", "directory to keep what is downloaded in, for the next time")
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "usage: mkdevice [flags] recipe.json\n\nflags:")
@@ -33,13 +35,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
-	if flags.NArg() != 1 {
-		flags.Usage()
-		return 2
-	}
 	fail := func(err error) int {
 		fmt.Fprintln(stderr, "mkdevice:", err)
 		return 1
+	}
+	if *pack != "" && flags.NArg() == 0 {
+		names, err := systems.Pack(*pack, filepath.Join("assets", "systems"))
+		if err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "assets/systems: %d devices\n", len(names))
+		return 0
+	}
+	if flags.NArg() != 1 {
+		flags.Usage()
+		return 2
 	}
 	r, err := readRecipe(flags.Arg(0))
 	if err != nil {

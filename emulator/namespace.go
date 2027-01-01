@@ -72,7 +72,7 @@ func (e *Emulator) libraryOpen(caller *Module, name string, flags uint64) (handl
 		return e.openPublic(base)
 	case system:
 		for prefix, libs := range privateLibs {
-			if libs[base] && strings.HasPrefix(name, prefix) && strings.Contains(name, "/"+e.abi.lib+"/") {
+			if (libs[base] && strings.HasPrefix(name, prefix) || e.inImage(name)) && strings.Contains(name, "/"+e.abi.lib+"/") {
 				return 0, fmt.Sprintf("dlopen failed: library %q needed or dlopened by %q is not accessible for the namespace %q", name, caller.guestPath(e.vm.App()), appNamespace)
 			}
 		}

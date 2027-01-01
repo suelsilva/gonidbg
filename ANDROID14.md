@@ -489,7 +489,13 @@ directory or at an address, and from a recipe (`cmd/mkdevice/recipes`):
 ```bash
 go run ./cmd/mkdevice cmd/mkdevice/recipes/galaxy-a55.json          # writes assets/devices/galaxy-a55.json
 go run ./cmd/mkdevice -check cmd/mkdevice/recipes/galaxy-a55.json   # says how the file differs from the system
+go run ./cmd/mkdevice -pack lists                                    # adds the files of its system to assets/systems
 ```
+
+`lists` is a directory with a `NAME.txt` for each device: a line for each file that its system has in `framework`, `lib`
+and `lib64` of each partition, with its path as the phone has it, a tab, and `=size`, `>target` of a link, or `/` for a directory (see
+`internal/systems`). They are read from the same system as the rest, and a test wants one for every device. A library sees the
+names, the sizes and the links; what is in the files is not here.
 
 - From the system: the properties, joined as `init` does; the kernel; and the cores, their
   speeds and the timer, if there is a device tree.

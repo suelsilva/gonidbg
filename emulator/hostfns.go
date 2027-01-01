@@ -198,7 +198,7 @@ func (e *Emulator) isHandle(m *Module, h uint64) bool {
 }
 
 func isSystemLibPath(guestPath string) bool {
-	for _, dir := range []string{"/system/", "/vendor/", "/apex/"} {
+	for _, dir := range []string{"/system/", "/vendor/", "/apex/", "/system_ext/", "/product/"} {
 		if strings.HasPrefix(guestPath, dir) {
 			return true
 		}

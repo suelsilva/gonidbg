@@ -775,7 +775,9 @@ func New(cfg Config) (_ *Emulator, err error) {
 	e.fs.StackStart = stackBase + stackSize - 0x1000
 
 	e.fs.Extra = e.loadedFile
-	e.setupView()
+	if err = e.setupView(); err != nil {
+		return nil, err
+	}
 	if e.owner != nil {
 		e.makePlaces()
 	}

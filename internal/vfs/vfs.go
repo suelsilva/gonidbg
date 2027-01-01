@@ -33,6 +33,8 @@ type VFS struct {
 	CPUFeatures string
 	// Cores is how many the processor has.
 	Cores int
+	// Image is what the system of the phone has in some directories; nil: it is not known.
+	Image *Image
 	// Sealed are files that exist, with their modes, and have nothing to read here.
 	Sealed map[string]uint32
 	// Modes are those of files, where they are not the usual ones.
@@ -67,7 +69,16 @@ type VFS struct {
 // Mode is the mode of a file that has one of its own.
 func (v *VFS) Mode(guest string) (mode uint32, sealed, ok bool) {
 	norm := v.normalizeProc(guest)
-	if m, ok := v.Sealed[norm]; ok {
+	if _, there, known := v.Image.Find(norm); known {
+		if _, yes := v.onlyNamed(norm); yes {
+			if m, ok := v.Sealed[norm]; ok {
+				return m, true, true
+			}
+			return 0o100644, true, true
+		} else if !there {
+			return 0, false, false
+		}
+	} else if m, ok := v.Sealed[norm]; ok {
 		return m, true, true
 	}
 	m, ok := v.Modes[norm]
@@ -312,7 +323,7 @@ func (v *VFS) Read(guest string) ([]byte, error) {
 	if data, ok := v.Extra(clean); ok {
 		return data, nil
 	}
-	if hp := v.hostPath(clean); hp != "" {
+	if hp := v.hostPath(clean); hp != "" && !v.lacks(clean) {
 		return os.ReadFile(hp)
 	}
 	return nil, fmt.Errorf("vfs: no such file: %s", clean)
@@ -345,7 +356,7 @@ func (v *VFS) Size(guest string) (int64, bool) {
 	if data, ok := v.Extra(clean); ok {
 		return int64(len(data)), true
 	}
-	if hp := v.hostPath(clean); hp != "" {
+	if hp := v.hostPath(clean); hp != "" && !v.lacks(clean) {
 		if st, err := os.Stat(hp); err == nil && st.Mode().IsRegular() {
 			return st.Size(), true
 		}
@@ -355,9 +366,17 @@ func (v *VFS) Size(guest string) (int64, bool) {
 
 func (v *VFS) IsDir(guest string) bool {
 	norm := v.normalizeProc(guest)
+	f, there, known := v.Image.Find(norm)
+	if there && f.Dir {
+		return true
+	}
 	switch norm {
+	case "/system/lib", "/system/lib64":
+		if !known {
+			return true
+		}
 	case "/", "/dev", "/proc", "/proc/self", "/proc/self/fd", "/proc/self/task",
-		"/system", "/system/bin", "/system/lib", "/system/lib64", "/system/usr",
+		"/system", "/system/bin", "/system/usr",
 		"/system/usr/share", "/system/usr/share/zoneinfo",
 		"/data", "/data/local", "/data/local/tmp",
 		"/sys", "/sys/devices", "/sys/devices/system", cpuDir:
@@ -442,6 +461,9 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 			add(f, false)
 		}
 	case "/system/lib", "/system/lib64":
+		if _, _, known := v.Image.Find(norm); known {
+			break
+		}
 		for _, r := range v.roots {
 			if ents, err := os.ReadDir(filepath.Join(r, path.Base(norm))); err == nil {
 				for _, e := range ents {
@@ -465,10 +487,13 @@ func (v *VFS) ListDir(guest string) ([]DirEntry, bool) {
 		}
 	}
 	if norm == "/system" {
-		add("lib", true)
+		if v.IsDir("/system/lib") {
+			add("lib", true)
+		}
 		add("lib64", true)
 		add("usr", true)
 	}
+	v.Image.list(norm, add)
 
 	for k := range v.Dirs {
 		if k != "/" && path.Dir(k) == norm {
@@ -524,11 +549,20 @@ func (v *VFS) Exists(guest string) bool {
 	if _, ok := v.Extra(clean); ok {
 		return true
 	}
+	if _, there, known := v.Image.Find(clean); known {
+		return there
+	}
 	if hp := v.hostPath(clean); hp != "" {
 		_, err := os.Stat(hp)
 		return err == nil
 	}
 	return false
+}
+
+// lacks reports whether the phone is known not to have a file.
+func (v *VFS) lacks(clean string) bool {
+	_, there, known := v.Image.Find(clean)
+	return known && !there
 }
 
 func (v *VFS) comm() string {

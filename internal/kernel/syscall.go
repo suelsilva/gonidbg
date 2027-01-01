@@ -2477,7 +2477,7 @@ func (c *Context) pathExists(p string) (size int64, isDir bool, mode uint32, ok 
 	}
 	if c.VFS != nil {
 		if mode, sealed, ok := c.VFS.Mode(p); sealed {
-			return 0, false, mode, true
+			return c.VFS.SealedSize(p), false, mode, true
 		} else if ok && c.VFS.Exists(p) {
 			n, _ := c.VFS.Size(p)
 			if strings.HasPrefix(p, "/proc/") {

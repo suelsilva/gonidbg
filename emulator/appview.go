@@ -161,9 +161,9 @@ func (e *Emulator) view(p string, how kernel.Access) int64 {
 }
 
 // setupView gives the kernel layer what an application of the version sees.
-func (e *Emulator) setupView() {
+func (e *Emulator) setupView() error {
 	if !e.android.modern() {
-		return
+		return nil
 	}
 	k := e.kctx
 	k.View = e.view
@@ -192,6 +192,9 @@ func (e *Emulator) setupView() {
 		e.fs.Modes = map[string]uint32{}
 	}
 	maps.Copy(e.fs.Modes, modes)
+	if err := e.setupImage(); err != nil {
+		return err
+	}
 	for p, text := range map[string]string{
 		"/system/etc/hosts": "127.0.0.1       localhost\n::1             ip6-localhost\n", "/sys/devices/system/cpu/kernel_max": "31\n",
 		"/sys/kernel/mm/transparent_hugepage/enabled": "always [madvise] never\n",
@@ -210,6 +213,7 @@ func (e *Emulator) setupView() {
 	k.ParentPid = e.zygote()
 	k.HidesLinks = func() bool { t := e.vm.App().TargetSDK; return t == 0 || t >= 30 }
 	k.Sandboxed = true
+	return nil
 }
 
 // zygotePid is the process that every application is a copy of.
